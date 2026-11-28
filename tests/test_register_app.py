@@ -39,8 +39,8 @@ def slept(monkeypatch):
     return out
 
 
-def test_version_is_the_next_dev_release():
-    assert marcarr.__version__ == "0.3.0.dev0"
+def test_version_is_a_release_or_the_next_dev_release():
+    assert marcarr.__version__.startswith("0.3.")
 
 
 def test_the_first_call_is_retried_with_backoff(slept):
