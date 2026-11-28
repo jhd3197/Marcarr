@@ -1,14 +1,49 @@
-"""File writes that never leave a half-written file behind."""
+"""File writes that never leave a half-written file behind, tolerant JSON reads, hashes.
+
+On Windows an indexer, an antivirus scanner or a media server can hold a brief handle
+on a file written a moment ago, and the final rename then fails with "Access is denied"
+or a sharing violation although nothing is wrong. ``replace_file`` (used by every write
+here) retries that for about a second before giving up.
+"""
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
+import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+REPLACE_ATTEMPTS = 8
+REPLACE_BACKOFF = 0.03  # seconds; grows linearly, about 1 s in all
+_WINDOWS = sys.platform == "win32"
+_SHARING = {5, 32, 33}  # access denied, sharing violation, lock violation
+
+
+def _busy(exc: OSError) -> bool:
+    return isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in _SHARING
+
+
+def replace_file(src: Path | str, dst: Path | str, *, attempts: int | None = None,
+                 backoff: float | None = None) -> None:
+    """os.replace(src, dst), retried with a short backoff while another process holds
+    the target (Windows). Elsewhere a PermissionError is real and raised at once."""
+    tries = (attempts or REPLACE_ATTEMPTS) if _WINDOWS else 1
+    step = REPLACE_BACKOFF if backoff is None else backoff
+    for attempt in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            if not _busy(exc) or attempt == tries - 1:
+                raise
+            time.sleep(step * (attempt + 1))
 
 
 def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
@@ -31,7 +66,7 @@ def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
         if mode is not None:
             with contextlib.suppress(OSError):  # fails quietly on Windows
                 os.chmod(tmp, mode)
-        os.replace(tmp, p)
+        replace_file(tmp, p)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
@@ -40,3 +75,55 @@ def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
 
 def atomic_write_json(path: Path | str, obj: Any, *, indent: int | None = 2, **kw: Any) -> None:
     atomic_write(path, json.dumps(obj, indent=indent, ensure_ascii=False) + "\n", **kw)
+
+
+def write_text(path: Path | str, text: str, **kw: Any) -> None:
+    """atomic_write for text (UTF-8)."""
+    atomic_write(path, text, **kw)
+
+
+def write_json(path: Path | str, obj: Any, *, indent: int | None = 2,
+               default: Any = None, **kw: Any) -> None:
+    """atomic_write of `obj` as JSON (UTF-8, not ASCII-escaped); `default` as for json.dumps."""
+    atomic_write(path, json.dumps(obj, indent=indent, ensure_ascii=False, default=default) + "\n",
+                 **kw)
+
+
+def read_json(path: Path | str | None, default: Any = None, *, object_only: bool = True) -> Any:
+    """The JSON stored at `path`, or `default` ({} when None) when the file is missing,
+    unreadable or not valid JSON. With object_only (the default) anything other than a
+    JSON object also gives `default`, so ``read_json(p).get(...)`` is always safe."""
+    fallback = {} if default is None else default
+    if path is None:
+        return fallback
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+    if object_only and not isinstance(value, dict):
+        return fallback
+    return value
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path | str, chunk: int = 1 << 20) -> str:
+    """SHA-256 (hex) of a file's bytes, read a megabyte at a time."""
+    found = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(chunk), b""):
+            found.update(block)
+    return found.hexdigest()
+
+
+def inside(path: Path | str, roots: Iterable[Path | str]) -> bool:
+    """Whether `path`, symlinks resolved, lies within one of `roots`. Compared without
+    case where the filesystem ignores it (Windows)."""
+    try:
+        target = Path(os.path.normcase(Path(path).resolve()))
+        bases = [Path(os.path.normcase(Path(root).resolve())) for root in roots]
+    except OSError:
+        return False
+    return any(target == base or target.is_relative_to(base) for base in bases)

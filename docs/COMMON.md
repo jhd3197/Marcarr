@@ -12,9 +12,9 @@ on it, so it is tested by Marcarr's whole suite as well as `tests/test_common.py
 | `marcarr.common.config` | `ConfigBase`, `Secret()`, `MASK`, `env_overrides`, `read_yaml` |
 | `marcarr.common.clients` | `BaseClient` (every verb, per-call timeouts, retries, typed errors, capped image reads, `network=` proxy), `PlexClient`, `ArrClient`, `SonarrClient`, `RadarrClient` |
 | `marcarr.common.net` | `NetworkCfg`, `apply_proxy`, `proxies_for`, `is_local`: the outbound proxy, skipped for LAN servers |
-| `marcarr.common.fileio` | `atomic_write`, `atomic_write_json` |
+| `marcarr.common.fileio` | `atomic_write`, `atomic_write_json`, `write_text`, `write_json`, `replace_file` (Windows retry), `read_json`, `sha256_file`, `sha256_bytes`, `inside` |
 | `marcarr.common.security` | `GuardMiddleware`, `host_allowed`, `cross_site`, `rate_limit`, `take` |
-| `marcarr.common.logs` | `setup(data_dir, name)`: console + rotating `<name>.log`, `<NAME>_LOG_LEVEL` |
+| `marcarr.common.logs` | `setup(data_dir, name, path=, level=, uvicorn=)`: console + rotating file, `<NAME>_LOG_LEVEL` / `LOG_LEVEL`; `fold_uvicorn`, `subscribe` (live log lines), `recent` |
 
 ## Database and migrations
 
@@ -84,6 +84,49 @@ cfg.save("config.yaml")              # atomic, 0600, old file backed up; env val
   always dropped; with `view=` (what GET returned) any other unknown key, or a READ_ONLY value
   shown differently (a resolved path), that comes back unchanged is ignored. A changed one is
   still refused.
+
+## Files
+
+Every write goes to a temp file beside the target and is renamed over it, so a crash
+leaves the old file or the new one, never half of each. On Windows an indexer or a
+scanner may hold the new file for a moment and the rename fails with "Access is denied"
+or a sharing violation; `replace_file` (used by every write) retries for about a second.
+Elsewhere a `PermissionError` is real and raised at once.
+
+```python
+from marcarr.common import fileio
+
+fileio.write_json(path, data)          # atomic; also write_text, atomic_write(path, bytes)
+fileio.atomic_write(path, text, mode=0o600, backup=True)   # keeps <name>.bak
+state = fileio.read_json(path)         # {} when missing, unreadable, not JSON or not an object
+fileio.read_json(path, default=[], object_only=False)
+fileio.sha256_file(path)               # hex, read a megabyte at a time; sha256_bytes(data)
+fileio.inside(path, roots)             # symlinks resolved, case-blind on Windows
+```
+
+## Logging
+
+```python
+from marcarr.common import logs
+
+logs.setup(cfg.data_dir, "doblarr")                 # console + <data_dir>/doblarr.log
+logs.setup(None, "doblarr", path=cfg.log_file)       # a file of your choosing
+logs.setup(cfg.data_dir, "doblarr", uvicorn=True)    # then uvicorn.run(app, log_config=None)
+stop = logs.subscribe(lambda line: bus.publish("log", line), level="INFO")
+logs.recent(100)                                     # the last lines, for a page opened late
+```
+
+The level is the first of: `verbose=True` (DEBUG), `level=`, `<NAME>_LOG_LEVEL`,
+`LOG_LEVEL`, INFO. With `uvicorn=True` (or `fold_uvicorn(level)`) uvicorn's loggers lose
+their own handlers and go through yours, scrubbed; access lines (one per request) are
+kept only at DEBUG. Calling `setup` again adds nothing twice; a different `path`
+replaces the file.
+
+`subscribe(callback, level)` calls `callback(line)` for each record, where `line` is
+`{"at", "level", "logger", "message"}` (UTC time, secrets scrubbed), and returns a
+function that unsubscribes. The callback runs on the logging thread, so hand the line to
+a queue or an event bus. A callback that raises is dropped; one that logs does not hear
+its own line. `recent(n, level)` gives the last lines at INFO and above (500 kept).
 
 ## Outbound proxy
 
