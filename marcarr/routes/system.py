@@ -17,7 +17,7 @@ from ..common.clients.plex import PlexClient
 from ..common.errors import MarcarrError
 from ..events import EVENTS
 from ..store import STEPS, now
-from .common import READ, RUN, UI, core, views
+from .common import AI_TEST_LIMIT, KEYS_LIMIT, READ, RUN, TEST_LIMIT, UI, core, views
 
 router = APIRouter()
 
@@ -76,7 +76,7 @@ def put_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B
     return _settings_view()
 
 
-@router.post("/settings/plex/test", dependencies=[UI])
+@router.post("/settings/plex/test", dependencies=[UI, TEST_LIMIT])
 def test_plex(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     c = core()
     url = str(body.get("url") or c.cfg.plex.url).strip()
@@ -110,7 +110,7 @@ class _Reply(BaseModel):
     answer: str
 
 
-@router.post("/settings/ai/test", dependencies=[UI])
+@router.post("/settings/ai/test", dependencies=[UI, AI_TEST_LIMIT])
 def test_ai() -> dict[str, Any]:
     """One short question to the saved text model and one tiny picture to the vision
     model. Costs a fraction of a cent; counted in this month's AI spending."""
@@ -316,12 +316,12 @@ def keys() -> list[dict[str, Any]]:
     return core().keys.list()
 
 
-@router.post("/keys", dependencies=[UI])
+@router.post("/keys", dependencies=[UI, KEYS_LIMIT])
 def add_key(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     return core().keys.add(str(body.get("name") or ""), list(body.get("scopes") or ["read"]))
 
 
-@router.post("/keys/{kid}/renew", dependencies=[UI])
+@router.post("/keys/{kid}/renew", dependencies=[UI, KEYS_LIMIT])
 def renew_key(kid: str) -> dict[str, Any]:
     return core().keys.renew(kid)
 
@@ -357,7 +357,7 @@ def delete_webhook(hid: str) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/webhooks/{hid}/test", dependencies=[UI])
+@router.post("/webhooks/{hid}/test", dependencies=[UI, TEST_LIMIT])
 def test_webhook(hid: str) -> dict[str, Any]:
     return core().events.test(hid)
 
@@ -367,7 +367,7 @@ def webhook_calls() -> list[dict[str, Any]]:
     return core().events.calls()
 
 
-@router.post("/webhooks/calls/{cid}/resend", dependencies=[UI])
+@router.post("/webhooks/calls/{cid}/resend", dependencies=[UI, TEST_LIMIT])
 def resend(cid: str) -> dict[str, Any]:
     return core().events.resend(cid)
 

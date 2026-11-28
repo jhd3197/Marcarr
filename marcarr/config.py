@@ -54,6 +54,10 @@ class ServerCfg(BaseModel):
     # call from outside this machine needs a key.
     require_key: bool = False
     public_url: str = ""  # how other apps reach Marcarr, for links in webhooks
+    # Host names served besides loopback, private IPs and LAN names (see security.py):
+    # the domain of a reverse proxy, a public IP. "*" serves any Host. Also
+    # MARCARR_ALLOWED_HOSTS (comma-separated). Only config.yaml changes this.
+    allowed_hosts: list[str] = Field(default_factory=list)
 
 
 class PlexCfg(BaseModel):
@@ -149,7 +153,8 @@ class FFmpegCfg(BaseModel):
     probe_binary: str = "ffprobe"
 
 
-READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "ffmpeg.binary",
+READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "server.allowed_hosts",
+                  "ffmpeg.binary",
                   "ffmpeg.probe_binary")
 
 

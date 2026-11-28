@@ -12,6 +12,7 @@ on it, so it is tested by Marcarr's whole suite as well as `tests/test_common.py
 | `marcarr.common.config` | `ConfigBase`, `Secret()`, `MASK`, `env_overrides`, `read_yaml` |
 | `marcarr.common.clients` | `BaseClient` (retries, capped image reads), `PlexClient`, `ArrClient`, `SonarrClient`, `RadarrClient` |
 | `marcarr.common.fileio` | `atomic_write`, `atomic_write_json` |
+| `marcarr.common.security` | `GuardMiddleware`, `host_allowed`, `cross_site`, `rate_limit`, `take` |
 | `marcarr.common.logs` | `setup(data_dir, name)`: console + rotating `<name>.log`, `<NAME>_LOG_LEVEL` |
 
 ## Database and migrations
@@ -69,6 +70,21 @@ listing (`sections`, `movies`, `shows`, `episodes`, `metadata`) it can
 `create_playlist(title, rating_keys)`, `collection_id(...)` and `add_to_collection(...)`.
 `RadarrClient` / `SonarrClient` build on `ArrClient` (`system_status`, `tags`,
 `quality_profiles`). GETs retry on timeouts, 429 and 5xx; 401/403 fail at once.
+
+## Request guard
+
+```python
+from marcarr.common.security import GuardMiddleware, rate_limit
+
+app.add_middleware(GuardMiddleware, get_allowed=lambda: cfg.server.allowed_hosts)
+
+@router.post("/keys", dependencies=[Depends(rate_limit("keys", 10, 60))])
+```
+
+The middleware serves loopback, private IPs and LAN names (`marcarr`, `nas.local`), plus
+whatever `get_allowed()` and `MARCARR_ALLOWED_HOSTS` list; other Host headers get 421 (DNS
+rebinding). Writes a browser marks as cross-site get 403. It also adds nosniff and
+no-framing headers.
 
 ## Old import paths
 

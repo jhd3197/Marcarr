@@ -9,6 +9,7 @@ Prompture. The pieces:
 * ``config``: ``ConfigBase`` for a config.yaml: secrets, masking, env overrides, safe saves.
 * ``clients``: an HTTP base with retries, Plex, and Sonarr/Radarr (``ArrClient``).
 * ``fileio``: atomic writes. ``logs``: console + rotating file logging.
+* ``security``: the request guard (Host check, cross-site blocking, headers) and rate limits.
 
 These are the stable names; anything prefixed with ``_`` may change.
 """

@@ -144,6 +144,60 @@ person, so one "Maria" covers every video she is in. This works on films too,
 for someone the catalogue misses: a cast refresh keeps the people added by
 hand, and an uploaded photo wins over the catalogue's.
 
+## From Python: `marcarr.client`
+
+Everything above, typed, with a plain `pip install marcarr` (no video libraries):
+
+```python
+from marcarr.client import APIError, MarcarrClient
+
+m = MarcarrClient("http://marcarr:7470", api_key="mk_...")   # a key from Settings > Connected apps
+
+# 2. find the video for a file
+film = next(t for t in m.iter_titles(type="movie", q="snow film"))
+vid = film.video_id
+
+# 3. read what is in it
+doc = m.analysis(vid)                    # Analysis: title, video, steps, shots, subtitles, scenes...
+if doc.steps["subtitles"] == "done":
+    for line in m.lines(vid, start=60, end=120):
+        print(line.start, line.text)
+for scene in m.scenes(vid, tag="christmas"):
+    print(scene.n, scene.start, scene.end, scene.people, scene.place_name)
+faces = m.faces(vid, confirmed=True)
+kept = m.tags(vid)                       # status="accepted"; "proposed" / "all" too
+
+# 4. ask for work
+m.run(vid, ["shots", "subtitles", "scenes"])
+
+# 5. propose tags (the key's app is the source)
+m.propose_tag(vid, "rain", 5332.0, 5390.0,
+              evidence={"heard": [{"text": "rain", "at": 5340.2}], "seen": ["rain on the window"]},
+              people=["ron-weasley"], mentioned=["hermione-granger"])
+
+try:
+    m.analysis("nope")
+except APIError as exc:
+    print(exc.status, exc.detail)        # 404 video nope not found
+```
+
+Every reply is a pydantic model that keeps fields it does not know, so an older
+client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and 5xx;
+other calls are not.
+
+**Webhooks.** `m.add_webhook(url, ["video.analysed"])`, `m.webhooks()`,
+`m.edit_webhook(id, enabled=False)`, `m.delete_webhook(id)`. These are web-page
+settings, so they work only without a key (from Marcarr's machine, or when
+`server.require_key` is off); an API key gets 403. On the receiving side, check
+the signature on the raw body before parsing it:
+
+```python
+from marcarr.client import verify_signature
+
+if not verify_signature(request.body, secret, request.headers.get("X-Marcarr-Signature")):
+    return 401
+```
+
 ## Moving each app, step by step
 
 **FansCut** (`fanscut/scenes/`): set `marcarr.url` + key. Then
