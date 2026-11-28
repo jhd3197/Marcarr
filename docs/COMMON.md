@@ -6,11 +6,11 @@ on it, so it is tested by Marcarr's whole suite as well as `tests/test_common.py
 
 | Module | What it gives you |
 | --- | --- |
-| `marcarr.common.errors` | `MarcarrError` (alias `AppError`), `ConfigError`, `NotFoundError`, `ClientError(status, retry_after)`, `FFmpegError`, `JobCancelled` |
+| `marcarr.common.errors` | `MarcarrError` (alias `AppError`), `ConfigError`, `NotFoundError`, `ClientError(status, retry_after)` and its typed kinds (`AuthError`, `ForbiddenError`, `RemoteNotFoundError`, `RateLimitedError`, `ServerError`, `ClientConnectError`, `ClientTimeoutError`), `FFmpegError`, `JobCancelled` |
 | `marcarr.common.db` | `Database(path, migrations)`: one SQLite connection behind a lock, WAL, `transaction()`, `query/one`, `execute` (returns the rowcount), `version`; `dumps()` for compact JSON |
 | `marcarr.common.jobs` | `JobStore(db, lanes, default_lane, exclusive)`, `Worker(store, handlers, threads=..., pausable=...)`, `JobContext`, `JOBS_TABLE` |
 | `marcarr.common.config` | `ConfigBase`, `Secret()`, `MASK`, `env_overrides`, `read_yaml` |
-| `marcarr.common.clients` | `BaseClient` (retries, capped image reads, `network=` proxy), `PlexClient`, `ArrClient`, `SonarrClient`, `RadarrClient` |
+| `marcarr.common.clients` | `BaseClient` (every verb, per-call timeouts, retries, typed errors, capped image reads, `network=` proxy), `PlexClient`, `ArrClient`, `SonarrClient`, `RadarrClient` |
 | `marcarr.common.net` | `NetworkCfg`, `apply_proxy`, `proxies_for`, `is_local`: the outbound proxy, skipped for LAN servers |
 | `marcarr.common.fileio` | `atomic_write`, `atomic_write_json` |
 | `marcarr.common.security` | `GuardMiddleware`, `host_allowed`, `cross_site`, `rate_limit`, `take` |
@@ -113,8 +113,47 @@ single call. This is the same behaviour as FansCut's `net.py`, so FansCut can dr
 listing (`sections`, `movies`, `shows`, `episodes`, `metadata`) it can
 `set_labels`, `refresh_section`, `find_in_section(section, title)` (exact title),
 `create_playlist(title, rating_keys)`, `collection_id(...)` and `add_to_collection(...)`.
-`RadarrClient` / `SonarrClient` build on `ArrClient` (`system_status`, `tags`,
-`quality_profiles`). GETs retry on timeouts, 429 and 5xx; 401/403 fail at once.
+It also has the calls Doblarr makes: `section_items(section)` (every item with its guids,
+120 s timeout), `leaves(rating_key)` (60 s), `image(path)` -> `(bytes, content_type)`,
+`find(section, type_num, title, year)` (exact title first, then the year),
+`items_with_label(section, type_num, label)`, `add_label` / `remove_label` (one label,
+the others kept, labels locked), `refresh_item(rating_key)` (PUT, POST on older servers),
+and the static `external_ids(item)` (`{"tvdb": .., "tmdb": ..}`) and
+`audio_languages(item)`. `RadarrClient` / `SonarrClient` build on `ArrClient`
+(`system_status`, `tags`, `quality_profiles`).
+
+### Calls of your own
+
+Subclass `BaseClient` (or use it directly) for any other service:
+
+```python
+c = BaseClient("http://voicebox:8000", timeout=30, headers={"X-Api-Key": key})
+c.get("/status")                                   # parsed JSON ({} for an empty body)
+c.post("/generate", json=body, timeout=600)        # per-call timeout
+c.put("/items/5", params={"x": 1}, expect="none")  # expect: json, bytes, text, response, none
+c.delete("/items/5")
+c.request("PATCH", "/items/5", json={...}, retry=True)
+```
+
+Transient failures (unreachable, timed out, 429, 5xx) are retried with backoff
+(`max_retries`, `backoff`, honouring `Retry-After` up to `max_wait`), but only for
+idempotent verbs (GET, HEAD, PUT, DELETE, OPTIONS): a POST or PATCH is sent once unless
+`retry=True`. `_get(path, params, timeout=None)` still works for older code.
+
+Failures are `ClientError` (with `.status` and `.retry_after`), raised as the kind that
+says what happened:
+
+| Error | When | What to do |
+|---|---|---|
+| `AuthError` | 401 | the key or token is wrong: ask for a new one |
+| `ForbiddenError` | 403 | the key works but may not do this (a scope or permission): do **not** treat it as a bad key |
+| `RemoteNotFoundError` | 404 from the service | the item is gone; not `NotFoundError`, which is a local 404 |
+| `RateLimitedError` | 429 | wait `retry_after` |
+| `ServerError` | 5xx | the service failed; try later |
+| `ClientConnectError` | unreachable (refused, DNS, TLS) | `status` is None |
+| `ClientTimeoutError` | no answer within the timeout | `status` is None |
+
+Other 4xx are plain `ClientError`. `error_for_status(message, status)` builds the right one.
 
 ## Request guard
 
