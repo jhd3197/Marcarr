@@ -283,13 +283,17 @@ def test_propose_may_add_a_custom_tag_but_not_edit_or_delete(client, core) -> No
     assert r.status_code == 200, r.text
     tag = r.json()
     assert tag["id"] == "stinger" and tag["name"] == "Stinger" and tag["custom"]
-    assert client.get("/api/v1/tags", headers=propose).json()["mine"][0]["id"] == "stinger"
-    assert client.patch(f"/api/v1/tags/mine/{tag['id']}", headers=propose,
-                        json={"name": "X"}).status_code == 403
-    assert client.delete(f"/api/v1/tags/mine/{tag['id']}", headers=propose).status_code == 403
+    listed = client.get("/api/v1/tags", headers=propose).json()["mine"]
+    assert listed[0]["id"] == "stinger"
+    denied = client.patch(f"/api/v1/tags/mine/{tag['id']}", headers=propose, json={"name": "X"})
+    assert denied.status_code == 403
+    denied = client.delete(f"/api/v1/tags/mine/{tag['id']}", headers=propose)
+    assert denied.status_code == 403
     # the person may still edit and delete what the app added
-    assert client.patch(f"/api/v1/tags/mine/{tag['id']}", json={"hint": "end credits"}).json()["hint"] == "end credits"
-    assert client.delete(f"/api/v1/tags/mine/{tag['id']}").json()["deleted"]
+    edited = client.patch(f"/api/v1/tags/mine/{tag['id']}", json={"hint": "end credits"})
+    assert edited.json()["hint"] == "end credits"
+    gone = client.delete(f"/api/v1/tags/mine/{tag['id']}")
+    assert gone.json()["deleted"]
 
     for scopes in (["read"], ["review"], ["run"], ["apps:register"], ["read", "review", "run"]):
         h = {"X-Api-Key": core.keys.add("app-" + "-".join(scopes), scopes)["key"]}
