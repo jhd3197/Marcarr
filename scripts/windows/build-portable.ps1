@@ -33,7 +33,7 @@ $py = Join-Path $pyDir "python.exe"
 Invoke-WebRequest "https://bootstrap.pypa.io/get-pip.py" -OutFile "$tmp\get-pip.py"
 & $py "$tmp\get-pip.py" --no-warn-script-location --disable-pip-version-check
 if ($LASTEXITCODE) { throw "get-pip failed" }
-& $py -m pip install --no-warn-script-location --disable-pip-version-check "${wheelPath}[faces,mcp]"
+& $py -m pip install --no-warn-script-location --disable-pip-version-check "${wheelPath}[all]"
 if ($LASTEXITCODE) { throw "installing marcarr failed" }
 
 # ffmpeg and ffprobe.

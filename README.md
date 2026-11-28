@@ -64,18 +64,30 @@ to the zip to check the download.)
 ### pip / pipx (any OS)
 
 ```
-pipx install "marcarr[faces,mcp]"        # or: pip install "marcarr[faces,mcp]"
-marcarr serve                            # http://127.0.0.1:7470
+pipx install "marcarr[all]"        # or: pip install "marcarr[all]"
+marcarr serve                      # http://127.0.0.1:7470
 ```
 
+The extras:
+
+| Install | What you get |
+| --- | --- |
+| `marcarr` | the shared parts other apps build on (`marcarr.common`, `marcarr.client`, `marcarr.api`); light, no video libraries |
+| `marcarr[analysis]` | what `marcarr serve` and `marcarr analyse` need: numpy, Pillow, Prompture (media + OpenAI) |
+| `marcarr[faces]` | who is on screen (OpenCV) |
+| `marcarr[mcp]` | `marcarr mcp` |
+| `marcarr[all]` | all of the above: the full app, as in the Docker image and the Windows bundle |
+
+Without `[analysis]`, `marcarr serve` and `marcarr analyse` stop and say what to install.
+
 Install ffmpeg first (`winget install Gyan.FFmpeg`, `brew install ffmpeg`, `apt install ffmpeg`).
-`faces` adds who-is-on-screen (OpenCV); `mcp` adds `marcarr mcp`. Config is `./config.yaml`, or
+Config is `./config.yaml`, or
 the path in `$MARCARR_CONFIG`.
 
 ### From source
 
 ```
-python -m venv .venv && .venv/Scripts/pip install -e ".[faces,mcp,dev]"   # or bin/pip
+python -m venv .venv && .venv/Scripts/pip install -e ".[all,dev]"   # or bin/pip
 cd ui && npm install && npm run build && cd ..
 marcarr serve                      # http://127.0.0.1:7470
 ```
