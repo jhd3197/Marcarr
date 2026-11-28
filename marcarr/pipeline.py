@@ -267,7 +267,7 @@ class Pipeline:
             return no[0]
         for d in stmod.DEPS[step]:
             dep = rows.get(d)
-            if d in ("subtitles", "cast"):
+            if d in stmod.SOFT_DEPS:
                 continue  # these may be missing: scenes without lines, tags without a cast
             if not dep or dep["state"] != "done":
                 self.store.set_step(

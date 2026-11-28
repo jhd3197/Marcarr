@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import builtins
 import datetime as _dt
+import ipaddress
 import json
 import logging
 import re
+import secrets
 from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from .common.errors import MarcarrError, NotFoundError
 from .common.urlguard import check_url
 from .deps import install_hint, missing_extras
+from .modules import block_digest
 from .states import STEPS
 
 if TYPE_CHECKING:
@@ -50,6 +53,13 @@ class AppConflict(MarcarrError):
     """The name belongs to another app (another key, or an installed entry point)."""
 
 
+class AppForbidden(MarcarrError):
+    """The caller may not change this app (only the person or the key that registered it)."""
+
+
+AUTO = "auto"  # base_url: the address the register call came from (with `port`)
+
+
 class Manifest(BaseModel):
     """What an app says about itself."""
 
@@ -60,6 +70,7 @@ class Manifest(BaseModel):
     base_url: str = Field(default="", max_length=500)
     webhook_url: str = Field(default="", max_length=500)
     needs: list[str] = Field(default_factory=list, max_length=20)
+    port: int | None = Field(default=None, ge=1, le=65535)  # with base_url "auto"
 
     @field_validator("name")
     @classmethod
@@ -142,7 +153,11 @@ class Apps:
         return [a for a in self.list() if a["status"] == "active"]
 
     # -- registering --------------------------------------------------------------------
-    def parse(self, body: Any) -> Manifest:
+    def parse(self, body: Any, client_ip: str | None = None) -> Manifest:
+        """The manifest, validated. base_url "auto" becomes http://<the caller's
+        address>:<port> (the address as server.trusted_proxies resolve it); a
+        webhook_url that starts with "/" is joined to base_url. Both then pass the
+        outbound URL check."""
         if not isinstance(body, dict):
             raise MarcarrError("send the app's manifest as a JSON object")
         try:
@@ -151,19 +166,47 @@ class Apps:
             first = exc.errors()[0]
             where = ".".join(str(x) for x in first.get("loc", ()))
             raise MarcarrError(f"manifest {where}: {first.get('msg', 'invalid')}") from exc
+        if m.base_url.lower() == AUTO:
+            m.base_url = self._auto_base(m.port, client_ip)
+        if m.webhook_url.startswith("/"):
+            if not m.base_url:
+                raise MarcarrError("manifest webhook_url: a path needs a base_url (or \"auto\")")
+            m.webhook_url = m.base_url.rstrip("/") + m.webhook_url
         allow = self.core.cfg.server.outbound_allow
         for url, what in ((m.base_url, "base_url"), (m.webhook_url, "webhook_url")):
             if url:
                 check_url(url, allow=allow, what=f"app {what}")
         return m
 
+    @staticmethod
+    def _auto_base(port: int | None, client_ip: str | None) -> str:
+        if port is None:
+            raise MarcarrError('manifest base_url "auto" needs port (the app\'s own port)')
+        host = (client_ip or "").strip()
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            if not host or not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host):
+                raise MarcarrError('base_url "auto": the caller\'s address is unknown; '
+                                   "send base_url") from None
+            return f"http://{host}:{port}"
+        return f"http://[{ip}]:{port}" if ip.version == 6 else f"http://{ip}:{port}"
+
+    def modules_for(self, needs: builtins.list[str],
+                    by: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+        """Per module an app needs: available or not, and whether and how it runs."""
+        status = module_status(needs)
+        for name, on in self.core.modules.for_app([n for n in needs if n in MODULES], by).items():
+            status[name].update(on)
+        return status
+
     def register(self, body: Any, *, source: str = "http", key_id: str | None = None,
-                 admin: bool = False) -> dict[str, Any]:
+                 admin: bool = False, client_ip: str | None = None) -> dict[str, Any]:
         """Add or refresh an app (idempotent: the same call again is a heartbeat).
 
         An app key may only refresh a name it registered itself, and never an app
         installed as an entry point; the admin (or Marcarr's own start) may."""
-        m = self.parse(body)
+        m = self.parse(body, client_ip)
         now = _now().isoformat()
         with self.db.transaction():
             old = self.db.one("SELECT * FROM apps WHERE name = ?", (m.name,))
@@ -175,28 +218,58 @@ class Apps:
                 if old["key_id"] and key_id and old["key_id"] != key_id:
                     raise AppConflict(f"{m.name} was registered with another key")
             known = [n for n in m.needs if n in MODULES]
+            secret = (old["webhook_secret"] if old is not None else "") or (
+                secrets.token_hex(16) if source == "http" else "")
             if old is None:
                 self.db.execute(
                     "INSERT INTO apps (name, version, needs, base_url, webhook_url, source, key_id,"
-                    " status, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    " status, first_seen, last_seen, webhook_secret) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (m.name, m.version, json.dumps(known), m.base_url, m.webhook_url, source,
-                     key_id, "active", now, now))
+                     key_id, "active", now, now, secret))
             else:
                 self.db.execute(
                     "UPDATE apps SET version = ?, needs = ?, base_url = ?, webhook_url = ?,"
-                    " source = ?, key_id = COALESCE(?, key_id), status = 'active', last_seen = ?"
-                    " WHERE name = ?",
+                    " source = ?, key_id = COALESCE(?, key_id), status = 'active', last_seen = ?,"
+                    " webhook_secret = ? WHERE name = ?",
                     (m.version, json.dumps(known), m.base_url, m.webhook_url, source, key_id,
-                     now, m.name))
+                     now, secret, m.name))
         app = self.get(m.name)
         mods = self.core.modules
-        mods.changed(fresh=[n for n in known if n not in was])  # a new need: backfill it
-        status = module_status(m.needs)
-        for name, on in mods.for_app(known).items():
-            status[name].update(on)
-        return {"app": app, "modules": status,
-                "heartbeat_seconds": HEARTBEAT_SECONDS,
-                "stale_after_seconds": int(STALE_AFTER.total_seconds())}
+        # a new need: backfill it; the others hear about the change, this app reads the reply
+        mods.changed(fresh=[n for n in known if n not in was], skip=m.name)
+        by = {i["module"]: i for i in mods.overview()}
+        self.db.execute("UPDATE apps SET modules_sent = ? WHERE name = ?",
+                        (block_digest(self.modules_for(known, by)), m.name))
+        reply: dict[str, Any] = {
+            "app": app, "modules": self.modules_for(m.needs, by),
+            "progress": mods.progress()["apps"].get(m.name),
+            "heartbeat_seconds": HEARTBEAT_SECONDS,
+            "stale_after_seconds": int(STALE_AFTER.total_seconds())}
+        if source == "http":
+            # the key that owns the name: checks the modules.changed pushes with it
+            reply["webhook_secret"] = secret
+        return reply
+
+    def can_change(self, name: str, *, key_id: str | None, admin: bool) -> Any:
+        """The app's row when the caller may change or read it as its owner: the person
+        (admin), or the app key that registered it."""
+        r = self.db.one("SELECT * FROM apps WHERE name = ?", (str(name).lower(),))
+        if r is None:
+            raise NotFoundError(f"no app {name!r} has registered")
+        if not admin and (not r["key_id"] or r["key_id"] != key_id):
+            raise AppForbidden(f"only the person or the key that registered {r['name']} may "
+                               "do this")
+        return r
+
+    def remove(self, name: str, *, key_id: str | None = None, admin: bool = False) -> None:
+        """Delete a registration (DELETE /apps/{name}). The modules it alone turned on
+        stop getting new work; what was found stays. An app installed inside Marcarr
+        cannot be removed while installed: it comes back at the next start."""
+        r = self.can_change(name, key_id=key_id, admin=admin)
+        if r["source"] == "entry_point" and r["status"] == "active":
+            raise AppConflict(f"{r['name']} is installed inside Marcarr; uninstall it instead")
+        self.db.execute("DELETE FROM apps WHERE name = ?", (r["name"],))
+        self.core.modules.changed()
 
     def forget(self, name: str) -> None:
         self.get(name)

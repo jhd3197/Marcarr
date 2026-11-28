@@ -7,9 +7,10 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from ..apps import AppConflict
-from ..common.security import rate_limit
-from .common import READ, REGISTER_APP, UI, core
+from ..apps import AppConflict, AppForbidden
+from ..auth import DATA_SCOPES, REGISTER
+from ..common.security import client_ip, rate_limit
+from .common import READ, REGISTER_APP, UI, core, scope
 
 router = APIRouter()
 
@@ -21,9 +22,24 @@ def register(request: Request, body: Any = Body(...), who: Any = REGISTER_APP) -
     """Add or refresh an app; the same call again is its heartbeat. The reply says,
     per module the app needs, whether this Marcarr can run it."""
     try:
-        return core().apps.register(body, key_id=who["id"] if who else None, admin=who is None)
+        return core().apps.register(body, key_id=who["id"] if who else None, admin=who is None,
+                                    client_ip=client_ip(request))
     except AppConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+def _register_or_read(request: Request) -> dict[str, Any] | None:
+    """The caller of an app's own routes: a key with apps:register (checked against the
+    app below), a key that may read, or the person (None)."""
+    try:
+        return scope(REGISTER)(request)
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+    return scope("read")(request)
+
+
+APP_CALLER = Depends(_register_or_read)
 
 
 @router.get("/apps", dependencies=[READ])
@@ -34,6 +50,36 @@ def apps() -> list[dict[str, Any]]:
 @router.get("/apps/{name}", dependencies=[READ])
 def app(name: str) -> dict[str, Any]:
     return core().apps.get(name)
+
+
+@router.get("/apps/{name}/modules")
+def app_modules(name: str, who: Any = APP_CALLER) -> dict[str, Any]:  # noqa: B008
+    """What the register reply says about an app's modules, without registering: for
+    the app's own apps:register key, any key that may read, or the person."""
+    c = core()
+    may_read = who is None or bool(DATA_SCOPES & set(who["scopes"]))
+    if not may_read:
+        try:
+            c.apps.can_change(name, key_id=who["id"], admin=False)
+        except AppForbidden as exc:
+            raise HTTPException(403, str(exc)) from exc
+    a = c.apps.get(name)
+    return {"app": a, "modules": c.apps.modules_for(a["needs"]),
+            "progress": c.modules.progress()["apps"].get(a["name"])}
+
+
+@router.delete("/apps/{name}")
+def remove_app(name: str, who: Any = REGISTER_APP) -> dict[str, Any]:  # noqa: B008
+    """Forget an app: the person (admin key or a signed-in browser), or the app's own
+    apps:register key for itself. Another key gets 403; an app installed inside
+    Marcarr gets 409 (it comes back at the next start)."""
+    try:
+        core().apps.remove(name, key_id=who["id"] if who else None, admin=who is None)
+    except AppForbidden as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except AppConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"removed": name.lower()}
 
 
 @router.get("/modules", dependencies=[READ])

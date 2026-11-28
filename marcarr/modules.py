@@ -21,9 +21,14 @@
 
 from __future__ import annotations
 
+import copy
+import datetime as _dt
+import hashlib
+import json
 import logging
 import threading
 import time
+from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 from . import states as stmod
@@ -41,6 +46,18 @@ BACKFILLED = "apps.backfilled"  # kv: modules apps had turned on at the last syn
 PAUSED = "apps.backfill_paused"  # kv: modules whose backfill waits for AI budget
 STOPPED = "apps.backfill_stopped"  # kv: the person paused catch-up
 CACHE_SECONDS = 60.0
+PROGRESS_SECONDS = 5.0
+MODULES_CHANGED = "modules.changed"  # pushed to an app's webhook_url
+
+
+def block_digest(block: dict[str, Any]) -> str:
+    """A short fingerprint of an app's module block (what was last pushed)."""
+    raw = json.dumps(block, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def _pct(done: int, total: int) -> float:
+    return round(100.0 * done / total, 1) if total else 100.0
 
 
 class Modules:
@@ -48,6 +65,7 @@ class Modules:
         self.core = core
         self._lock = threading.Lock()
         self._granted: tuple[float, frozenset[str]] | None = None
+        self._progress: tuple[float, dict[str, Any]] | None = None
 
     # -- what is on ----------------------------------------------------------------------
     def requested(self) -> dict[str, list[str]]:
@@ -98,6 +116,7 @@ class Modules:
     def forget(self) -> None:
         with self._lock:
             self._granted = None
+            self._progress = None
 
     def budget_ok(self) -> bool:
         limit = self.core.cfg.ai.monthly_limit
@@ -141,6 +160,7 @@ class Modules:
             "window_end": cfg.backfill_window_end,
             "queued": queued,
             "running": running,
+            **self.progress(),
         }
 
     def set_paused(self, paused: bool) -> dict[str, Any]:
@@ -151,12 +171,19 @@ class Modules:
         return self.backfill_status()
 
     def overview(self) -> list[dict[str, Any]]:
-        """One entry per module, for Settings and GET /modules."""
+        """One entry per module, for Settings and GET /modules.
+
+        ``state`` is what decides whether it runs: on, off, forced_off, needs_approval,
+        unavailable, or blocked (a step it cannot do without is forced off or cannot
+        run). ``effective`` adds "degraded": on, but an input it can do without is off
+        (scenes without subtitles). ``reason`` says why, ``blocked_by`` and
+        ``degraded_by`` name the steps."""
         req = self.requested()
         granted = self._compute()
         caps = self.core.caps()
         paused = set(self.core.store.kv(PAUSED, []) or [])
-        out = []
+        out: list[dict[str, Any]] = []
+        by: dict[str, dict[str, Any]] = {}
         for m in STEPS:
             apps = req.get(m, [])
             waiting = [a for a in apps if not self.approved(m, a)]
@@ -171,6 +198,10 @@ class Modules:
                 "state": "off",
                 "detail": "",
                 "backfill": "paused" if m in paused else "",
+                "effective": "off",
+                "reason": "",
+                "blocked_by": [],
+                "degraded_by": [],
             }
             if self.forced_off(m):
                 info["state"], info["detail"] = "forced_off", "Turned off in Settings"
@@ -189,25 +220,142 @@ class Modules:
                 info["detail"] = (
                     "Requested by " + ", ".join(waiting) + ". It costs AI money: allow it in Settings."
                 )
+            info["effective"], info["reason"] = info["state"], info["detail"]
+            if info["state"] == "on":
+                self._dependencies(m, info, by)
             if m == "tags" and info["backfill"] == "paused":
                 info["detail"] += (
                     " " if info["detail"] else ""
                 ) + "Backfill paused: this month's AI limit is reached."
+            by[m] = info
             out.append(info)
         return out
 
-    def for_app(self, needs: list[str]) -> dict[str, dict[str, Any]]:
+    @staticmethod
+    def _dependencies(m: str, info: dict[str, Any], by: dict[str, dict[str, Any]]) -> None:
+        """Mark a module that is on as blocked or degraded by the steps it reads."""
+
+        def why(d: str) -> str:
+            dep = by[d]
+            if dep["state"] == "forced_off":
+                return f"{d} is turned off in Settings"
+            if dep["state"] == "blocked":
+                return f"{d} is blocked ({dep['reason']})"
+            return f"{d} cannot run ({dep['detail'] or dep['state']})"
+
+        down = ("forced_off", "unavailable", "blocked")
+        hard = [d for d in stmod.hard_deps(m) if by[d]["state"] in down]
+        if hard:
+            text = "Needs " + "; ".join(why(d) for d in hard)
+            info.update(on=False, state="blocked", effective="blocked", detail=text,
+                        reason=text, blocked_by=hard)
+            return
+        soft = [d for d in stmod.soft_deps(m) if by[d]["state"] in down]
+        if soft:
+            text = "Runs without " + ", ".join(soft) + ": " + "; ".join(why(d) for d in soft)
+            info.update(effective="degraded", reason=text, degraded_by=soft)
+            info["detail"] = f"{info['detail']}. {text}" if info["detail"] else text
+
+    def for_app(self, needs: list[str],
+                by: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
         """The enablement part of a register reply, per module the app needs."""
-        by = {i["module"]: i for i in self.overview()}
+        if by is None:
+            by = {i["module"]: i for i in self.overview()}
         return {
             m: {
                 "enabled": by[m]["on"] and by[m]["state"] == "on",
                 "state": by[m]["state"],
                 "detail": by[m]["detail"],
+                "effective": by[m]["effective"],
+                "reason": by[m]["reason"],
+                "blocked_by": list(by[m]["blocked_by"]),
+                "degraded_by": list(by[m]["degraded_by"]),
             }
             for m in needs
             if m in by
         }
+
+    # -- catch-up progress ----------------------------------------------------------------
+    def progress(self) -> dict[str, Any]:
+        """How far the library is, per module and per active app: {"modules": {m:
+        {total, done, queued, running, failed, left, percent}}, "apps": {name: {needs,
+        total, done, left, percent}}}. Videos where a step does not apply ("off") are
+        not counted. Cached a few seconds (a page polls it)."""
+        with self._lock:
+            hit = self._progress
+            if hit is not None and time.monotonic() - hit[0] < PROGRESS_SECONDS:
+                return copy.deepcopy(hit[1])
+        core = self.core
+        caps = _with(core.caps(), self._compute())
+        rows = core.store.all_step_rows()
+        per: dict[str, dict[str, Any]] = {
+            m: {"total": 0, "done": 0, "queued": 0, "running": 0, "failed": 0} for m in STEPS}
+        for v in core.store.current_videos():
+            info = stmod.step_info(rows.get(v["id"], {}), core.cfg, caps)
+            for m in STEPS:
+                st = info[m]["state"]
+                if st == "off":
+                    continue
+                c = per[m]
+                c["total"] += 1
+                if st in ("done", "none"):
+                    c["done"] += 1
+                elif st == "queued":
+                    c["queued"] += 1
+                elif st == "run":
+                    c["running"] += 1
+                elif st == "failed":
+                    c["failed"] += 1
+        for c in per.values():
+            c["left"] = c["total"] - c["done"]
+            c["percent"] = _pct(c["done"], c["total"])
+        apps: dict[str, dict[str, Any]] = {}
+        for a in core.apps.active():
+            needs = [m for m in a["needs"] if m in STEPS]
+            total = sum(per[m]["total"] for m in needs)
+            done = sum(per[m]["done"] for m in needs)
+            apps[a["name"]] = {"needs": needs, "total": total, "done": done,
+                               "left": total - done, "percent": _pct(done, total)}
+        out = {"modules": per, "apps": apps}
+        with self._lock:
+            self._progress = (time.monotonic(), copy.deepcopy(out))
+        return out
+
+    # -- telling apps ----------------------------------------------------------------------
+    def notify_apps(self, skip: str | None = None) -> list[Future[Any]]:
+        """Push "modules.changed" to every active HTTP app with a webhook_url whose
+        module block differs from what it was last sent. Signed like webhooks, sent from
+        the webhook pool. The futures, for tests."""
+        core = self.core
+        rows = core.db.query(
+            "SELECT name, needs, webhook_url, webhook_secret, modules_sent FROM apps"
+            " WHERE source = 'http' AND webhook_url != '' AND webhook_secret != ''")
+        if not rows:
+            return []
+        active = {a["name"] for a in core.apps.active()}
+        by = {i["module"]: i for i in self.overview()}
+        sent: list[Future[Any]] = []
+        for r in rows:
+            if r["name"] == skip or r["name"] not in active:
+                continue
+            block = core.apps.modules_for(json.loads(r["needs"]), by)
+            digest = block_digest(block)
+            if digest == r["modules_sent"]:
+                continue
+            sent.append(core.events.pool.submit(self._push, dict(r), block, digest))
+        return sent
+
+    def _push(self, r: dict[str, Any], block: dict[str, Any], digest: str) -> int | None:
+        body = {"event": MODULES_CHANGED, "at": _dt.datetime.now().isoformat(timespec="seconds"),
+                "app": r["name"], "modules": block}
+        code, error, _ = self.core.events.post_signed(r["webhook_url"], r["webhook_secret"],
+                                                      MODULES_CHANGED, body)
+        if code is not None and 200 <= code < 300:
+            self.core.db.execute("UPDATE apps SET modules_sent = ? WHERE name = ?",
+                                 (digest, r["name"]))
+        else:
+            log.info("telling %s about its modules failed: %s %s", r["name"], code, error)
+        return code
 
     # -- the person's choices --------------------------------------------------------------
     def approve(self, module: str, app: str, allow: bool = True) -> dict[str, Any]:
@@ -229,10 +377,17 @@ class Modules:
         return next(i for i in self.overview() if i["module"] == module)
 
     # -- backfills -----------------------------------------------------------------------
-    def changed(self, fresh: list[str] | tuple[str, ...] = ()) -> list[str]:
-        """Something that decides what is on changed: forget the cache and sync."""
+    def changed(self, fresh: list[str] | tuple[str, ...] = (), *,
+                skip: str | None = None) -> list[str]:
+        """Something that decides what is on changed: forget the cache, sync, and tell
+        the apps whose modules changed (but `skip`, which is being answered directly)."""
         self.forget()
-        return self.sync(fresh)
+        todo = self.sync(fresh)
+        try:
+            self.notify_apps(skip=skip)
+        except Exception:  # noqa: BLE001 - telling apps must not break a settings save
+            log.exception("could not tell the apps about their modules")
+        return todo
 
     def sync(self, fresh: list[str] | tuple[str, ...] = ()) -> list[str]:
         """Queue a backfill of every module apps now turn on that they did not at the
