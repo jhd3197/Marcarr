@@ -45,12 +45,21 @@ docker run -d --name marcarr -p 7470:7470 \
 Or with Compose: download [docker-compose.yml](docker-compose.yml), edit the media path and
 `MARCARR_PLEX_URL`, then `docker compose up -d`. Open http://localhost:7470.
 
+**First start (0.2.0+):** the setup screen makes Marcarr's admin key, shown once, and signs
+your browser in. Docker's port forwarding makes your browser count as another machine, so the
+screen asks for the **setup code** printed in `docker logs marcarr`. Or set
+`MARCARR_ADMIN_KEY`, or run `docker exec -it marcarr marcarr admin-key`. See
+[SECURITY.md](SECURITY.md). Upgrading from 0.1.x? Read the [CHANGELOG](CHANGELOG.md) first.
+
 - `/config` holds `config.yaml` and Marcarr's data (database, caches, face models, log).
 - Mount your media where Plex sees it (the compose file uses `/data`), or map Plex's paths to
   the container's in Settings > Plex.
 - Secrets can come from the environment: `MARCARR_PLEX_TOKEN`, `MARCARR_AI_API_KEY`,
   `MARCARR_TMDB_API_KEY` (each also as `..._FILE` for Docker secrets).
-- Images are `linux/amd64` and `linux/arm64`. Tags: `latest`, `0.1.2` and `0.1` for each release.
+- Marcarr answers only to host names that cannot be someone else's domain: `localhost`, LAN IPs,
+  single-word names like `marcarr` and LAN names like `nas.local`. Behind a reverse proxy or on a
+  public IP, list the name in `MARCARR_ALLOWED_HOSTS` (comma-separated), or you get HTTP 421.
+- Images are `linux/amd64` and `linux/arm64`. Tags: `latest`, `0.2.0` and `0.2` for each release.
   To build it yourself: `docker compose up -d --build`.
 
 ### Windows (portable)
@@ -64,18 +73,30 @@ to the zip to check the download.)
 ### pip / pipx (any OS)
 
 ```
-pipx install "marcarr[faces,mcp]"        # or: pip install "marcarr[faces,mcp]"
-marcarr serve                            # http://127.0.0.1:7470
+pipx install "marcarr[all]"        # or: pip install "marcarr[all]"
+marcarr serve                      # http://127.0.0.1:7470
 ```
 
+The extras:
+
+| Install | What you get |
+| --- | --- |
+| `marcarr` | the shared parts other apps build on (`marcarr.common`, `marcarr.client`, `marcarr.api`); light, no video libraries |
+| `marcarr[analysis]` | what `marcarr serve` and `marcarr analyse` need: numpy, Pillow, Prompture (media + OpenAI) |
+| `marcarr[faces]` | who is on screen (OpenCV) |
+| `marcarr[mcp]` | `marcarr mcp` |
+| `marcarr[all]` | all of the above: the full app, as in the Docker image and the Windows bundle |
+
+Without `[analysis]`, `marcarr serve` and `marcarr analyse` stop and say what to install.
+
 Install ffmpeg first (`winget install Gyan.FFmpeg`, `brew install ffmpeg`, `apt install ffmpeg`).
-`faces` adds who-is-on-screen (OpenCV); `mcp` adds `marcarr mcp`. Config is `./config.yaml`, or
+Config is `./config.yaml`, or
 the path in `$MARCARR_CONFIG`.
 
 ### From source
 
 ```
-python -m venv .venv && .venv/Scripts/pip install -e ".[faces,mcp,dev]"   # or bin/pip
+python -m venv .venv && .venv/Scripts/pip install -e ".[all,dev]"   # or bin/pip
 cd ui && npm install && npm run build && cd ..
 marcarr serve                      # http://127.0.0.1:7470
 ```
@@ -97,7 +118,8 @@ then `marcarr --config demo/config.yaml serve`, and `npm run dev` in `ui/`
 - `marcarr/routes/`: the v1 API. `ui/src/api/types.ts` is the contract.
 - `ui/`: React + Vite, built from the design in `docs/design/`.
 
-Connecting FansCut and Doblarr: [docs/CLIENTS.md](docs/CLIENTS.md).
+Connecting FansCut and Doblarr: [docs/CLIENTS.md](docs/CLIENTS.md). Building on Marcarr:
+[docs/API.md](docs/API.md) (embedding) and [docs/COMMON.md](docs/COMMON.md) (shared infrastructure).
 The plan: [docs/PLAN.md](docs/PLAN.md).
 
 ## Releases
@@ -113,6 +135,6 @@ merge `dev` into `main`, then publish a release tagged `v<version>`:
   package as private the first time: set it to Public in the package settings.
 
 [ci.yml](.github/workflows/ci.yml) runs on every pull request and on pushes to `dev` and
-`main`: ruff and pytest (Linux Python 3.11 and 3.12, Windows 3.12), the web UI typecheck, tests
+`main`: ruff and pytest (Linux Python 3.11 and 3.12, Windows 3.12), mypy (once, on Linux 3.12), the web UI typecheck, tests
 and build, a Docker build with a start-up check, and a full build and start-up check of the
 Windows bundle.

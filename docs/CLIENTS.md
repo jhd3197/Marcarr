@@ -58,8 +58,13 @@ POST /api/v1/videos/{id}/run   {"steps": ["shots", "subtitles", "scenes"]}
 ```
 
 Then add a webhook (Settings > Notifications, or `POST /api/v1/webhooks`)
-for `step.finished` / `video.analysed`. Each call is signed:
-`X-Marcarr-Signature: sha256=<HMAC of the body with the webhook's secret>`.
+for `step.finished` / `video.analysed`. The signing secret is shown once, when the
+webhook is made or its secret renewed (`POST /api/v1/webhooks/{id}/secret`). Each call
+carries `X-Marcarr-Timestamp` (Unix seconds) and
+`X-Marcarr-Signature-V2: sha256=<HMAC-SHA256 of "<timestamp>.<body>" with the secret>`;
+refuse old timestamps so a captured call cannot be replayed. The first version,
+`X-Marcarr-Signature: sha256=<HMAC of the body>`, is still sent. Webhook URLs may not
+point at link-local or cloud metadata addresses, and redirects are not followed.
 
 ## 5. Propose tags
 
@@ -143,6 +148,64 @@ All three need the `review` scope. A name that already exists is the same
 person, so one "Maria" covers every video she is in. This works on films too,
 for someone the catalogue misses: a cast refresh keeps the people added by
 hand, and an uploaded photo wins over the catalogue's.
+
+## From Python: `marcarr.client`
+
+Everything above, typed, with a plain `pip install marcarr` (no video libraries):
+
+```python
+from marcarr.client import APIError, MarcarrClient
+
+m = MarcarrClient("http://marcarr:7470", api_key="mk_...")   # a key from Settings > Connected apps
+
+# 2. find the video for a file
+film = next(t for t in m.iter_titles(type="movie", q="snow film"))
+vid = film.video_id
+
+# 3. read what is in it
+doc = m.analysis(vid)                    # Analysis: title, video, steps, shots, subtitles, scenes...
+if doc.steps["subtitles"] == "done":
+    for line in m.lines(vid, start=60, end=120):
+        print(line.start, line.text)
+for scene in m.scenes(vid, tag="christmas"):
+    print(scene.n, scene.start, scene.end, scene.people, scene.place_name)
+faces = m.faces(vid, confirmed=True)
+kept = m.tags(vid)                       # status="accepted"; "proposed" / "all" too
+
+# 4. ask for work
+m.run(vid, ["shots", "subtitles", "scenes"])
+
+# 5. propose tags (the key's app is the source)
+m.propose_tag(vid, "rain", 5332.0, 5390.0,
+              evidence={"heard": [{"text": "rain", "at": 5340.2}], "seen": ["rain on the window"]},
+              people=["ron-weasley"], mentioned=["hermione-granger"])
+
+try:
+    m.analysis("nope")
+except APIError as exc:
+    print(exc.status, exc.detail)        # 404 video nope not found
+```
+
+Every reply is a pydantic model that keeps fields it does not know, so an older
+client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and 5xx;
+other calls are not.
+
+**Webhooks.** `m.add_webhook(url, ["video.analysed"])`, `m.webhooks()`,
+`m.edit_webhook(id, enabled=False)`, `m.renew_webhook_secret(id).secret`, `m.delete_webhook(id)`. These are web-page
+settings, so they need the admin key (`MarcarrClient(url, api_key=<admin key>)`) or
+no key from Marcarr's own machine; an app key gets 403. On the receiving side, check
+the signature on the raw body before parsing it:
+
+```python
+from marcarr.client import verify_webhook
+
+# checks X-Marcarr-Signature-V2 and that X-Marcarr-Timestamp is within 5 minutes
+if not verify_webhook(request.body, secret, request.headers):
+    return 401
+```
+
+(`verify_signature(body, secret, header)` checks the first-version header, without
+replay protection.)
 
 ## Moving each app, step by step
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import subprocess
 import threading
 from collections.abc import Callable
@@ -12,8 +11,10 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 
+from ..common.errors import MarcarrError, NotFoundError
+from ..common.security import RateLimited, client_ip, is_local, rate_limit, take
+from ..common.urlguard import check_url
 from ..core import Core
-from ..errors import MarcarrError, NotFoundError
 from ..views import Views
 
 _core: Core | None = None
@@ -38,43 +39,87 @@ def views() -> Views:
     return _views
 
 
-def _local(request: Request) -> bool:
-    host = request.client.host if request.client else ""
+SESSION_COOKIE = "marcarr_session"
+NEEDS_SETUP = ("Marcarr has no admin key yet: open it on the machine it runs on to finish setup, "
+               "use the setup code from its log, set MARCARR_ADMIN_KEY, or run `marcarr admin-key`")
+NEEDS_SIGN_IN = ("Sign in: this needs the admin key (or a web session) or an app key "
+                 "in the X-Api-Key header")
+
+
+def presented_key(request: Request) -> str:
+    """An API key from X-Api-Key or ``Authorization: Bearer``. Keys in the URL are refused:
+    they end up in logs, history and Referer headers."""
+    if "apikey" in request.query_params:
+        raise HTTPException(400, "send the key in the X-Api-Key header (or Authorization: Bearer), "
+                                 "not in the URL")
+    key = request.headers.get("X-Api-Key", "").strip()
+    if not key:
+        auth = request.headers.get("Authorization", "")
+        if auth[:7].lower() == "bearer ":
+            key = auth[7:].strip()
+    return key
+
+
+def has_session(request: Request) -> bool:
+    token = request.cookies.get(SESSION_COOKIE, "")
+    return bool(token) and core().keys.check_session(token)
+
+
+def local_open(request: Request) -> bool:
+    """May this caller use Marcarr without any key? Only this machine itself: always while
+    there is no admin key (setup), afterwards while server.trust_localhost is on."""
+    if not is_local(request):
+        return False
+    c = core()
+    return c.cfg.server.trust_localhost or not c.keys.admin_exists()
+
+
+def _bad_key(request: Request) -> HTTPException:
+    # Guessing keys: a few wrong ones a minute per client, then 429.
     try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return host in ("testclient", "localhost")
+        take("bad_key", client_ip(request), 20, 60)
+    except RateLimited as exc:
+        return HTTPException(429, str(exc), headers={"Retry-After": str(exc.wait)})
+    return HTTPException(401, "unknown API key")
 
 
 def scope(name: str | None) -> Callable[[Request], Any]:
-    """A dependency: the caller may do *name* (None: the web UI only, never a key)."""
+    """A dependency: the caller may do *name* (None: the person's own routes: settings,
+    keys, webhooks, backup; never an app key).
+
+    Who may do what:
+
+    * an app key (X-Api-Key / Bearer): its scopes (every key may read), never *None*;
+    * the admin key, or a web session made from it: everything;
+    * no key, from this machine itself: everything during setup, and afterwards while
+      ``server.trust_localhost`` is on;
+    * anyone else: 401.
+    """
 
     def check(request: Request) -> dict[str, Any] | None:
         c = core()
-        key = request.headers.get("X-Api-Key") or request.query_params.get("apikey")
+        key = presented_key(request)
+        request.state.app_name = None
         if key:
             who = c.keys.check(key)
             if who is None:
-                raise HTTPException(401, "unknown API key")
+                if c.keys.is_admin(key):  # MARCARR_ADMIN_KEY
+                    return None
+                raise _bad_key(request)
+            if who["admin"]:
+                return None
             if name is None:
-                raise HTTPException(403, "this needs the Marcarr web page, not an API key")
-            if name not in who["scopes"] and not (name == "read"):
+                raise HTTPException(403, "this needs the Marcarr web page (or the admin key), "
+                                         "not an app key")
+            if name not in who["scopes"] and name != "read":
                 raise HTTPException(403, f"this key may not {name}")
             request.state.app_name = who["name"]
             return who
-        if c.cfg.server.require_key and not _local(request) and not _same_origin(request):
-            raise HTTPException(401, "this Marcarr needs an API key (X-Api-Key)")
-        request.state.app_name = None
-        return None
+        if has_session(request) or local_open(request):
+            return None
+        raise HTTPException(401, NEEDS_SIGN_IN if c.keys.admin_exists() else NEEDS_SETUP)
 
     return check
-
-
-def _same_origin(request: Request) -> bool:
-    """A call from Marcarr's own pages (the browser sends its origin or referer)."""
-    host = request.headers.get("host", "")
-    origin = request.headers.get("origin") or request.headers.get("referer") or ""
-    return bool(host) and (f"//{host}/" in origin + "/")
 
 
 READ = Depends(scope("read"))
@@ -82,6 +127,14 @@ PROPOSE = Depends(scope("propose"))
 REVIEW = Depends(scope("review"))
 RUN = Depends(scope("run"))
 UI = Depends(scope(None))
+
+# Rate limits per client, for calls that start real work, spend money or mint keys.
+KEYS_LIMIT = Depends(rate_limit("keys", 10, 60))
+TEST_LIMIT = Depends(rate_limit("test", 20, 60))
+AI_TEST_LIMIT = Depends(rate_limit("ai_test", 6, 60))
+MEDIA_LIMIT = Depends(rate_limit("media", 600, 60))  # a video page shows a still per scene
+CLIP_LIMIT = Depends(rate_limit("clip", 60, 60))
+AUTH_LIMIT = Depends(rate_limit("auth", 10, 60))
 
 
 def source_of(request: Request, default: str = "person") -> str:
@@ -172,8 +225,9 @@ def fetch_image(url: str, kind: str, headers: dict[str, str] | None = None) -> P
     if out.is_file():
         return out
     try:
-        r = core().session.get(url, timeout=20, headers=headers or {})
-    except Exception:  # noqa: BLE001 - no image is not an error
+        check_url(url, allow=core().cfg.server.outbound_allow, resolve_host=True, what="photo address")
+        r = core().session.get(url, timeout=20, headers=headers or {}, allow_redirects=False)
+    except Exception:  # noqa: BLE001 - no image (or an address we won't call) is not an error
         return None
     if r.status_code != 200 or not r.headers.get("Content-Type", "").startswith("image/"):
         return None

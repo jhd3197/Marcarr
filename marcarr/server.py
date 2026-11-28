@@ -11,9 +11,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import __version__
+from .common.errors import ConfigError, MarcarrError, NotFoundError
+from .common.security import GuardMiddleware
 from .core import Core
-from .errors import ConfigError, MarcarrError, NotFoundError
-from .routes import common, cuts, review, system, titles
+from .routes import auth, common, cuts, review, system, titles
 
 log = logging.getLogger("marcarr.server")
 UI_DIST = Path(__file__).resolve().parent.parent / "ui" / "dist"
@@ -35,6 +36,10 @@ def create_app(core: Core, *, start_worker: bool = False) -> FastAPI:
     app = FastAPI(title="Marcarr", version=__version__, lifespan=lifespan,
                   docs_url="/api/v1/docs", openapi_url="/api/v1/openapi.json", redoc_url=None)
 
+    # Host check (DNS rebinding), cross-site blocking and security headers on
+    # every request, the UI's files included.
+    app.add_middleware(GuardMiddleware, get_allowed=lambda: core.cfg.server.allowed_hosts)
+
     @app.exception_handler(NotFoundError)
     async def _nf(_r: Request, exc: NotFoundError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=404)
@@ -47,7 +52,7 @@ def create_app(core: Core, *, start_worker: bool = False) -> FastAPI:
     async def _err(_r: Request, exc: MarcarrError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
-    for r in (system.router, titles.router, review.router, cuts.router):
+    for r in (auth.router, system.router, titles.router, review.router, cuts.router):
         app.include_router(r, prefix="/api/v1")
 
     @app.get("/api/{rest:path}", include_in_schema=False)

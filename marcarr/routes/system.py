@@ -13,16 +13,23 @@ from pydantic import BaseModel
 from .. import __version__
 from .. import config as cfgmod
 from .. import states as stmod
-from ..clients.plex import PlexClient
-from ..errors import MarcarrError
+from ..common.clients.plex import PlexClient
+from ..common.errors import MarcarrError
+from ..common.urlguard import UnsafeURL, check_url
 from ..events import EVENTS
 from ..store import STEPS, now
-from .common import READ, RUN, UI, core, views
+from .common import AI_TEST_LIMIT, KEYS_LIMIT, READ, RUN, TEST_LIMIT, UI, core, views
 
 router = APIRouter()
 
 
 # -- status ----------------------------------------------------------------------------
+@router.get("/health")
+def health() -> dict[str, Any]:
+    """Is it up? Open to anyone (health checks, the setup screen); says nothing else."""
+    return {"ok": True, "version": __version__}
+
+
 @router.get("/status", dependencies=[READ])
 def status() -> dict[str, Any]:
     c = core()
@@ -70,21 +77,34 @@ def put_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B
         server.pop("data_dir", None)
     body.pop("places", None)  # not stored yet: places come from people for now
     at_once_before = c.cfg.analysis.at_once
-    c.save_config(cfgmod.merge_update(c.cfg, body))
+    new = cfgmod.merge_update(c.cfg, body)
+    for url, what in ((new.plex.url, "Plex address"), (new.ai.base_url, "AI address")):
+        if url.strip():
+            check_url(url, allow=new.server.outbound_allow, what=what)
+    c.save_config(new)
     if c.cfg.analysis.at_once != at_once_before:
         c.worker.set_heavy(int(c.cfg.analysis.at_once))
     return _settings_view()
 
 
-@router.post("/settings/plex/test", dependencies=[UI])
+@router.post("/settings/plex/test", dependencies=[UI, TEST_LIMIT])
 def test_plex(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     c = core()
     url = str(body.get("url") or c.cfg.plex.url).strip()
     token = str(body.get("token") or "")
     if not token or token == cfgmod.MASK:
+        # The saved token only ever goes to the saved address: testing another
+        # server needs its token typed in, so a test cannot leak the stored one.
+        if url and cfgmod.url_origin(url) != cfgmod.url_origin(c.cfg.plex.url):
+            return {"ok": False, "name": "", "libraries": [],
+                    "error": "Enter the token again to test a different server address"}
         token = c.cfg.plex.token
     if not url or not token:
         return {"ok": False, "name": "", "libraries": [], "error": "Give the server address and a token"}
+    try:
+        check_url(url, allow=c.cfg.server.outbound_allow, resolve_host=True, what="Plex address")
+    except UnsafeURL as exc:
+        return {"ok": False, "name": "", "libraries": [], "error": str(exc)}
     plex = PlexClient(url, token, timeout=10)
     try:
         ident = plex.identity()
@@ -105,7 +125,7 @@ class _Reply(BaseModel):
     answer: str
 
 
-@router.post("/settings/ai/test", dependencies=[UI])
+@router.post("/settings/ai/test", dependencies=[UI, AI_TEST_LIMIT])
 def test_ai() -> dict[str, Any]:
     """One short question to the saved text model and one tiny picture to the vision
     model. Costs a fraction of a cent; counted in this month's AI spending."""
@@ -226,7 +246,8 @@ def activity(filter: str = "all") -> dict[str, Any]:
         if running is None and line["kind"] == "run":
             step = next(s for s in STEPS if info[s]["state"] == "run")
             p = info[step]["progress"]
-            eta = avg.get(step) * (1 - (p or 0)) if avg.get(step) else None
+            per = avg.get(step)
+            eta = per * (1 - (p or 0)) if per else None
             running = {"video": vid["id"], "title_name": name, "step": step,
                        "step_index": STEPS.index(step) + 1, "progress": p, "eta_seconds": eta}
     kinds = {"all": lambda r: True, "running": lambda r: r["state"]["kind"] == "run",
@@ -311,12 +332,12 @@ def keys() -> list[dict[str, Any]]:
     return core().keys.list()
 
 
-@router.post("/keys", dependencies=[UI])
+@router.post("/keys", dependencies=[UI, KEYS_LIMIT])
 def add_key(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     return core().keys.add(str(body.get("name") or ""), list(body.get("scopes") or ["read"]))
 
 
-@router.post("/keys/{kid}/renew", dependencies=[UI])
+@router.post("/keys/{kid}/renew", dependencies=[UI, KEYS_LIMIT])
 def renew_key(kid: str) -> dict[str, Any]:
     return core().keys.renew(kid)
 
@@ -337,7 +358,9 @@ def webhooks() -> list[dict[str, Any]]:
 @router.post("/webhooks", dependencies=[UI])
 def add_webhook(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     ev = core().events
-    return ev.public(ev.add_hook(str(body.get("url") or ""), list(body.get("events") or [])))
+    h = ev.add_hook(str(body.get("url") or ""), list(body.get("events") or []))
+    # The signing secret is shown once, here and when it is renewed.
+    return {**ev.public(h), "secret": h["secret"]}
 
 
 @router.patch("/webhooks/{hid}", dependencies=[UI])
@@ -346,13 +369,20 @@ def edit_webhook(hid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]: 
     return ev.public(ev.edit_hook(hid, body.get("url"), body.get("events"), body.get("enabled")))
 
 
+@router.post("/webhooks/{hid}/secret", dependencies=[UI])
+def renew_webhook_secret(hid: str) -> dict[str, Any]:
+    """A new signing secret for a webhook, shown once; the old one stops working."""
+    ev = core().events
+    return {**ev.public(ev.hook(hid)), "secret": ev.renew_secret(hid)}
+
+
 @router.delete("/webhooks/{hid}", status_code=204, dependencies=[UI])
 def delete_webhook(hid: str) -> Response:
     core().events.delete_hook(hid)
     return Response(status_code=204)
 
 
-@router.post("/webhooks/{hid}/test", dependencies=[UI])
+@router.post("/webhooks/{hid}/test", dependencies=[UI, TEST_LIMIT])
 def test_webhook(hid: str) -> dict[str, Any]:
     return core().events.test(hid)
 
@@ -362,7 +392,7 @@ def webhook_calls() -> list[dict[str, Any]]:
     return core().events.calls()
 
 
-@router.post("/webhooks/calls/{cid}/resend", dependencies=[UI])
+@router.post("/webhooks/calls/{cid}/resend", dependencies=[UI, TEST_LIMIT])
 def resend(cid: str) -> dict[str, Any]:
     return core().events.resend(cid)
 

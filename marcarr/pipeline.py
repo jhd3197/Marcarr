@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from . import ai
 from . import states as stmod
-from .errors import JobCancelled, MarcarrError, NotFoundError
+from .common.errors import JobCancelled, MarcarrError, NotFoundError
+from .common.redact import scrub
 from .stages import cast as cast_mod
 from .stages import index as idx
 from .stages import subs as subs_mod
@@ -72,7 +73,7 @@ def apply_edits(scenes: list[dict[str, Any]], edits: list[dict[str, Any]]) -> li
                 bounds.append(round(at, 3))
                 bounds.sort()
             manual.add(round(at, 3))
-    out = []
+    out: list[dict[str, Any]] = []
     for a, b in zip(bounds, bounds[1:], strict=False):
         out.append({"id": f"s{len(out) + 1:04d}", "start": a, "end": b,
                     "shots": shots_of.get((a, b), 0), "manual": a in manual or b in manual})
@@ -207,7 +208,7 @@ class Pipeline:
         started = time.monotonic()
         self.store.set_step(vid, step, state="run", progress=0.0, started_at=now(), detail="")
         last = [0.0]
-        logged = [-1.0, ""]
+        logged: list[Any] = [-1.0, ""]
         self.log(vid, step, f"starting {step}", 0.0)
 
         def progress(p: float, msg: str = "") -> None:
@@ -242,7 +243,7 @@ class Pipeline:
                 raise
             except Exception as exc:  # noqa: BLE001 - recorded on the step
                 log.exception("step %s of %s failed", step, vid)
-                state, detail = "failed", str(exc) or exc.__class__.__name__
+                state, detail = "failed", scrub(str(exc)) or exc.__class__.__name__
         seconds = round(time.monotonic() - started, 1)
         self.log(vid, step, f"{state}: {detail}" if detail else state, 1.0 if state == "done" else None)
         self.store.set_step(vid, step, state=state, detail=(detail or "")[:300], progress=None,
@@ -269,7 +270,7 @@ class Pipeline:
         an = self.core.cfg.analysis
         try:
             shots = detect_shots(v["path"], cancel=ctx.cancel, progress=seen, threshold=idx.CUT_THRESHOLD,
-                                 workers=an.shot_pieces, hwaccel=an.hwaccel or None)
+                                 workers=an.shot_pieces, hwaccel=an.hwaccel or None)  # type: ignore[call-arg]
         except TypeError:  # Prompture before pieces, hardware decoding and the scaled timeout
             shots = detect_shots(v["path"], cancel=ctx.cancel, progress=seen, threshold=idx.CUT_THRESHOLD)
         ctx.check()

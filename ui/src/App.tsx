@@ -1,5 +1,6 @@
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { AppFrame, Shell } from './components/Shell';
+import { AuthGate } from './components/AuthGate';
 import { ToastProvider } from './lib/toast';
 import Library from './pages/Library';
 import TitlePage from './pages/Title';
@@ -42,7 +43,9 @@ export default function App() {
   return (
     <AppFrame>
       <ToastProvider>
-        <RouterProvider router={router} />
+        <AuthGate>
+          <RouterProvider router={router} />
+        </AuthGate>
       </ToastProvider>
     </AppFrame>
   );

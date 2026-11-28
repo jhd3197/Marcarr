@@ -35,6 +35,8 @@ async function req<T>(method: string, path: string, body?: unknown, q?: Query): 
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
+    // Signed out (or the session expired): the sign-in gate checks again.
+    if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('marcarr:auth'));
     let msg = res.statusText;
     try {
       const j = await res.json();
@@ -70,7 +72,23 @@ export const urls = {
 };
 
 // -- system ------------------------------------------------------------------------
+export interface AuthState {
+  setup_done: boolean; // an admin key exists
+  signed_in: boolean;
+  local: boolean; // this machine itself
+  open: boolean; // usable without signing in
+  admin_from_env: boolean;
+  trust_localhost: boolean;
+}
+
 export const api = {
+  // -- signing in ---------------------------------------------------------------------
+  authState: () => get<AuthState>('/auth/state'),
+  setupAdmin: (code?: string) => post<{ key: string; id: string }>('/auth/setup', code ? { code } : {}),
+  login: (key: string) => post<{ ok: boolean }>('/auth/login', { key }),
+  logout: () => post<{ ok: boolean }>('/auth/logout'),
+  renewAdminKey: () => post<{ key: string; id: string }>('/auth/admin-key'),
+
   status: () => get<Status>('/status'),
   settings: () => get<Settings>('/settings'),
   saveSettings: (s: Partial<Settings>) => put<Settings>('/settings', s),
@@ -184,6 +202,7 @@ export const api = {
   addWebhook: (url: string, events: string[]) => post<Webhook>('/webhooks', { url, events }),
   editWebhook: (id: string, body: { url?: string; events?: string[]; enabled?: boolean }) => patch<Webhook>(`/webhooks/${id}`, body),
   deleteWebhook: (id: string) => del<void>(`/webhooks/${id}`),
+  renewWebhookSecret: (id: string) => post<Webhook>(`/webhooks/${id}/secret`),
   testWebhook: (id: string) => post<WebhookCall>(`/webhooks/${id}/test`),
   webhookCalls: () => get<WebhookCall[]>('/webhooks/calls'),
   resendCall: (id: string) => post<WebhookCall>(`/webhooks/calls/${id}/resend`),

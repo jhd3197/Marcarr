@@ -46,6 +46,13 @@ def film(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits() -> None:
+    from marcarr.common.security import reset_rate_limits
+
+    reset_rate_limits()
+
+
 @pytest.fixture()
 def core(tmp_path: Path) -> Core:
     cfg = Config.model_validate({"server": {"data_dir": str(tmp_path / "data")}, "setup_done": True})

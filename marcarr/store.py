@@ -11,8 +11,8 @@ import unicodedata
 import uuid
 from typing import Any
 
+from .common.errors import MarcarrError, NotFoundError
 from .db import Database, dumps
-from .errors import MarcarrError, NotFoundError
 from .stages import vocab
 
 STEPS = ("shots", "subtitles", "scenes", "signals", "cast", "faces", "tags")
@@ -282,7 +282,7 @@ class Store:
     def save_cast(self, title_id: str, source: str, cast: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Store a title's cast and make sure each member is a person; returns the
         entries with their person ids."""
-        out = []
+        out: list[dict[str, Any]] = []
         stamp = now()
         for c in cast:
             pid = slug(c.get("character") or "") or slug(c.get("name") or "")
@@ -330,6 +330,7 @@ class Store:
             self.db.execute("INSERT INTO people (id, actor, character, photo, updated_at)"
                             " VALUES (?,?,?,?,?)", (pid, actor, name, "", now()))
             row = self.db.one("SELECT * FROM people WHERE id = ?", (pid,))
+        assert row is not None
         cast = self.cast(title_id)
         if not any(c["person"] == pid for c in cast):
             cast.append({"person": pid, "actor": row["actor"], "character": row["character"],
@@ -440,7 +441,7 @@ class Store:
              title: str | None = None, status: str | list[str] | None = None,
              tag: str | list[str] | None = None, source: str | None = None,
              start: float | None = None, end: float | None = None) -> list[dict[str, Any]]:
-        sql, args = "SELECT * FROM tags WHERE 1=1", []
+        sql, args = "SELECT * FROM tags WHERE 1=1", list[Any]()
         if video:
             sql += " AND video_id = ?"
             args.append(video)
@@ -553,7 +554,7 @@ class Store:
     def presence(self, *, video: str | None = None, person: str | None = None,
                  start: float | None = None, end: float | None = None,
                  status: list[str] | None = None) -> list[dict[str, Any]]:
-        sql, args = "SELECT * FROM presence WHERE 1=1", []
+        sql, args = "SELECT * FROM presence WHERE 1=1", list[Any]()
         if video:
             sql += " AND video_id = ?"
             args.append(video)
@@ -594,7 +595,7 @@ class Store:
     def faces(self, *, video: str | None = None, person: str | None = None,
               confirmed: bool | None = None, start: float | None = None, end: float | None = None,
               limit: int | None = None) -> list[dict[str, Any]]:
-        sql, args = "SELECT * FROM faces WHERE 1=1", []
+        sql, args = "SELECT * FROM faces WHERE 1=1", list[Any]()
         if video:
             sql += " AND video_id = ?"
             args.append(video)

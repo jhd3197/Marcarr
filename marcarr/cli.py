@@ -5,26 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import logging.handlers
 import sys
 from pathlib import Path
 
 from . import __version__
 from . import config as cfgmod
+from .common import logs
 
 
 def _logging(data_dir: Path, verbose: bool) -> None:
-    data_dir.mkdir(parents=True, exist_ok=True)
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    root = logging.getLogger()
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    console = logging.StreamHandler()
-    console.setFormatter(fmt)
-    root.addHandler(console)
-    fh = logging.handlers.RotatingFileHandler(data_dir / "marcarr.log", maxBytes=5_000_000,
-                                              backupCount=3, encoding="utf-8")
-    fh.setFormatter(fmt)
-    root.addHandler(fh)
+    logs.setup(data_dir, "marcarr", verbose=verbose)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     m = sub.add_parser("mcp", help="MCP server over stdio, for AI clients")
     m.add_argument("--url", help="Marcarr's address (default: http://127.0.0.1:<port>)")
     sub.add_parser("status", help="print the queue and the month")
+    ak = sub.add_parser("admin-key", help="make a new admin key (the old one and every web session "
+                                          "stop working) and print it")
+    ak.add_argument("--name", default="Admin", help="what to call it in Settings > Connected apps")
     args = p.parse_args(argv)
     cmd = args.cmd or "serve"
     cfg_path = Path(args.config) if args.config else cfgmod.default_path()
@@ -55,7 +48,18 @@ def main(argv: list[str] | None = None) -> int:
         mcp_serve(args.url or f"http://127.0.0.1:{cfg.server.port}")
         return 0
 
+    if cmd in ("serve", "analyse"):
+        from .deps import MissingDependencies, require_analysis
+
+        try:
+            require_analysis(f"marcarr {cmd}")
+        except MissingDependencies as exc:
+            print(exc, file=sys.stderr)
+            return 2
+
     cfg = cfgmod.load(cfg_path)
+    if cmd == "admin-key":
+        return _admin_key(cfg, args.name)
     _logging(cfg.data_dir, args.verbose)
 
     if cmd == "serve":
@@ -77,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Port {port} is in use: is Marcarr already running?", file=sys.stderr)
                 return 1
         core = Core(cfg, cfg_path, start_worker=False)
+        for line in core.auth_notice(host, port):
+            logging.getLogger("marcarr").warning(line)
         app = create_app(core, start_worker=True)
         logging.getLogger("marcarr").info("Marcarr %s on http://%s:%s", __version__, host, port)
         uvicorn.run(app, host=host, port=port, log_level="warning")
@@ -108,13 +114,31 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _admin_key(cfg: cfgmod.Config, name: str) -> int:
+    """Works without the analysis libraries and while the server runs (SQLite WAL)."""
+    from .auth import Keys
+    from .db import Database
+
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    db = Database(cfg.db_path)
+    try:
+        made = Keys(db).make_admin(name)
+    finally:
+        db.close()
+    print(made["key"])
+    print("This is Marcarr's new admin key; it is not shown again. Sign in with it on the web "
+          "page, or send it as X-Api-Key. The old admin key and every web session stopped working.",
+          file=sys.stderr)
+    return 0
+
+
 def _register(core: object, path: Path, name: str | None) -> str:
     """A file outside Plex gets a local title so it can be analysed on its own."""
     from .store import slug
 
     if not path.is_file():
         raise SystemExit(f"no such file: {path}")
-    c = core  # type: ignore[assignment]
+    c = core
     tid = "local:" + slug(name or path.stem)
     c.store.upsert_title({"id": tid, "type": "movie", "name": name or path.stem,  # type: ignore[attr-defined]
                           "sort_name": (name or path.stem).lower(), "file": str(path)})

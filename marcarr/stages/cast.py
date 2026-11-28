@@ -13,7 +13,7 @@ from typing import Any
 
 import requests
 
-from ..errors import MarcarrError
+from ..common.errors import MarcarrError
 
 TMDB = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/w185"

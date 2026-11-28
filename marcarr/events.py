@@ -2,9 +2,21 @@
 instead of polling.
 
 Each webhook names the events it wants. A call is a JSON POST signed with the
-webhook's secret (``X-Marcarr-Signature: sha256=<hmac of the body>``), sent
-from a small thread pool so a slow app never holds up analysis. The last
-calls are kept for the API page ("Last calls", "Send again").
+webhook's secret, sent from a small thread pool so a slow app never holds up
+analysis. The last calls are kept for the API page ("Last calls", "Send again").
+
+Headers on every call:
+
+* ``X-Marcarr-Timestamp``: Unix seconds when it was sent.
+* ``X-Marcarr-Signature-V2: sha256=<hmac(secret, "<timestamp>.<body>")>``: check it and
+  refuse timestamps more than a few minutes old, so a captured call cannot be replayed
+  (``marcarr.client.verify_webhook`` does both).
+* ``X-Marcarr-Signature: sha256=<hmac(secret, body)>``: the first version, kept for
+  receivers written against it.
+* ``X-Marcarr-Event``, ``X-Marcarr-Delivery`` (the call's id).
+
+The secret is shown once, when the webhook is made or its secret renewed. Calls never
+go to link-local or cloud metadata addresses (urlguard) and do not follow redirects.
 """
 
 from __future__ import annotations
@@ -15,14 +27,16 @@ import hmac
 import json
 import logging
 import secrets
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import requests
 
+from .common.errors import MarcarrError, NotFoundError
+from .common.urlguard import UnsafeURL, check_url
 from .db import dumps
-from .errors import MarcarrError, NotFoundError
 
 if TYPE_CHECKING:
     from .core import Core
@@ -76,9 +90,7 @@ class Events:
         return {k: h[k] for k in ("id", "url", "events", "enabled", "state")}
 
     def add_hook(self, url: str, events: list[str]) -> dict[str, Any]:
-        url = (url or "").strip()
-        if not url.startswith(("http://", "https://")):
-            raise MarcarrError("a webhook URL starts with http:// or https://")
+        url = self._check(url)
         bad = [e for e in events if e not in EVENTS]
         if bad:
             raise MarcarrError(f"unknown event: {', '.join(bad)}")
@@ -92,8 +104,7 @@ class Events:
                   enabled: bool | None = None) -> dict[str, Any]:
         self.hook(hid)
         if url is not None:
-            if not url.startswith(("http://", "https://")):
-                raise MarcarrError("a webhook URL starts with http:// or https://")
+            url = self._check(url)
             self.db.execute("UPDATE webhooks SET url = ? WHERE id = ?", (url, hid))
         if events is not None:
             bad = [e for e in events if e not in EVENTS]
@@ -103,6 +114,18 @@ class Events:
         if enabled is not None:
             self.db.execute("UPDATE webhooks SET enabled = ? WHERE id = ?", (int(enabled), hid))
         return self.hook(hid)
+
+    def _check(self, url: str) -> str:
+        try:
+            return check_url(url, allow=self.core.cfg.server.outbound_allow, what="webhook URL")
+        except UnsafeURL as exc:
+            raise MarcarrError(str(exc)) from exc
+
+    def renew_secret(self, hid: str) -> str:
+        self.hook(hid)
+        secret = secrets.token_hex(16)
+        self.db.execute("UPDATE webhooks SET secret = ? WHERE id = ?", (secret, hid))
+        return secret
 
     def delete_hook(self, hid: str) -> None:
         self.hook(hid)
@@ -118,18 +141,29 @@ class Events:
 
     def _send(self, h: dict[str, Any], event: str, body: dict[str, Any]) -> dict[str, Any]:
         raw = json.dumps(body, separators=(",", ":")).encode()
-        sig = hmac.new(h["secret"].encode(), raw, hashlib.sha256).hexdigest()
+        key = h["secret"].encode()
+        ts = str(int(time.time()))
+        cid = uuid.uuid4().hex[:10]
         code, error = None, ""
         try:
-            r = requests.post(h["url"], data=raw, timeout=10, headers={
+            check_url(h["url"], allow=self.core.cfg.server.outbound_allow, resolve_host=True,
+                      what="webhook URL")
+            r = requests.post(h["url"], data=raw, timeout=10, allow_redirects=False, headers={
                 "Content-Type": "application/json", "User-Agent": "Marcarr",
-                "X-Marcarr-Event": event, "X-Marcarr-Signature": f"sha256={sig}"})
+                "X-Marcarr-Event": event, "X-Marcarr-Delivery": cid,
+                "X-Marcarr-Timestamp": ts,
+                "X-Marcarr-Signature": "sha256=" + hmac.new(key, raw, hashlib.sha256).hexdigest(),
+                "X-Marcarr-Signature-V2": "sha256=" + hmac.new(
+                    key, ts.encode() + b"." + raw, hashlib.sha256).hexdigest()})
             code = r.status_code
-            if code >= 300:
+            if 300 <= code < 400:
+                error = "redirects are not followed: " + r.headers.get("Location", "")[:150]
+            elif code >= 400:
                 error = (r.text or "")[:200]
+        except UnsafeURL as exc:
+            error = str(exc)[:200]
         except requests.RequestException as exc:
             error = exc.__class__.__name__
-        cid = uuid.uuid4().hex[:10]
         self.db.execute("INSERT INTO webhook_calls (id, webhook_id, url, event, payload, at, code, error)"
                         " VALUES (?,?,?,?,?,?,?,?)",
                         (cid, h["id"], h["url"], event, raw.decode(), _now(), code, error))

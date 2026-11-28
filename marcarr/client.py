@@ -1,0 +1,478 @@
+"""A typed client for Marcarr's REST API (/api/v1), for apps that talk to a running
+Marcarr over HTTP (Doblarr, FansCut, scripts).
+
+    from marcarr.client import MarcarrClient
+
+    m = MarcarrClient("http://127.0.0.1:7470", api_key="mk_...")
+    for t in m.iter_titles(type="movie"):
+        doc = m.analysis(t.video_id)            # the whole marcarr-analysis/1 document
+    lines = m.lines(vid, start=60, end=120)     # subtitle lines in a stretch
+    m.propose_tag(vid, "rain", 5332, 5390, evidence={"seen": ["rain on the window"]})
+    m.run(vid, ["shots", "subtitles", "scenes"])
+
+Replies are pydantic models that keep fields they do not know (``extra="allow"``),
+so a newer Marcarr does not break an older client. Errors raise ``APIError`` (a
+``marcarr.common.errors.ClientError``) with the HTTP status and Marcarr's message.
+Imports with a plain ``pip install marcarr``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import time
+from collections.abc import Iterator, Sequence
+from typing import Any, Generic, Literal, TypeVar
+
+import requests
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import __version__
+from .common.errors import ClientError
+
+ANALYSIS_FORMAT = "marcarr-analysis/1"
+DEFAULT_URL = "http://127.0.0.1:7470"
+
+T = TypeVar("T")
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+
+# -- shapes (ui/src/api/types.ts is the contract) ---------------------------------------
+class StateLine(Model):
+    kind: str = ""
+    text: str = ""
+    progress: float | None = None
+
+
+class TagRef(Model):
+    id: str
+    tag: str
+    name: str = ""
+    family: str | None = None
+    status: Literal["proposed", "accepted", "rejected"] | str = "proposed"
+
+
+class EvidenceAt(Model):
+    text: str
+    at: float | None = None
+
+
+class Evidence(Model):
+    heard: list[EvidenceAt | str] = Field(default_factory=list)
+    seen: list[EvidenceAt | str] = Field(default_factory=list)
+
+
+class Tag(TagRef):
+    video: str
+    title: str
+    start: float
+    end: float
+    source: str = ""
+    source_detail: str = ""
+    confidence: float | None = None
+    people: list[str] = Field(default_factory=list)
+    mentioned: list[str] = Field(default_factory=list)
+    evidence: Evidence = Field(default_factory=Evidence)
+    summary: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class TitleSummary(Model):
+    id: str
+    type: Literal["movie", "show", "episode"] | str
+    name: str
+    year: int | None = None
+    duration: float | None = None
+    poster: str | None = None
+    videos: int = 0
+    analysed: bool = False
+    to_review: int = 0
+    steps: dict[str, str] | None = None
+    state: StateLine | None = None
+    collection: str | None = None
+    season: int | None = None
+    episode: int | None = None
+    video_id: str | None = None
+    tags: list[TagRef] | None = None
+
+
+class Page(Model, Generic[T]):
+    total: int
+    page: int | None = None
+    items: list[T]
+    counts: dict[str, int] | None = None
+
+
+class Shot(Model):
+    start: float
+    end: float
+
+
+class Line(Model):
+    start: float
+    end: float
+    text: str = ""
+
+
+class Scene(Model):
+    n: int
+    start: float
+    end: float
+    shots: int = 0
+    people: list[str] = Field(default_factory=list)
+    seen: list[str] = Field(default_factory=list)
+    speakers: list[str] = Field(default_factory=list)
+    mentioned: list[str] = Field(default_factory=list)
+    tags: list[TagRef] = Field(default_factory=list)
+    place: str | None = None
+    place_name: str | None = None
+    summary: str = ""
+    still: str = ""
+    spoiler: bool = False
+    uncertain: bool = False
+    to_review: int = 0
+
+
+class Face(Model):
+    id: str
+    video: str
+    person: str | None = None
+    at: float
+    score: float = 0.0
+    box: tuple[float, float, float, float] | None = None
+    confirmed: bool | None = None
+    still: str = ""
+
+
+class Signal(Model):
+    signal: str
+    start: float
+    end: float
+
+
+class Webhook(Model):
+    id: str
+    url: str
+    events: list[str] = Field(default_factory=list)
+    enabled: bool = True
+    state: str = ""
+    secret: str | None = None  # the signing secret: only when made or renewed
+
+
+class RunResult(Model):
+    queued: Any = None  # a list of steps for a video, a count for a title
+
+
+# the analysis document
+class AnalysisTitle(Model):
+    id: str
+    name: str
+    year: int | None = None
+    type: str = ""
+    season: int | None = None
+    episode: int | None = None
+
+
+class AnalysisVideo(Model):
+    id: str
+    duration: float | None = None
+    width: int | None = None
+    height: int | None = None
+    edition: str = ""
+    content_key: str | None = None
+
+
+class AnalysisScene(Model):
+    n: int
+    start: float
+    end: float
+    people: list[str] = Field(default_factory=list)
+    seen: list[str] = Field(default_factory=list)
+    speakers: list[str] = Field(default_factory=list)
+    mentioned: list[str] = Field(default_factory=list)
+    place: str | None = None
+    summary: str = ""
+    still: str = ""
+    tags: list[str] = Field(default_factory=list)  # kept tag names
+
+
+class AnalysisPerson(Model):
+    id: str
+    actor: str = ""
+    character: str = ""
+    photo: str | None = None
+    manual: bool = False
+
+
+class AnalysisFace(Model):
+    person: str | None = None
+    at: float
+    score: float = 0.0
+    confirmed: bool | int | None = None
+
+
+class Analysis(Model):
+    """GET /videos/{id}/analysis: everything Marcarr knows about one video."""
+
+    format: str = ANALYSIS_FORMAT
+    title: AnalysisTitle
+    video: AnalysisVideo
+    steps: dict[str, str] = Field(default_factory=dict)
+    shots: list[tuple[float, float]] = Field(default_factory=list)
+    subtitles: list[Line] = Field(default_factory=list)
+    scenes: list[AnalysisScene] = Field(default_factory=list)
+    tags: list[Tag] = Field(default_factory=list)
+    signals: list[Signal] = Field(default_factory=list)
+    people: list[AnalysisPerson] = Field(default_factory=list)
+    faces: list[AnalysisFace] = Field(default_factory=list)
+
+
+# -- errors -----------------------------------------------------------------------------
+class APIError(ClientError):
+    """Marcarr refused or failed a call. ``status`` is the HTTP status (None when it
+    could not be reached); ``detail`` is Marcarr's own message."""
+
+    def __init__(self, message: str, status: int | None = None, detail: str = "",
+                 retry_after: str | None = None):
+        super().__init__(message, status, retry_after)
+        self.detail = detail
+
+
+def verify_signature(body: bytes, secret: str, header: str | None) -> bool:
+    """True when ``X-Marcarr-Signature`` (``sha256=<hex>``) matches the raw request
+    body for the webhook's secret. Compare before parsing the JSON."""
+    if not header or not header.startswith("sha256=") or not secret:
+        return False
+    want = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, header.removeprefix("sha256="))
+
+
+def verify_webhook(body: bytes, secret: str, headers: Any, *, tolerance: float = 300,
+                   now: float | None = None) -> bool:
+    """True when a webhook call is Marcarr's and fresh: ``X-Marcarr-Signature-V2``
+    (``sha256=<hmac(secret, "<timestamp>.<body>")>``) matches the raw body and
+    ``X-Marcarr-Timestamp`` is within ``tolerance`` seconds, so a captured call cannot
+    be replayed later. ``headers`` is any mapping (case-insensitive ones included)."""
+    def get(name: str) -> str:
+        for k in (name, name.lower()):
+            v = headers.get(k) if hasattr(headers, "get") else None
+            if v:
+                return str(v)
+        return ""
+
+    ts, sig = get("X-Marcarr-Timestamp"), get("X-Marcarr-Signature-V2")
+    if not secret or not ts.isdigit() or not sig.startswith("sha256="):
+        return False
+    if abs((time.time() if now is None else now) - int(ts)) > tolerance:
+        return False
+    want = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, sig.removeprefix("sha256="))
+
+
+# -- the client -------------------------------------------------------------------------
+class MarcarrClient:
+    max_retries = 2
+    backoff = 0.5
+
+    def __init__(self, base_url: str = DEFAULT_URL, api_key: str | None = None, *,
+                 timeout: float = 30, session: requests.Session | None = None,
+                 user_agent: str | None = None):
+        url = base_url.rstrip("/")
+        self.api = url if url.endswith("/api/v1") else f"{url}/api/v1"
+        self.timeout = timeout
+        self.session = session or requests.Session()
+        self.session.headers.setdefault("Accept", "application/json")
+        self.session.headers["User-Agent"] = user_agent or f"marcarr-client/{__version__}"
+        if api_key:
+            self.session.headers["X-Api-Key"] = api_key
+
+    # -- transport ----------------------------------------------------------------------
+    def request(self, method: str, path: str, *, params: dict[str, Any] | None = None,
+                json: Any = None) -> Any:
+        """One call; GETs are retried on timeouts, 429 and 5xx. Returns the JSON
+        reply (None for 204)."""
+        params = {k: v for k, v in (params or {}).items() if v is not None}
+        tries = self.max_retries + 1 if method == "GET" else 1
+        for attempt in range(tries):
+            try:
+                return self._once(method, path, params, json)
+            except APIError as exc:
+                transient = exc.status is None or exc.status == 429 or exc.status >= 500
+                if not transient or attempt == tries - 1:
+                    raise
+                delay = self.backoff * 2**attempt
+                if exc.retry_after and exc.retry_after.isdigit():
+                    delay = max(delay, float(exc.retry_after))
+                time.sleep(min(delay, 30.0))
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _once(self, method: str, path: str, params: dict[str, Any], json: Any) -> Any:
+        try:
+            r = self.session.request(method, f"{self.api}{path}", params=params, json=json,
+                                     timeout=self.timeout)
+        except requests.RequestException as exc:
+            raise APIError(f"Marcarr unreachable: {exc.__class__.__name__}") from exc
+        if r.status_code >= 400:
+            detail = ""
+            try:
+                body = r.json()
+                detail = str(body.get("detail", "")) if isinstance(body, dict) else ""
+            except ValueError:
+                detail = (r.text or "")[:200]
+            raise APIError(f"Marcarr returned HTTP {r.status_code}" + (f": {detail}" if detail else ""),
+                           r.status_code, detail, r.headers.get("Retry-After"))
+        if r.status_code == 204 or not r.content:
+            return None
+        try:
+            return r.json()
+        except ValueError as exc:
+            raise APIError("Marcarr sent a non-JSON reply", r.status_code) from exc
+
+    def _get(self, path: str, **params: Any) -> Any:
+        return self.request("GET", path, params=params)
+
+    @staticmethod
+    def _range(start: float | None, end: float | None) -> dict[str, Any]:
+        return {"from": start, "to": end}
+
+    # -- service ------------------------------------------------------------------------
+    def status(self) -> dict[str, Any]:
+        """Version, queue, AI spend, Plex state."""
+        return dict(self._get("/status"))
+
+    def vocabulary(self) -> dict[str, Any]:
+        """The tag list (families and tags), as Marcarr serves it."""
+        return dict(self._get("/tags/vocabulary"))
+
+    # -- titles -------------------------------------------------------------------------
+    def titles(self, *, type: str | None = None, q: str = "", filter: str = "all",
+               analysed: bool | None = None, parent: str | None = None, season: int | None = None,
+               page: int = 1, per_page: int = 100) -> Page[TitleSummary]:
+        data = self._get("/titles", type=type, q=q or None, filter=filter, analysed=analysed,
+                         parent=parent, season=season, page=page, per_page=per_page)
+        return Page[TitleSummary].model_validate(data)
+
+    def iter_titles(self, **kw: Any) -> Iterator[TitleSummary]:
+        """Every title matching the filters of titles(), page by page."""
+        page, per_page = 1, int(kw.pop("per_page", 200))
+        while True:
+            got = self.titles(page=page, per_page=per_page, **kw)
+            yield from got.items
+            if page * per_page >= got.total or not got.items:
+                return
+            page += 1
+
+    def title(self, tid: str) -> dict[str, Any]:
+        """A title with its videos, cast and steps (the Title page's data)."""
+        return dict(self._get(f"/titles/{tid}"))
+
+    def video(self, vid: str) -> dict[str, Any]:
+        return dict(self._get(f"/videos/{vid}"))
+
+    # -- what is in a video -------------------------------------------------------------
+    def analysis(self, vid: str) -> Analysis:
+        return Analysis.model_validate(self._get(f"/videos/{vid}/analysis"))
+
+    def shots(self, vid: str, start: float | None = None, end: float | None = None) -> list[Shot]:
+        data = self._get(f"/videos/{vid}/shots", **self._range(start, end))
+        return [Shot.model_validate(x) for x in data["items"]]
+
+    def lines(self, vid: str, start: float | None = None, end: float | None = None) -> list[Line]:
+        data = self._get(f"/videos/{vid}/lines", **self._range(start, end))
+        return [Line.model_validate(x) for x in data["items"]]
+
+    def scenes(self, vid: str, start: float | None = None, end: float | None = None, *,
+               tag: str | None = None, review: bool | None = None) -> list[Scene]:
+        data = self._get(f"/videos/{vid}/scenes", **self._range(start, end), tag=tag, review=review)
+        return [Scene.model_validate(x) for x in data["items"]]
+
+    def scene(self, vid: str, n: int) -> dict[str, Any]:
+        return dict(self._get(f"/videos/{vid}/scenes/{n}"))
+
+    def faces(self, vid: str, *, person: str | None = None,
+              confirmed: bool | None = None) -> list[Face]:
+        data = self._get(f"/videos/{vid}/faces", person=person, confirmed=confirmed)
+        return [Face.model_validate(x) for x in data["items"]]
+
+    def signals(self, vid: str, signal: str | None = None) -> list[Signal]:
+        data = self._get(f"/videos/{vid}/signals", signal=signal)
+        return [Signal.model_validate(x) for x in data["items"]]
+
+    def tags(self, vid: str, *, status: str = "accepted", family: str | None = None,
+             source: str | None = None) -> list[Tag]:
+        """A video's tags. status: "accepted" (default), "proposed", "rejected" or "all"."""
+        data = self._get(f"/videos/{vid}/tags", status=status, family=family, source=source)
+        return [Tag.model_validate(x) for x in data["items"]]
+
+    def search_scenes(self, *, tags: Sequence[str] = (), person: str | None = None,
+                      q: str | None = None, **params: Any) -> dict[str, Any]:
+        """Scenes across the library with these tags / this person / these words."""
+        return dict(self._get("/search/scenes", tags=",".join(tags) or None, person=person,
+                              q=q, **params))
+
+    # -- asking for work ----------------------------------------------------------------
+    def run(self, vid: str, steps: Sequence[str] | None = None) -> RunResult:
+        """Queue steps for a video (none = whatever is not done)."""
+        body = {"steps": list(steps)} if steps else {}
+        return RunResult.model_validate(self.request("POST", f"/videos/{vid}/run", json=body))
+
+    def run_title(self, tid: str, steps: Sequence[str] | None = None) -> RunResult:
+        """Queue a film, or every episode of a show."""
+        body = {"steps": list(steps)} if steps else {}
+        return RunResult.model_validate(self.request("POST", f"/titles/{tid}/run", json=body))
+
+    def propose_tag(self, vid: str, tag: str | Sequence[str], start: float, end: float, *,
+                    evidence: dict[str, Any] | None = None, people: Sequence[str] = (),
+                    mentioned: Sequence[str] = (), confidence: float | None = None,
+                    summary: str = "", snap: bool = True) -> list[Tag]:
+        """Propose one tag (or several over the same stretch) for review. The source is
+        the API key's app. Returns the tags as stored (times snapped to cuts)."""
+        body: dict[str, Any] = {"start": start, "end": end, "snap": snap, "summary": summary,
+                                "people": list(people), "mentioned": list(mentioned),
+                                "evidence": evidence or {}}
+        if isinstance(tag, str):
+            body["tag"] = tag
+        else:
+            body["tags"] = list(tag)
+        if confidence is not None:
+            body["confidence"] = confidence
+        out = self.request("POST", f"/videos/{vid}/tags", json=body)
+        return [Tag.model_validate(x) for x in (out if isinstance(out, list) else [out])]
+
+    # -- webhooks (the web page's settings: not open to an API key) ----------------------
+    def webhooks(self) -> list[Webhook]:
+        return [Webhook.model_validate(x) for x in self._get("/webhooks")]
+
+    def add_webhook(self, url: str, events: Sequence[str] = ()) -> Webhook:
+        """Events: step.finished, video.analysed, tag.proposed, tag.kept, tag.dropped,
+        labels.written (none = all)."""
+        return Webhook.model_validate(self.request("POST", "/webhooks",
+                                                   json={"url": url, "events": list(events)}))
+
+    def edit_webhook(self, hid: str, *, url: str | None = None, events: Sequence[str] | None = None,
+                     enabled: bool | None = None) -> Webhook:
+        body = {k: v for k, v in {"url": url, "events": list(events) if events is not None else None,
+                                  "enabled": enabled}.items() if v is not None}
+        return Webhook.model_validate(self.request("PATCH", f"/webhooks/{hid}", json=body))
+
+    def renew_webhook_secret(self, hid: str) -> Webhook:
+        """A new signing secret (in ``.secret``, shown only now); the old one stops working."""
+        return Webhook.model_validate(self.request("POST", f"/webhooks/{hid}/secret"))
+
+    def delete_webhook(self, hid: str) -> None:
+        self.request("DELETE", f"/webhooks/{hid}")
+
+    def test_webhook(self, hid: str) -> dict[str, Any]:
+        return dict(self.request("POST", f"/webhooks/{hid}/test"))
+
+
+__all__ = [
+    "ANALYSIS_FORMAT", "APIError", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
+    "AnalysisTitle", "AnalysisVideo", "Evidence", "EvidenceAt", "Face", "Line", "MarcarrClient",
+    "Page", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleSummary",
+    "Webhook", "verify_signature", "verify_webhook",
+]

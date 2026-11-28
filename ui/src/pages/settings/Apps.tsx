@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client';
 import type { ApiKey } from '../../api/types';
-import { css, Empty, ErrorBox, Loading, Switch } from '../../components/kit';
+import { css, Empty, ErrorBox, Loading } from '../../components/kit';
 import { useApi } from '../../lib/hooks';
 import { useToast } from '../../lib/toast';
 import { ago, copyText, errText } from './util';
@@ -28,9 +28,21 @@ function color(name: string) {
 const isMcp = (k: ApiKey) => /mcp|assistant|claude/i.test(k.name);
 const pill = 'font-size:11px;padding:2px 7px;border-radius:10px;border:1px solid var(--border);color:var(--dim)';
 
-export function Apps({ requireKey, setRequireKey }: { requireKey: boolean; setRequireKey: (v: boolean) => void }) {
+export function Apps() {
   const toast = useToast();
   const keys = useApi(() => api.keys(), []);
+  const auth = useApi(() => api.authState(), []);
+  const [adminKey, setAdminKey] = useState<string | null>(null);
+  const renewAdmin = async () => {
+    if (!window.confirm('Make a new admin key? The old one stops working and every other signed-in browser is signed out.')) return;
+    setBusy('admin');
+    try { setAdminKey((await api.renewAdminKey()).key); keys.reload(); } catch (e) { toast(errText(e), true); }
+    setBusy('');
+  };
+  const signOut = async () => {
+    try { await api.logout(); window.location.reload(); } catch (e) { toast(errText(e), true); }
+  };
+  const apps = (keys.data || []).filter((k) => !k.admin);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<ApiKey['scopes']>(['read', 'propose']);
@@ -77,9 +89,25 @@ export function Apps({ requireKey, setRequireKey }: { requireKey: boolean; setRe
         <button type="button" className="btn sm" onClick={() => setAdding(true)}>Add an app</button>
       </div>
       <div className="fr">
-        <span className="fl">Require a key</span>
-        <div className="fc"><Switch on={requireKey} onChange={setRequireKey} label="Require a key for the API" /><span style={{ color: 'var(--dim)' }}>{requireKey ? 'Every call to the API needs a key' : 'Apps on this network can call the API without a key'}</span></div>
+        <span className="fl">Admin key</span>
+        <div className="fc">
+          <span style={{ flex: '1 1 260px', color: 'var(--dim)' }}>
+            Other machines need the admin key (or an app key below).{' '}
+            {auth.data?.trust_localhost ? 'This machine itself does not.' : 'This machine signs in too.'}
+            {auth.data?.admin_from_env ? ' An admin key is also set by MARCARR_ADMIN_KEY.' : ''}
+          </span>
+          <button type="button" className="btn sm" disabled={busy === 'admin'} onClick={renewAdmin}>New admin key</button>
+          {auth.data?.signed_in ? <button type="button" className="btn sm ghost" onClick={signOut}>Sign out</button> : null}
+        </div>
       </div>
+      {adminKey ? (
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px', padding: '12px 14px', margin: '8px 0', border: '1px solid var(--accent)', borderRadius: 10 }}>
+          <span className="mono" style={{ flex: '1 1 280px', minWidth: 0, overflowWrap: 'anywhere', userSelect: 'all' }}>{adminKey}</span>
+          <button type="button" className="btn sm pri" onClick={() => copy(adminKey)}>Copy key</button>
+          <button type="button" className="btn sm ghost" onClick={() => setAdminKey(null)}>Done</button>
+          <span style={{ flex: '1 1 100%', fontSize: 12.5, color: 'var(--warn)', fontWeight: 600 }}>The new admin key, shown only now. The old one no longer works.</span>
+        </div>
+      ) : null}
 
       {adding ? (
         <div className="fr" style={{ alignItems: 'flex-start' }}>
@@ -106,8 +134,8 @@ export function Apps({ requireKey, setRequireKey }: { requireKey: boolean; setRe
       ) : null}
 
       {keys.loading && !keys.data ? <Loading /> : keys.error ? <ErrorBox error={keys.error} retry={keys.reload} /> : null}
-      {keys.data && !keys.data.length && !adding ? <div style={{ paddingTop: 12 }}><Empty>No apps yet. Add one to give FansCut, Doblarr or an assistant a key.</Empty></div> : null}
-      {(keys.data || []).map((k) => {
+      {keys.data && !apps.length && !adding ? <div style={{ paddingTop: 12 }}><Empty>No apps yet. Add one to give FansCut, Doblarr or an assistant a key.</Empty></div> : null}
+      {apps.map((k) => {
         const shown = fresh && fresh.id === k.id ? fresh.key : null;
         return (
           <div key={k.id}>

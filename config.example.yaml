@@ -5,7 +5,13 @@ server:
   host: 127.0.0.1
   port: 7470
   data_dir: data          # database, caches, face models, log
-  require_key: false      # true: calls from other machines need an API key
+  # Since 0.2.0 other machines always need a key: the admin key (made on the setup
+  # screen, by `marcarr admin-key`, or MARCARR_ADMIN_KEY[_FILE]), a web session, or an app key.
+  trust_localhost: true   # false: this machine signs in too (read-only over HTTP)
+  trusted_proxies: []     # reverse proxies whose X-Forwarded-For is believed, e.g.
+                          # [127.0.0.1, 172.18.0.0/16]; or MARCARR_TRUSTED_PROXIES
+  allowed_hosts: []       # host names besides localhost, LAN IPs and LAN names, e.g.
+                          # [marcarr.example.com] behind a reverse proxy; or MARCARR_ALLOWED_HOSTS
 
 plex:
   url: http://127.0.0.1:32400
