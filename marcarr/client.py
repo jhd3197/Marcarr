@@ -167,6 +167,106 @@ class RunResult(Model):
     queued: Any = None  # a list of steps for a video, a count for a title
 
 
+class Job(Model):
+    """GET /jobs: one queued, running or finished job."""
+
+    id: str
+    kind: str  # analyse, scan, labels, face_models, compare, research
+    title: str = ""
+    status: Literal["queued", "running", "done", "failed", "cancelled"] | str = "queued"
+    progress: float = 0.0
+    message: str = ""
+    lane: str = ""
+    payload: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    phase: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = ""
+    updated_at: str = ""
+
+    @property
+    def active(self) -> bool:
+        return self.status in ("queued", "running")
+
+
+class CustomTagScope(Model):
+    title: str
+    name: str = ""
+    type: str | None = None
+    year: int | None = None
+
+
+class CustomTag(Model):
+    """A tag of "My tags": made by the person (or an app with the admin key)."""
+
+    id: str
+    name: str
+    family: str | None = None
+    hint: str = ""
+    see: list[str] = Field(default_factory=list)
+    hear: list[str] = Field(default_factory=list)
+    subjective: bool = False
+    label: bool = False
+    off: bool = False
+    counts: dict[str, int] = Field(default_factory=dict)
+    custom: bool = True
+    scope: CustomTagScope | None = None  # None: the whole library
+    retired: bool = False
+    created_at: str = ""
+
+
+class CustomTagDeleted(Model):
+    deleted: bool  # True: gone. False: scenes had it, so it was retired instead
+    retired: bool
+    tag: CustomTag | None = None
+
+
+class CutRange(Model):
+    """Footage one cut of a film has and another lacks."""
+
+    id: str
+    title_id: str
+    edition: str = ""  # the cut that has the footage
+    base: str = ""  # the cut that lacks it
+    kind: str = "added"  # added, removed, changed, ...
+    video_id: str | None = None  # the times are on this version; None: as published
+    start: float | None = None
+    end: float | None = None
+    extra: float | None = None  # seconds this cut adds here
+    status: Literal["proposed", "accepted", "rejected"] | str = "proposed"
+    source: str = ""
+    source_kind: str = ""  # person, compare, research or an app's name
+    rough: bool = False
+    confidence: float | None = None
+    note: str = ""
+    evidence: list[str] = Field(default_factory=list)
+    created_at: str = ""
+
+
+class CutVersion(Model):
+    id: str
+    edition: str = ""
+    guessed: bool = False
+    named: str = ""
+    duration: float | None = None
+    file: str = ""
+    in_plex: bool = True
+    current: bool = False
+    audio: list[str] = Field(default_factory=list)
+    steps_done: int = 0
+    has_shots: bool = False
+
+
+class TitleCuts(Model):
+    """GET /titles/{id}/cuts: a film's versions and what differs between them."""
+
+    title: dict[str, Any]
+    versions: list[CutVersion] = Field(default_factory=list)
+    ranges: list[CutRange] = Field(default_factory=list)
+    compare: dict[str, Any] | None = None
+    research: list[dict[str, Any]] = Field(default_factory=list)
+    can: dict[str, str | None] = Field(default_factory=dict)
+
+
 # the analysis document
 class AnalysisTitle(Model):
     id: str
@@ -450,6 +550,135 @@ class MarcarrClient:
         out = self.request("POST", f"/videos/{vid}/tags", json=body)
         return [Tag.model_validate(x) for x in (out if isinstance(out, list) else [out])]
 
+    # -- reviewing tags (scope "review") ------------------------------------------------
+    def accept_tag(self, tid: str) -> Tag:
+        """Keep a tag (status "accepted"); sends tag.kept."""
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/keep"))
+
+    def reject_tag(self, tid: str) -> Tag:
+        """Drop a tag (status "rejected"); sends tag.dropped. It stays, so it is not
+        proposed again."""
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/drop"))
+
+    def reset_tag(self, tid: str) -> Tag:
+        """Back to "proposed"."""
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/undo"))
+
+    def set_tag_status(self, tid: str, status: str) -> Tag:
+        """accepted / rejected / proposed, by name."""
+        verb = {"accepted": "keep", "rejected": "drop", "proposed": "undo"}.get(status)
+        if verb is None:
+            raise ValueError("status is accepted, rejected or proposed")
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/{verb}"))
+
+    def bulk_tags(self, ids: Sequence[str], action: Literal["keep", "drop", "undo"]) -> int:
+        """Keep, drop or undo many tags at once; the number changed."""
+        out = self.request("POST", "/tags/bulk", json={"ids": list(ids), "action": action})
+        return int(out.get("changed", 0))
+
+    def edit_tag(self, tid: str, *, start: float | None = None, end: float | None = None,
+                 tag: str | None = None, people: Sequence[str] | None = None,
+                 mentioned: Sequence[str] | None = None, summary: str | None = None) -> Tag:
+        """Move or relabel a tag; only the fields given change."""
+        body: dict[str, Any] = {}
+        for k, v in (("start", start), ("end", end), ("tag", tag), ("summary", summary)):
+            if v is not None:
+                body[k] = v
+        if people is not None:
+            body["people"] = list(people)
+        if mentioned is not None:
+            body["mentioned"] = list(mentioned)
+        return Tag.model_validate(self.request("PATCH", f"/tags/{tid}", json=body))
+
+    def delete_tag(self, tid: str) -> None:
+        self.request("DELETE", f"/tags/{tid}")
+
+    # -- My tags (the person's own list: the admin key or a web session) -----------------
+    def my_tags(self) -> list[CustomTag]:
+        """The custom tags ("My tags"), retired ones included. Any key may read them."""
+        return [CustomTag.model_validate(x) for x in self._get("/tags").get("mine") or []]
+
+    def add_my_tag(self, name: str, *, id: str | None = None, family: str | None = None,
+                   hint: str = "", see: Sequence[str] = (), hear: Sequence[str] = (),
+                   scope: str | None = None) -> CustomTag:
+        """Add a tag to "My tags". scope: a movie's or show's title id (None: the whole
+        library). Needs the admin key: an app key gets 403."""
+        body: dict[str, Any] = {"name": name, "hint": hint, "see": list(see),
+                                "hear": list(hear), "scope": scope}
+        if id is not None:
+            body["id"] = id
+        if family is not None:
+            body["family"] = family
+        return CustomTag.model_validate(self.request("POST", "/tags/mine", json=body))
+
+    def edit_my_tag(self, tag: str, **fields: Any) -> CustomTag:
+        """Change name, family, hint, see, hear, scope or retired (False brings a retired
+        tag back)."""
+        return CustomTag.model_validate(self.request("PATCH", f"/tags/mine/{tag}", json=fields))
+
+    def delete_my_tag(self, tag: str) -> CustomTagDeleted:
+        """Removes a tag no scene has; one that scenes have is retired instead."""
+        return CustomTagDeleted.model_validate(self.request("DELETE", f"/tags/mine/{tag}"))
+
+    # -- jobs ---------------------------------------------------------------------------
+    def jobs(self, *, status: str | None = None, limit: int = 50) -> list[Job]:
+        """Newest first. status: queued, running, done, failed or cancelled. limit: up to 500."""
+        return [Job.model_validate(x) for x in self._get("/jobs", status=status, limit=limit)]
+
+    def job(self, jid: str, *, limit: int = 500) -> Job | None:
+        """One job by id, from the newest `limit` (None once it is older or pruned)."""
+        return next((j for j in self.jobs(limit=limit) if j.id == jid), None)
+
+    def cancel_job(self, jid: str) -> Job:
+        """Cancel a queued or running job (scope "run")."""
+        return Job.model_validate(self.request("POST", f"/jobs/{jid}/cancel"))
+
+    # -- cuts: what one version of a film has that another lacks -------------------------
+    def cuts(self, tid: str) -> TitleCuts:
+        return TitleCuts.model_validate(self._get(f"/titles/{tid}/cuts"))
+
+    def add_cut(self, tid: str, *, edition: str, base: str = "", kind: str = "added",
+                video: str | None = None, start: float | None = None,
+                end: float | None = None, extra: float | None = None,
+                confidence: float | None = None, note: str = "",
+                evidence: Sequence[str] = ()) -> CutRange:
+        """Mark footage `edition` has and `base` lacks (scope "propose"). An app's mark
+        waits for review."""
+        body: dict[str, Any] = {"edition": edition, "base": base, "kind": kind, "note": note,
+                                "evidence": list(evidence)}
+        for k, v in (("video", video), ("start", start), ("end", end), ("extra", extra),
+                     ("confidence", confidence)):
+            if v is not None:
+                body[k] = v
+        return CutRange.model_validate(self.request("POST", f"/titles/{tid}/cuts", json=body))
+
+    def edit_cut(self, cid: str, **fields: Any) -> CutRange:
+        """Change status, start, end, note, edition, base, kind or video_id (scope "review")."""
+        return CutRange.model_validate(self.request("PATCH", f"/cuts/{cid}", json=fields))
+
+    def accept_cut(self, cid: str) -> CutRange:
+        return self.edit_cut(cid, status="accepted")
+
+    def reject_cut(self, cid: str) -> CutRange:
+        return self.edit_cut(cid, status="rejected")
+
+    def accept_cuts(self, tid: str, source: str | None = None) -> int:
+        """Keep every proposed range of a film (of one source kind: compare, research)."""
+        body = {"source": source} if source else {}
+        return int(self.request("POST", f"/titles/{tid}/cuts/keep", json=body).get("kept", 0))
+
+    def delete_cut(self, cid: str) -> None:
+        self.request("DELETE", f"/cuts/{cid}")
+
+    def compare_cuts(self, tid: str, a: str | None = None, b: str | None = None) -> dict[str, Any]:
+        """Queue a comparison of two versions (none given: the shortest and the longest)."""
+        body = {k: v for k, v in (("a", a), ("b", b)) if v}
+        return dict(self.request("POST", f"/titles/{tid}/cuts/compare", json=body))
+
+    def research_cuts(self, tid: str) -> dict[str, Any]:
+        """Queue an AI search of what the published cuts of a film differ in (costs AI)."""
+        return dict(self.request("POST", f"/titles/{tid}/cuts/research"))
+
     # -- webhooks (the web page's settings: not open to an API key) ----------------------
     def webhooks(self) -> list[Webhook]:
         return [Webhook.model_validate(x) for x in self._get("/webhooks")]
@@ -479,7 +708,8 @@ class MarcarrClient:
 
 __all__ = [
     "ANALYSIS_FORMAT", "APIError", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
-    "AnalysisTitle", "AnalysisVideo", "Evidence", "EvidenceAt", "Face", "Line", "MarcarrClient",
-    "Page", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleSummary",
-    "Webhook", "verify_signature", "verify_webhook",
+    "AnalysisTitle", "AnalysisVideo", "CustomTag", "CustomTagDeleted", "CustomTagScope",
+    "CutRange", "CutVersion", "Evidence", "EvidenceAt", "Face", "Job", "Line", "MarcarrClient",
+    "Page", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
+    "TitleSummary", "Webhook", "verify_signature", "verify_webhook",
 ]
