@@ -18,12 +18,13 @@ Imports with a plain ``pip install marcarr``.
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import hmac
 import logging
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from typing import Any, Generic, Literal, TypeVar
 
 import requests
@@ -771,26 +772,48 @@ class MarcarrClient:
         return dict(self.request("POST", f"/webhooks/{hid}/test"))
 
 
+ReplyHook = Callable[[Registration], Any]
+
+
 class AppHandle:
-    """What :func:`register_app` returns: the first reply, and the heartbeat thread."""
+    """What :func:`register_app` returns: the latest reply, and the heartbeat thread.
+
+    ``reply`` is Marcarr's latest answer, ``last_heartbeat`` when it came (UTC),
+    ``last_error`` the last failed heartbeat (None once one works again). ``on_reply``
+    (settable at any time) is called with each new reply, the first included."""
 
     def __init__(self, client: MarcarrClient, manifest: dict[str, Any], reply: Registration,
-                 interval: float | None):
+                 interval: float | None, *, on_reply: ReplyHook | None = None):
         self.client = client
         self.manifest = manifest
         self.reply = reply
         self.last_error: Exception | None = None
+        self.last_heartbeat: _dt.datetime = _dt.datetime.now(_dt.UTC)
+        self.on_reply = on_reply
         self._stop = threading.Event()
         self.thread: threading.Thread | None = None
+        if on_reply is not None:
+            self._tell(reply)
         if interval is not None:
             self.thread = threading.Thread(target=self._beat, args=(interval,), daemon=True,
                                            name=f"marcarr-heartbeat-{reply.app.name}")
             self.thread.start()
 
+    def _tell(self, reply: Registration) -> None:
+        hook = self.on_reply
+        if hook is None:
+            return
+        try:
+            hook(reply)
+        except Exception:  # noqa: BLE001 - the app's callback must not stop the heartbeat
+            _log.exception("marcarr on_reply callback failed")
+
     def beat(self) -> Registration:
         """Send the heartbeat now."""
         self.reply = self.client.register_app(**self.manifest)
         self.last_error = None
+        self.last_heartbeat = _dt.datetime.now(_dt.UTC)
+        self._tell(self.reply)
         return self.reply
 
     def _beat(self, interval: float) -> None:
@@ -816,14 +839,47 @@ class AppHandle:
         self.stop()
 
 
+def _first_register(c: MarcarrClient, manifest: dict[str, Any], retries: int | None,
+                    backoff: float, max_backoff: float,
+                    retry_statuses: Collection[int]) -> Registration:
+    attempt = 0
+    while True:
+        try:
+            return c.register_app(**manifest)
+        except APIError as exc:
+            st = exc.status
+            again = st is None or st == 429 or st >= 500 or st in retry_statuses
+            if not again or (retries is not None and attempt >= retries):
+                raise
+            delay = backoff * 2**attempt
+            if exc.retry_after and exc.retry_after.isdigit():
+                delay = max(delay, float(exc.retry_after))
+            delay = min(delay, max_backoff)
+            _log.warning("marcarr register failed (%s); trying again in %.0fs", exc, delay)
+            time.sleep(delay)
+            attempt += 1
+
+
 def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL,
                  api_key: str | None = None, client: MarcarrClient | None = None,
                  version: str = "", base_url: str = "", webhook_url: str = "",
-                 heartbeat: bool = False, interval: float | None = None) -> AppHandle:
+                 heartbeat: bool = False, interval: float | None = None,
+                 timeout: float | None = None, retries: int | None = 3,
+                 backoff: float = 1.0, max_backoff: float = 60.0,
+                 retry_statuses: Collection[int] = (),
+                 on_reply: ReplyHook | None = None) -> AppHandle:
     """Register an app with Marcarr (docs/APPS.md) and, with ``heartbeat=True``, keep
     it registered from a daemon thread: every ``interval`` seconds, by default what
     Marcarr asks for (6 hours). A failed heartbeat is logged and retried within 5
-    minutes; the first registration raises ``APIError``.
+    minutes.
+
+    The first call is retried when Marcarr cannot be reached, times out, is busy (429)
+    or fails (5xx): up to ``retries`` times (None: until it works, for a background
+    thread), waiting ``backoff`` seconds and doubling up to ``max_backoff``. A refusal
+    is raised at once as ``APIError``: 401 (wrong key), 403 (the key lacks the
+    apps:register scope), 409 (the name belongs to another key), 400 (bad manifest),
+    unless its status is in ``retry_statuses``. ``timeout`` (seconds) applies to every
+    call, heartbeats included. ``on_reply(reply)`` is called with each reply.
 
         app = register_app("doblarr", ["subtitles", "scenes"], url=..., api_key=...,
                            version=__version__, heartbeat=True)
@@ -831,16 +887,21 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
         ...
         app.stop()
     """
-    c = client or MarcarrClient(url, api_key)
+    if client is None:
+        c = MarcarrClient(url, api_key, timeout=30 if timeout is None else timeout)
+    else:
+        c = client
+        if timeout is not None:
+            c.timeout = timeout
     manifest: dict[str, Any] = {"name": name, "needs": list(needs), "version": version,
                                 "base_url": base_url, "webhook_url": webhook_url}
-    reply = c.register_app(**manifest)
+    reply = _first_register(c, manifest, retries, backoff, max_backoff, retry_statuses)
     every = None
     if heartbeat:
         every = float(interval if interval is not None else reply.heartbeat_seconds)
         if every <= 0:
             raise ValueError("interval must be more than 0 seconds")
-    return AppHandle(c, manifest, reply, every)
+    return AppHandle(c, manifest, reply, every, on_reply=on_reply)
 
 
 __all__ = [
