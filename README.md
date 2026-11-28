@@ -129,6 +129,6 @@ merge `dev` into `main`, then publish a release tagged `v<version>`:
   package as private the first time: set it to Public in the package settings.
 
 [ci.yml](.github/workflows/ci.yml) runs on every pull request and on pushes to `dev` and
-`main`: ruff and pytest (Linux Python 3.11 and 3.12, Windows 3.12), the web UI typecheck, tests
+`main`: ruff and pytest (Linux Python 3.11 and 3.12, Windows 3.12), mypy (once, on Linux 3.12), the web UI typecheck, tests
 and build, a Docker build with a start-up check, and a full build and start-up check of the
 Windows bundle.

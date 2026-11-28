@@ -113,7 +113,7 @@ def _register(core: object, path: Path, name: str | None) -> str:
 
     if not path.is_file():
         raise SystemExit(f"no such file: {path}")
-    c = core  # type: ignore[assignment]
+    c = core
     tid = "local:" + slug(name or path.stem)
     c.store.upsert_title({"id": tid, "type": "movie", "name": name or path.stem,  # type: ignore[attr-defined]
                           "sort_name": (name or path.stem).lower(), "file": str(path)})
