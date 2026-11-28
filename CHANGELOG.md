@@ -7,6 +7,13 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Added
 
+- **`marcarr.common.fileio` and `logs` for other apps.** Writes retry the final rename for
+  about a second when Windows holds the file (`replace_file`); `read_json` (tolerant, `{}` by
+  default), `write_text`, `write_json`, `sha256_file`, `sha256_bytes` and `inside`.
+  `logs.setup` takes `path=` (any log file), `level=` and `uvicorn=True` (uvicorn's loggers
+  folded in, access lines only at DEBUG), honours `LOG_LEVEL` after `<NAME>_LOG_LEVEL`, and
+  `logs.subscribe(callback)` streams scrubbed log lines to a live page (`logs.recent(n)` for
+  the last ones).
 - **`marcarr.common.clients` for any service.** `BaseClient` has every verb (`get`, `post`,
   `put`, `patch`, `delete`, `head`, `request`) with a per-call `timeout=` and `expect=`
   (json, bytes, text, response, none). Failures are typed `ClientError` kinds: `AuthError`
