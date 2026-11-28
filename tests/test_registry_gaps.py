@@ -111,8 +111,8 @@ def test_entry_point_and_hookless_apps_get_no_push(client, core, sync_pool, monk
     core.apps.register({"name": "inproc", "needs": ["scenes"]}, source="entry_point", admin=True)
     _steps(core, scenes=False)
     assert sent == []
-    assert "webhook_secret" not in core.apps.register({"name": "inproc"}, source="entry_point",
-                                                      admin=True)
+    inproc = core.apps.register({"name": "inproc"}, source="entry_point", admin=True)
+    assert "webhook_secret" not in inproc
 
 
 # -- dependency-aware status -----------------------------------------------------------
@@ -192,15 +192,20 @@ def test_an_app_reads_its_own_modules(client, core) -> None:
 def test_delete_an_app(client, core, sync_pool, monkeypatch) -> None:
     mine, other = _key(core, "apps:register"), _key(core, "apps:register")
     _register(client, headers=mine)
-    assert client.delete("/api/v1/apps/doblarr", headers=other).status_code == 403
-    assert client.delete("/api/v1/apps/doblarr", headers=_key(core, "read", "run")).status_code == 403
-    assert client.delete("/api/v1/apps/doblarr", headers=mine).json() == {"removed": "doblarr"}
-    assert client.get("/api/v1/apps/doblarr").status_code == 404
-    assert client.delete("/api/v1/apps/doblarr").status_code == 404
+    by_other = client.delete("/api/v1/apps/doblarr", headers=other)
+    by_data_key = client.delete("/api/v1/apps/doblarr", headers=_key(core, "read", "run"))
+    assert by_other.status_code == 403 and by_data_key.status_code == 403
+    by_owner = client.delete("/api/v1/apps/doblarr", headers=mine)
+    assert by_owner.json() == {"removed": "doblarr"}
+    gone = client.get("/api/v1/apps/doblarr")
+    again = client.delete("/api/v1/apps/doblarr")
+    assert gone.status_code == 404 and again.status_code == 404
     _register(client, headers=mine)
-    assert client.delete("/api/v1/apps/doblarr").status_code == 200  # the person
+    by_person = client.delete("/api/v1/apps/doblarr")
+    assert by_person.status_code == 200
     core.apps.register({"name": "inproc", "needs": []}, source="entry_point", admin=True)
-    assert client.delete("/api/v1/apps/inproc").status_code == 409
+    installed = client.delete("/api/v1/apps/inproc")
+    assert installed.status_code == 409
 
 
 def test_removing_an_app_tells_the_others(client, core, sync_pool) -> None:

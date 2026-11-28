@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import copy
 import datetime as _dt
-import hashlib
 import json
 import logging
 import threading
@@ -48,12 +47,6 @@ STOPPED = "apps.backfill_stopped"  # kv: the person paused catch-up
 CACHE_SECONDS = 60.0
 PROGRESS_SECONDS = 5.0
 MODULES_CHANGED = "modules.changed"  # pushed to an app's webhook_url
-
-
-def block_digest(block: dict[str, Any]) -> str:
-    """A short fingerprint of an app's module block (what was last pushed)."""
-    raw = json.dumps(block, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(raw).hexdigest()[:24]
 
 
 def _pct(done: int, total: int) -> float:
@@ -339,7 +332,7 @@ class Modules:
             if r["name"] == skip or r["name"] not in active:
                 continue
             block = core.apps.modules_for(json.loads(r["needs"]), by)
-            digest = block_digest(block)
+            digest = core.apps.digest(block)
             if digest == r["modules_sent"]:
                 continue
             sent.append(core.events.pool.submit(self._push, dict(r), block, digest))

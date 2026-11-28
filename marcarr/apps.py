@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import builtins
 import datetime as _dt
+import hashlib
 import ipaddress
 import json
 import logging
@@ -34,7 +35,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from .common.errors import MarcarrError, NotFoundError
 from .common.urlguard import check_url
 from .deps import install_hint, missing_extras
-from .modules import block_digest
 from .states import STEPS
 
 if TYPE_CHECKING:
@@ -239,7 +239,7 @@ class Apps:
         mods.changed(fresh=[n for n in known if n not in was], skip=m.name)
         by = {i["module"]: i for i in mods.overview()}
         self.db.execute("UPDATE apps SET modules_sent = ? WHERE name = ?",
-                        (block_digest(self.modules_for(known, by)), m.name))
+                        (self.digest(self.modules_for(known, by)), m.name))
         reply: dict[str, Any] = {
             "app": app, "modules": self.modules_for(m.needs, by),
             "progress": mods.progress()["apps"].get(m.name),
@@ -249,6 +249,12 @@ class Apps:
             # the key that owns the name: checks the modules.changed pushes with it
             reply["webhook_secret"] = secret
         return reply
+
+    @staticmethod
+    def digest(block: dict[str, Any]) -> str:
+        """A short fingerprint of an app's module block (what was last pushed)."""
+        raw = json.dumps(block, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(raw).hexdigest()[:24]
 
     def can_change(self, name: str, *, key_id: str | None, admin: bool) -> Any:
         """The app's row when the caller may change or read it as its owner: the person
