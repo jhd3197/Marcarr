@@ -60,6 +60,8 @@ class Config(ConfigBase):
     ECHOED = ("faces.models",)                        # extras GET /settings adds; dropped on PUT
     CONFIG_MIGRATIONS = (m1, m2)                      # file layout steps; config_version = 2
     BACKUPS = 5                                       # timestamped copies kept by save()
+    ON_BAD_FILE = "reset"                             # default "raise"; see below
+    KEEP_UNKNOWN = True                               # default False; see below
 
 cfg = Config.load("config.yaml")     # missing file = defaults; migrated; env on top
 body = cfg.masked()                  # secrets as "••••"
@@ -67,6 +69,10 @@ cfg = cfg.merge_update(incoming)     # "••••" keeps the stored secret; u
 cfg = cfg.merge_update(incoming, view=body)    # extras sent back as shown are ignored
 cfg = cfg.merge_update(change, caller="local")  # in-process code may change READ_ONLY fields
 cfg.save("config.yaml")              # atomic, 0600, old file backed up; env values not written
+cfg.save("config.yaml", only=["dub.voices", "plex"])   # just these; the rest of the file stays
+cfg.save("config.yaml", minimal=True)  # only what differs from the defaults
+cfg.diff(other)                      # {"dub.voices": (2, 3), ...}
+job_cfg = cfg.with_overrides({"dub.voices": 4})        # validated copy for one job, never saved
 ```
 
 - **Backups.** `save()` first copies the file to `config.yaml.<YYYYmmdd-HHMMSS-ffffff>.bak`
@@ -84,6 +90,29 @@ cfg.save("config.yaml")              # atomic, 0600, old file backed up; env val
   always dropped; with `view=` (what GET returned) any other unknown key, or a READ_ONLY value
   shown differently (a resolved path), that comes back unchanged is ignored. A changed one is
   still refused.
+- **A file that cannot be read.** By default (`ON_BAD_FILE = "raise"`, Marcarr's choice) a
+  file that is not YAML, not a mapping, or holds values that do not validate stops the app
+  with `ConfigError`. With `"reset"` (or `load(path, on_bad_file="reset")`) an unreadable
+  file is copied to `config.yaml.corrupt-<stamp>.bak` (0600, never rotated away) and the
+  defaults load; invalid values are dropped one at a time and the rest kept (the whole file
+  is reset only when that is not enough). Each step is logged as a warning and listed in
+  `cfg.load_warnings`. The file is not rewritten until the app saves. A file from a newer
+  version is still refused.
+- **Unknown keys.** By default keys the model does not know are dropped on the next save.
+  `KEEP_UNKNOWN = True` remembers them at load (at any depth of the section models) and
+  writes them back, so a newer version's settings or a hand-written key survive an older
+  app. The settings API still refuses unknown keys sent to it.
+- **Partial and minimal saves.** `save(path, only=[...])` writes just those dotted paths or
+  sections from this object onto the file as it is now, so another process's change to
+  another section is kept; an unknown path is a `ConfigError`. `save(path, minimal=True)`
+  leaves out values equal to the defaults (every field needs a default). `diff(other)` lists
+  what differs, by dotted path.
+- **Per-job overrides.** `cfg.with_overrides({"dub.voices": 4, "plex": {...}})` returns a
+  validated copy (unknown paths and bad values raise `ConfigError`; READ_ONLY does not
+  apply). Pass the copy to the job; the app's config and the file are untouched. To let a
+  job carry its overrides through a queue, store the mapping with the job and call
+  `with_overrides` when it starts, so a settings change made in between still applies to
+  everything the job did not override.
 
 ## Files
 
