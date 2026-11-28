@@ -7,6 +7,15 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Added
 
+- **`marcarr.common.clients` for any service.** `BaseClient` has every verb (`get`, `post`,
+  `put`, `patch`, `delete`, `head`, `request`) with a per-call `timeout=` and `expect=`
+  (json, bytes, text, response, none). Failures are typed `ClientError` kinds: `AuthError`
+  (401), `ForbiddenError` (403, the key works but may not do this; not a bad key),
+  `RemoteNotFoundError` (404), `RateLimitedError`, `ServerError`, `ClientConnectError` and
+  `ClientTimeoutError`; `except ClientError` still catches them all. Only idempotent verbs are
+  retried unless `retry=True`. `PlexClient` gains the calls Doblarr makes: `section_items`,
+  `leaves`, `image`, `find`, `items_with_label`, `add_label`, `remove_label`, `refresh_item`,
+  `external_ids` and `audio_languages`.
 - **Outbound proxy.** `network.proxy` in config.yaml (or `MARCARR_PROXY`) sends Marcarr's own
   HTTP calls (Plex, TMDB, cast photos, webhooks) through a proxy. LAN and loopback servers skip
   it unless `network.proxy_bypass_local: false`. The proxy is a secret (masked, kept out of

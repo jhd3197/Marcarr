@@ -194,6 +194,12 @@ Every reply is a pydantic model that keeps fields it does not know, so an older
 client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and 5xx
 (`MarcarrClient(..., max_retries=0)` turns that off); other calls are not.
 
+`APIError` is a `marcarr.common.errors.ClientError`. For an app's own calls to Plex,
+Sonarr, Radarr or any HTTP service, `marcarr.common.clients` (`PlexClient`, `BaseClient`)
+gives every verb with a per-call timeout and typed errors; a 401 (`AuthError`) means a
+wrong key, a 403 (`ForbiddenError`) means the key works but may not do that call, so
+keep the key. See [COMMON.md](COMMON.md#calls-of-your-own).
+
 **Reviewing tags** (scope `review`): `m.accept_tag(id)` (keep, sends `tag.kept`),
 `m.reject_tag(id)` (drop, sends `tag.dropped`), `m.reset_tag(id)` (back to proposed),
 `m.set_tag_status(id, "accepted")`, `m.bulk_tags(ids, "keep")`,
