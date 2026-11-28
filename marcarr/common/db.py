@@ -77,9 +77,11 @@ class Database:
             if outer:
                 self._conn.execute("COMMIT")
 
-    def execute(self, sql: str, params: Iterable[Any] = ()) -> None:
+    def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
+        """Run one statement; returns the rows it changed (sqlite3's rowcount: -1
+        for statements that change none, like CREATE or PRAGMA)."""
         with self._lock:
-            self._conn.execute(sql, tuple(params))
+            return self._conn.execute(sql, tuple(params)).rowcount
 
     @property
     def version(self) -> int:

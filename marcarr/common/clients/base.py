@@ -8,6 +8,7 @@ from typing import Any
 import requests
 
 from ..errors import ClientError
+from ..net import apply_proxy
 
 MAX_IMAGE = 20_000_000  # bytes; a bigger "poster" is not one
 
@@ -31,12 +32,17 @@ class BaseClient:
     backoff = 0.5
     max_wait = 30.0
 
-    def __init__(self, base_url: str, timeout: float = 30, headers: dict[str, str] | None = None):
+    def __init__(self, base_url: str, timeout: float = 30, headers: dict[str, str] | None = None,
+                 *, network: Any = None):
+        """`network`: a proxy URL or a NetworkCfg-like object (see marcarr.common.net);
+        a local server skips the proxy unless proxy_bypass_local is off."""
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
         if headers:
             self.session.headers.update(headers)
+        if network is not None:
+            apply_proxy(self.session, network, self.base_url)
 
     def get_image(self, path: str, params: dict[str, Any] | None = None) -> bytes | None:
         """An image's bytes, or None when the server has none (no retries: art is optional).
@@ -96,8 +102,8 @@ class ArrClient(BaseClient):
 
     service = "arr"
 
-    def __init__(self, base_url: str, api_key: str, timeout: float = 30):
-        super().__init__(base_url, timeout, {"X-Api-Key": api_key})
+    def __init__(self, base_url: str, api_key: str, timeout: float = 30, *, network: Any = None):
+        super().__init__(base_url, timeout, {"X-Api-Key": api_key}, network=network)
 
     def system_status(self) -> dict[str, Any]:
         return self._get("/api/v3/system/status")

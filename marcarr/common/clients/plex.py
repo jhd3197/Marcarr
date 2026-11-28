@@ -17,9 +17,10 @@ from .base import BaseClient
 class PlexClient(BaseClient):
     service = "Plex"
 
-    def __init__(self, base_url: str, token: str, timeout: float = 30):
+    def __init__(self, base_url: str, token: str, timeout: float = 30, *, network: Any = None):
         super().__init__(
-            base_url, timeout, {"X-Plex-Token": token, "Accept": "application/json"}
+            base_url, timeout, {"X-Plex-Token": token, "Accept": "application/json"},
+            network=network,
         )
 
     def identity(self) -> dict[str, Any]:

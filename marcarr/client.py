@@ -280,11 +280,16 @@ class MarcarrClient:
 
     def __init__(self, base_url: str = DEFAULT_URL, api_key: str | None = None, *,
                  timeout: float = 30, session: requests.Session | None = None,
-                 user_agent: str | None = None):
+                 user_agent: str | None = None, max_retries: int | None = None):
+        """`session` may be any requests-like client (a requests.Session, or in tests a
+        Starlette TestClient). The timeout is only passed to a real requests.Session:
+        other clients use their own (TestClient warns about a per-call timeout)."""
         url = base_url.rstrip("/")
         self.api = url if url.endswith("/api/v1") else f"{url}/api/v1"
         self.timeout = timeout
-        self.session = session or requests.Session()
+        if max_retries is not None:
+            self.max_retries = max_retries
+        self.session = session if session is not None else requests.Session()
         self.session.headers.setdefault("Accept", "application/json")
         self.session.headers["User-Agent"] = user_agent or f"marcarr-client/{__version__}"
         if api_key:
@@ -312,8 +317,10 @@ class MarcarrClient:
 
     def _once(self, method: str, path: str, params: dict[str, Any], json: Any) -> Any:
         try:
+            extra: dict[str, Any] = (
+                {"timeout": self.timeout} if isinstance(self.session, requests.Session) else {})
             r = self.session.request(method, f"{self.api}{path}", params=params, json=json,
-                                     timeout=self.timeout)
+                                     **extra)
         except requests.RequestException as exc:
             raise APIError(f"Marcarr unreachable: {exc.__class__.__name__}") from exc
         if r.status_code >= 400:

@@ -7,10 +7,11 @@ on it, so it is tested by Marcarr's whole suite as well as `tests/test_common.py
 | Module | What it gives you |
 | --- | --- |
 | `marcarr.common.errors` | `MarcarrError` (alias `AppError`), `ConfigError`, `NotFoundError`, `ClientError(status, retry_after)`, `FFmpegError`, `JobCancelled` |
-| `marcarr.common.db` | `Database(path, migrations)`: one SQLite connection behind a lock, WAL, `transaction()`, `query/one/execute`, `version`; `dumps()` for compact JSON |
+| `marcarr.common.db` | `Database(path, migrations)`: one SQLite connection behind a lock, WAL, `transaction()`, `query/one`, `execute` (returns the rowcount), `version`; `dumps()` for compact JSON |
 | `marcarr.common.jobs` | `JobStore(db, lanes, default_lane, exclusive)`, `Worker(store, handlers, threads=..., pausable=...)`, `JobContext`, `JOBS_TABLE` |
 | `marcarr.common.config` | `ConfigBase`, `Secret()`, `MASK`, `env_overrides`, `read_yaml` |
-| `marcarr.common.clients` | `BaseClient` (retries, capped image reads), `PlexClient`, `ArrClient`, `SonarrClient`, `RadarrClient` |
+| `marcarr.common.clients` | `BaseClient` (retries, capped image reads, `network=` proxy), `PlexClient`, `ArrClient`, `SonarrClient`, `RadarrClient` |
+| `marcarr.common.net` | `NetworkCfg`, `apply_proxy`, `proxies_for`, `is_local`: the outbound proxy, skipped for LAN servers |
 | `marcarr.common.fileio` | `atomic_write`, `atomic_write_json` |
 | `marcarr.common.security` | `GuardMiddleware`, `host_allowed`, `cross_site`, `rate_limit`, `take` |
 | `marcarr.common.logs` | `setup(data_dir, name)`: console + rotating `<name>.log`, `<NAME>_LOG_LEVEL` |
@@ -56,11 +57,55 @@ class Config(ConfigBase):
     OPAQUE = ("analysis.steps",)                      # replaced whole, not merged
     plex: PlexCfg = Field(default_factory=PlexCfg)    # PlexCfg.token = Secret()
 
-cfg = Config.load("config.yaml")     # missing file = defaults; env on top
+    ECHOED = ("faces.models",)                        # extras GET /settings adds; dropped on PUT
+    CONFIG_MIGRATIONS = (m1, m2)                      # file layout steps; config_version = 2
+    BACKUPS = 5                                       # timestamped copies kept by save()
+
+cfg = Config.load("config.yaml")     # missing file = defaults; migrated; env on top
 body = cfg.masked()                  # secrets as "••••"
 cfg = cfg.merge_update(incoming)     # "••••" keeps the stored secret; unknown keys refused
-cfg.save("config.yaml")              # atomic; values from the environment are not written
+cfg = cfg.merge_update(incoming, view=body)    # extras sent back as shown are ignored
+cfg = cfg.merge_update(change, caller="local")  # in-process code may change READ_ONLY fields
+cfg.save("config.yaml")              # atomic, 0600, old file backed up; env values not written
 ```
+
+- **Backups.** `save()` first copies the file to `config.yaml.<YYYYmmdd-HHMMSS-ffffff>.bak`
+  (mode 0600: it holds the same secrets) and keeps the newest `BACKUPS`; `backups(path)`
+  lists them. A save that changes nothing writes nothing.
+- **File migrations.** The file carries `config_version`, the count of `CONFIG_MIGRATIONS`.
+  Each step takes the raw mapping at version *N-1* and returns it at *N*. `load()` runs the
+  missing steps (override the `migrate()` classmethod to add checks), keeps the old file as
+  `config.yaml.pre-migrate.bak` and writes the new one. A step that changes nothing does not
+  rewrite a hand-written file; a file from a newer version is refused with `ConfigError`.
+  `parse()`, `masked()` and `merge_update()` ignore `config_version`.
+- **Read-only per caller.** `READ_ONLY` guards the settings API (`caller="http"`, the
+  default). The app's own code and the CLI pass `caller="local"`.
+- **Echoes.** A settings page posts back the whole object it was shown. `ECHOED` paths are
+  always dropped; with `view=` (what GET returned) any other unknown key, or a READ_ONLY value
+  shown differently (a resolved path), that comes back unchanged is ignored. A changed one is
+  still refused.
+
+## Outbound proxy
+
+```python
+from marcarr.common.net import NetworkCfg, apply_proxy
+
+class Config(ConfigBase):
+    ENV_FIELDS = {"MYAPP_PROXY": "network.proxy"}
+    network: NetworkCfg = Field(default_factory=NetworkCfg)   # proxy (a Secret), proxy_bypass_local
+
+PlexClient(url, token, network=cfg.network)   # a LAN Plex goes direct
+apply_proxy(session, cfg.network)              # a session for internet calls
+apply_proxy(session, cfg.network, url)         # a session for one server
+```
+
+`is_local(url)` is true for loopback, private and link-local IPs, single-label names
+(`sonarr`, Docker service names) and `.local/.lan/.home/.internal/.localdomain/.home.arpa`;
+no DNS lookup. A local target skips the proxy and `HTTP(S)_PROXY` from the environment
+(unless `proxy_bypass_local` is off). A configured proxy wins over `HTTP(S)_PROXY`; the
+environment's CA bundle (`REQUESTS_CA_BUNDLE`) is kept. With no proxy configured, requests'
+usual environment handling applies. `proxies_for(network, url)` gives the mapping for a
+single call. This is the same behaviour as FansCut's `net.py`, so FansCut can drop it.
 
 ## Plex and the *arrs
 
