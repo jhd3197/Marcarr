@@ -199,11 +199,11 @@ client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and
 `m.set_tag_status(id, "accepted")`, `m.bulk_tags(ids, "keep")`,
 `m.edit_tag(id, start=..., end=..., tag=..., people=[...], summary=...)` and `m.delete_tag(id)`.
 
-**My tags**: `m.my_tags()` lists the custom tags (any key). Adding, editing and
-removing them changes the person's own list, so `m.add_my_tag("Stinger", hint=...,
-scope="movie:tmdb:1")`, `m.edit_my_tag(id, retired=False)` and `m.delete_my_tag(id)` need
-the admin key (an app key gets 403). `delete_my_tag` retires a tag that scenes have
-instead of removing it (`.retired`).
+**My tags**: `m.my_tags()` lists the custom tags (any key). `m.add_my_tag("Stinger",
+hint=..., scope="movie:tmdb:1")` needs the admin key or the `propose` scope (FansCut
+adds cut tags this way). `m.edit_my_tag(id, retired=False)` and `m.delete_my_tag(id)`
+stay with the person (an app key gets 403). `delete_my_tag` retires a tag that scenes
+have instead of removing it (`.retired`).
 
 **Jobs**: `m.jobs(status="running", limit=50)` gives `Job` models (`.active` for
 queued or running), `m.job(id)` finds one, and `m.cancel_job(id)` (scope `run`) cancels it.

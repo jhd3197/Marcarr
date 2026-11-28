@@ -24,9 +24,17 @@ Marcarr is a self-hosted, single-user app for a trusted network.
 - Keep the admin key somewhere safe (a password manager). Renew it from Settings >
   Connected apps if it leaks: every other signed-in browser is signed out.
 - Give each connected app (FansCut, Doblarr, an MCP client) its own API key with only the
-  scopes it needs (`read`, `propose`, `review`, `run`), from Settings > Connected apps.
-- `apps:register` lets an app announce itself (`POST /api/v1/apps/register`) and nothing
-  else: not even reading. A key with only that scope is safe to leave in a container's env.
+  scopes it needs, from Settings > Connected apps:
+
+  | Scope | What it may do |
+  |---|---|
+  | `read` | GET: titles, scenes, tags, jobs, registered apps, modules (any of the data scopes below also includes reading) |
+  | `propose` | Add a tag on a scene, mark a cut, and add a custom tag (`POST /tags/mine`). Editing or deleting "My tags" stays with the person |
+  | `review` | Keep and drop tags and cuts |
+  | `run` | Start analysis, cancel a job, pause and resume |
+  | `apps:register` | Only `POST /apps/register` (the heartbeat). Not even reading. Safe to leave in a container's env |
+
+  Settings, keys, webhooks and backups need the admin key (or a signed-in browser).
 
 ## Signing in (since 0.2.0)
 
