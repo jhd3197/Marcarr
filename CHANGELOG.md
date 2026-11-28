@@ -26,6 +26,12 @@ before 1.0 a minor version (0.x.0) may break things.
   `add_cut`, `edit_cut`, `accept_cut`, `reject_cut`, `accept_cuts`, `delete_cut`,
   `compare_cuts`, `research_cuts`), with `Job`, `CustomTag`, `CutRange` and `TitleCuts` models.
 
+### Changed
+
+- **Fewer retyped secrets.** Changing only the port or path of the Plex address or the AI base
+  URL keeps the saved token or key. A different host, or http↔https, still needs it typed
+  again, as in 0.2.0. (`marcarr.common.config.same_server` / `url_server`.)
+
 ### Fixed
 
 - `MarcarrClient` no longer passes a per-call timeout to a session that is not a

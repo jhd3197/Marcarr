@@ -82,8 +82,10 @@ per client.
 - **API keys** are stored as SHA-256 hashes and shown once, when made or renewed.
 - **Secrets stay out of logs and job errors**: known secret values and token-looking strings
   are replaced with `••••`. `config.yaml` is written atomically with mode 0600, and secrets
-  from the environment are never written to it. Changing the Plex address or the AI base URL
-  needs the token or key typed again, so a changed address cannot receive the old secret.
+  from the environment are never written to it. Pointing the Plex address or the AI base URL
+  at another server (a different scheme or host) needs the token or key typed again, so a
+  changed address cannot receive the old secret. A new port or path on the same scheme and
+  host keeps it.
 - **Outgoing URLs** (webhooks, Plex, the AI base URL, images) are checked before each call:
   link-local and cloud metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`, ...) are
   refused, names are resolved and re-checked, and redirects are not followed. LAN and
