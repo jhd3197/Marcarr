@@ -38,6 +38,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import datetime as _dt
+import logging
 import os
 import shutil
 from collections.abc import Callable, Sequence
@@ -46,14 +47,17 @@ from typing import Any, ClassVar, Literal, TypeVar
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError
 
 from .errors import ConfigError
 from .fileio import atomic_write
 
+log = logging.getLogger("marcarr.common.config")
+
 MASK = "••••"
 VERSION_KEY = "config_version"
 Caller = Literal["http", "local"]
+BadFile = Literal["raise", "reset"]
 FileMigration = Callable[[dict[str, Any]], dict[str, Any]]
 _MISSING = object()
 
@@ -161,6 +165,68 @@ def read_yaml(p: Path) -> dict[str, Any]:
     return raw or {}
 
 
+def _section_model(model: type[BaseModel], key: str) -> type[BaseModel] | None | Literal[False]:
+    """The nested model under `key` (by alias or name), None for a plain field, False
+    when the model has no such field."""
+    for name, f in model.model_fields.items():
+        if key in (name, f.alias):
+            ann = f.annotation
+            return ann if isinstance(ann, type) and issubclass(ann, BaseModel) else None
+    return False
+
+
+def split_unknown(model: type[BaseModel], raw: dict[str, Any]) -> dict[str, Any]:
+    """Remove from `raw` (in place) every key `model` does not know, at any depth of its
+    nested section models, and return them as a tree of the same shape."""
+    out: dict[str, Any] = {}
+    for key in list(raw):
+        sub = _section_model(model, str(key))
+        if sub is False:
+            out[key] = raw.pop(key)
+        elif sub is not None and isinstance(raw[key], dict):
+            inner = split_unknown(sub, raw[key])
+            if inner:
+                out[key] = inner
+    return out
+
+
+def _put_back(data: dict[str, Any], extra: dict[str, Any]) -> None:
+    for key, val in extra.items():
+        if isinstance(val, dict) and isinstance(data.get(key), dict):
+            _put_back(data[key], val)
+        elif key not in data:
+            data[key] = copy.deepcopy(val)
+
+
+def _leaves(d: Any, prefix: str = "", opaque: frozenset[str] = frozenset()) -> dict[str, Any]:
+    if not isinstance(d, dict) or not d or prefix.rstrip(".") in opaque:
+        return {prefix.rstrip("."): d} if prefix else {}
+    out: dict[str, Any] = {}
+    for k, v in d.items():
+        out.update(_leaves(v, f"{prefix}{k}.", opaque))
+    return out
+
+
+def _drop_path(raw: dict[str, Any], loc: Sequence[Any]) -> str | None:
+    """Delete the value a validation error points at (a list field goes whole);
+    the dotted path deleted, or None when it is not in the file."""
+    keys: list[str] = []
+    for part in loc:
+        if not isinstance(part, str):
+            break
+        keys.append(part)
+    if not keys:
+        return None
+    d: Any = raw
+    for k in keys[:-1]:
+        d = d.get(k) if isinstance(d, dict) else None
+    if not isinstance(d, dict) or keys[-1] not in d:
+        return None
+    del d[keys[-1]]
+    return ".".join(keys)
+
+
+
 class ConfigBase(BaseModel):
     ENV_FIELDS: ClassVar[dict[str, str]] = {}
     READ_ONLY: ClassVar[tuple[str, ...]] = ()
@@ -179,6 +245,16 @@ class ConfigBase(BaseModel):
     CONFIG_MIGRATIONS: ClassVar[Sequence[FileMigration]] = ()
     # Timestamped copies of the previous file kept by save() (0: none).
     BACKUPS: ClassVar[int] = 5
+    # A config.yaml that cannot be read: "raise" (ConfigError; the app does not start) or
+    # "reset": keep it as <name>.corrupt-<stamp>.bak, drop the values that do not fit
+    # (or start from the defaults), log a warning and carry on.
+    ON_BAD_FILE: ClassVar[BadFile] = "raise"
+    # Keep keys the model does not know (a newer version's, a hand-written note) and
+    # write them back on save, instead of dropping them.
+    KEEP_UNKNOWN: ClassVar[bool] = False
+
+    _unknown: dict[str, Any] = PrivateAttr(default_factory=dict)
+    _load_warnings: list[str] = PrivateAttr(default_factory=list)
 
     # -- loading and saving -------------------------------------------------------------
     @classmethod
@@ -218,34 +294,108 @@ class ConfigBase(BaseModel):
         return env_overrides(cls.ENV_FIELDS)
 
     @classmethod
-    def load(cls: type[C], path: Path | str) -> C:
-        """The file (missing = all defaults), migrated, with the environment on top."""
+    def load(cls: type[C], path: Path | str, *, on_bad_file: BadFile | None = None) -> C:
+        """The file (missing = all defaults), migrated, with the environment on top.
+
+        on_bad_file (default ON_BAD_FILE): "raise" refuses a file that is not YAML, not a
+        mapping or holds invalid values; "reset" keeps a copy of it and loads what it can
+        (see load_warnings). A file from a newer version is always refused."""
         p = Path(path)
-        raw, changed = cls.migrate(read_yaml(p))
+        mode = on_bad_file or cls.ON_BAD_FILE
+        warnings: list[str] = []
+        try:
+            file_raw = read_yaml(p)
+        except ConfigError as exc:
+            if mode != "reset":
+                raise
+            cls._keep_bad(p, warnings, str(exc))
+            file_raw = {}
+        raw, changed = cls.migrate(file_raw)
         if changed and p.is_file():
             # keep the file as it was, then write the migrated layout
             try:
+                migrated = cls._lenient(raw, mode, [], None)
                 atomic_write(p.with_name(p.name + ".pre-migrate.bak"), p.read_bytes(),
                              mode=0o600)
-                migrated = cls.parse(raw)
                 atomic_write(p, migrated._render(p, raw_env={}), mode=0o600)
             except OSError:
                 pass  # a read-only config still loads, migrated in memory
         raw = copy.deepcopy(raw)
+        unknown = split_unknown(cls, raw) if cls.KEEP_UNKNOWN else {}
         for path_, val in cls.env_overrides().items():
             d, leaf = dig(raw, path_)
             d[leaf] = val
-        return cls.parse(raw)
+        cfg = cls._lenient(raw, mode, warnings, p)
+        cfg._unknown = unknown
+        cfg._load_warnings = warnings
+        return cfg
+
+    @property
+    def load_warnings(self) -> list[str]:
+        """What load() had to drop or reset (on_bad_file="reset"); empty when the file
+        was fine."""
+        return list(self._load_warnings)
+
+    @classmethod
+    def _keep_bad(cls, p: Path, warnings: list[str], why: str) -> None:
+        stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        dest = p.with_name(f"{p.name}.corrupt-{stamp}.bak")
+        try:
+            shutil.copy2(p, dest)
+            with contextlib.suppress(OSError):
+                os.chmod(dest, 0o600)
+            kept = f"; the file was kept as {dest.name}"
+        except OSError:
+            kept = ""
+        msg = f"{why}: loading the defaults instead{kept}"
+        warnings.append(msg)
+        log.warning("config: %s", msg)
+
+    @classmethod
+    def _lenient(cls: type[C], raw: dict[str, Any], mode: BadFile, warnings: list[str],
+                 p: Path | None) -> C:
+        """parse(), or with mode "reset" the values that do not validate dropped one by
+        one (each warned); the defaults when that is not enough."""
+        if mode != "reset":
+            return cls.parse(raw)
+        data = {k: v for k, v in copy.deepcopy(raw).items() if k != VERSION_KEY}
+        for _ in range(100):
+            try:
+                return cls.model_validate(data)
+            except ValidationError as exc:
+                dropped = False
+                for err in exc.errors():
+                    where = _drop_path(data, err.get("loc", ()))
+                    if where:
+                        dropped = True
+                        msg = f"{where}: {err.get('msg', 'invalid')}; using the default"
+                        warnings.append(msg)
+                        log.warning("config: %s", msg)
+                if not dropped:
+                    break
+        if p is not None and p.is_file():
+            cls._keep_bad(p, warnings, f"{p}: invalid settings")
+        return cls.parse({})
 
     def dump(self) -> dict[str, Any]:
         return self.model_dump(by_alias=True)
 
-    def save(self, path: Path | str) -> None:
+    def save(self, path: Path | str, *, only: Sequence[str] | None = None,
+             minimal: bool = False) -> None:
         """Write the file atomically (mode 0600), first keeping the old one as a
         timestamped backup (the last BACKUPS are kept). Values that came from the
-        environment are not written: the file keeps what it had for them."""
+        environment are not written: the file keeps what it had for them.
+
+        only: dotted paths or whole sections to write from this object; everything else
+        stays as it is in the file now (another process's change to another section
+        survives). minimal: leave out values equal to the defaults."""
         p = Path(path)
-        text = self._render(p, raw_env=None)
+        data = self._render_data(p, raw_env=None)
+        if minimal:
+            data = self._minimal(data)
+        if only is not None:
+            data = self._only(p, data, only)
+        text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
         try:
             if p.is_file() and p.read_text(encoding="utf-8") == text:
                 return  # nothing changed: no write, no backup
@@ -254,11 +404,75 @@ class ConfigBase(BaseModel):
         self._backup(p)
         atomic_write(p, text, mode=0o600)
 
+    def _only(self, p: Path, data: dict[str, Any], only: Sequence[str]) -> dict[str, Any]:
+        try:
+            out = read_yaml(p)
+        except ConfigError:
+            out = {}
+        for path_ in only:
+            parent: Any = data
+            *parents, last = path_.split(".")
+            for k in parents:
+                parent = parent.get(k) if isinstance(parent, dict) else None
+            if not isinstance(parent, dict) or last not in parent:
+                raise ConfigError(f"unknown setting {path_!r}")
+            d, leaf = dig(out, path_)
+            d[leaf] = copy.deepcopy(parent[last])
+        if VERSION_KEY in data:
+            out = {VERSION_KEY: data[VERSION_KEY], **{k: v for k, v in out.items()
+                                                       if k != VERSION_KEY}}
+        return out
+
+    def _minimal(self, data: dict[str, Any]) -> dict[str, Any]:
+        try:
+            defaults = type(self).parse({}).dump()
+        except ConfigError as exc:
+            raise ConfigError("minimal save needs every setting to have a default") from exc
+
+        def strip(d: dict[str, Any], dflt: Any, top: bool) -> dict[str, Any]:
+            out: dict[str, Any] = {}
+            for k, v in d.items():
+                if top and k == VERSION_KEY:
+                    out[k] = v
+                    continue
+                base = dflt.get(k, _MISSING) if isinstance(dflt, dict) else _MISSING
+                if isinstance(v, dict) and isinstance(base, dict) and v:
+                    inner = strip(v, base, False)
+                    if inner:
+                        out[k] = inner
+                elif v != base:
+                    out[k] = v
+            return out
+
+        return strip(data, defaults, True)
+
+    def diff(self, other: ConfigBase) -> dict[str, tuple[Any, Any]]:
+        """{dotted path: (value here, value in other)} for every setting that differs."""
+        opaque = frozenset(self.OPAQUE) | frozenset(self.SECRET_MAPS)
+        a, b = _leaves(self.dump(), "", opaque), _leaves(other.dump(), "", opaque)
+        return {k: (a.get(k), b.get(k)) for k in sorted(set(a) | set(b))
+                if a.get(k, _MISSING) != b.get(k, _MISSING)}
+
+    def with_overrides(self: C, changes: dict[str, Any]) -> C:
+        """A validated copy with some settings changed, for one job; never saved.
+        `changes` maps dotted paths (or sections) to values. An unknown path or a bad
+        value raises ConfigError. READ_ONLY does not apply: this is the app's own code."""
+        data = self.dump()
+        for path_, val in changes.items():
+            d, leaf = dig(data, path_)
+            if leaf not in d:
+                raise ConfigError(f"unknown setting {path_!r}")
+            d[leaf] = copy.deepcopy(val)
+        out = type(self).parse(data)
+        out._unknown = copy.deepcopy(self._unknown)
+        return out
+
     def backups(self, path: Path | str) -> list[Path]:
         """The backups save() made of this file, oldest first."""
         p = Path(path)
         return sorted((b for b in p.parent.glob(f"{p.name}.*.bak")
-                       if not b.name.endswith(".pre-migrate.bak")),
+                       if not b.name.endswith(".pre-migrate.bak")
+                       and not b.name.startswith(f"{p.name}.corrupt-")),
                       key=lambda b: b.name)  # the stamp sorts by time
 
     def _backup(self, p: Path) -> None:
@@ -276,8 +490,15 @@ class ConfigBase(BaseModel):
 
     def _render(self, p: Path, raw_env: dict[str, str] | None) -> str:
         """The YAML save() writes. raw_env None: leave out the environment's values."""
+        return yaml.safe_dump(self._render_data(p, raw_env), sort_keys=False,
+                              allow_unicode=True)
+
+    def _render_data(self, p: Path, raw_env: dict[str, str] | None) -> dict[str, Any]:
         data = self.dump()
-        old = read_yaml(p) if p.is_file() else {}
+        try:
+            old = read_yaml(p) if p.is_file() else {}
+        except ConfigError:
+            old = {}  # a broken file being replaced (on_bad_file="reset")
         env = self.env_overrides() if raw_env is None else raw_env
         for path_ in env:
             d, leaf = dig(data, path_)
@@ -299,9 +520,11 @@ class ConfigBase(BaseModel):
                         entries[name] = prev
                     else:
                         del entries[name]
+        if self.KEEP_UNKNOWN and self._unknown:
+            _put_back(data, self._unknown)
         if self.CONFIG_MIGRATIONS:
             data = {VERSION_KEY: self.config_version(), **data}
-        return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+        return data
 
     def secret_values(self) -> list[str]:
         """Every secret this config holds (for log and error scrubbing)."""
@@ -389,7 +612,9 @@ class ConfigBase(BaseModel):
 
         walk(merged, incoming, "")
         self._check_secret_targets(merged, incoming)
-        return type(self).parse(merged)
+        out = type(self).parse(merged)
+        out._unknown = copy.deepcopy(self._unknown)
+        return out
 
     def _check_secret_targets(self, merged: dict[str, Any], incoming: dict[str, Any]) -> None:
         current = self.dump()

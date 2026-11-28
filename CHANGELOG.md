@@ -7,6 +7,13 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Added
 
+- **`ConfigBase` for other apps.** `ON_BAD_FILE = "reset"` (or `load(..., on_bad_file="reset")`)
+  keeps an unreadable config as `<name>.corrupt-<stamp>.bak`, drops invalid values one by one
+  (or loads the defaults), warns and lists what happened in `cfg.load_warnings`; the default
+  stays "raise". `KEEP_UNKNOWN = True` writes back keys the model does not know.
+  `save(path, only=[...])` writes just some settings onto the current file, `save(path,
+  minimal=True)` only what differs from the defaults, `cfg.diff(other)` lists the changes and
+  `cfg.with_overrides({...})` gives a validated per-job copy that is never saved.
 - **`marcarr.common.fileio` and `logs` for other apps.** Writes retry the final rename for
   about a second when Windows holds the file (`replace_file`); `read_json` (tolerant, `{}` by
   default), `write_text`, `write_json`, `sha256_file`, `sha256_bytes` and `inside`.
