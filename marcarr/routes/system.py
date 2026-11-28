@@ -13,8 +13,8 @@ from pydantic import BaseModel
 from .. import __version__
 from .. import config as cfgmod
 from .. import states as stmod
-from ..clients.plex import PlexClient
-from ..errors import MarcarrError
+from ..common.clients.plex import PlexClient
+from ..common.errors import MarcarrError
 from ..events import EVENTS
 from ..store import STEPS, now
 from .common import READ, RUN, UI, core, views

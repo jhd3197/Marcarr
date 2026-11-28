@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from . import ai
+from .common.errors import MarcarrError
 from .cuts import edition_labels
-from .errors import MarcarrError
 
 if TYPE_CHECKING:
     from .core import Core

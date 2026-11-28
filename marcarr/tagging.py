@@ -17,7 +17,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from . import views
-from .errors import MarcarrError
+from .common.errors import MarcarrError
 from .stages import cast as cast_mod
 from .stages import index as idx
 from .stages import label as label_mod

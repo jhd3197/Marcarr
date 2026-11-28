@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
+from .common.errors import MarcarrError, NotFoundError
 from .db import dumps
-from .errors import MarcarrError, NotFoundError
 
 if TYPE_CHECKING:
     from .core import Core

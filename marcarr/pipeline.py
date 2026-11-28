@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import ai
 from . import states as stmod
-from .errors import JobCancelled, MarcarrError, NotFoundError
+from .common.errors import JobCancelled, MarcarrError, NotFoundError
 from .stages import cast as cast_mod
 from .stages import index as idx
 from .stages import subs as subs_mod

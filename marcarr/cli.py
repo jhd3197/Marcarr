@@ -5,26 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import logging.handlers
 import sys
 from pathlib import Path
 
 from . import __version__
 from . import config as cfgmod
+from .common import logs
 
 
 def _logging(data_dir: Path, verbose: bool) -> None:
-    data_dir.mkdir(parents=True, exist_ok=True)
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    root = logging.getLogger()
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    console = logging.StreamHandler()
-    console.setFormatter(fmt)
-    root.addHandler(console)
-    fh = logging.handlers.RotatingFileHandler(data_dir / "marcarr.log", maxBytes=5_000_000,
-                                              backupCount=3, encoding="utf-8")
-    fh.setFormatter(fmt)
-    root.addHandler(fh)
+    logs.setup(data_dir, "marcarr", verbose=verbose)
 
 
 def main(argv: list[str] | None = None) -> int:

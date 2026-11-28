@@ -8,17 +8,16 @@ The Settings page edits this file through GET/PUT /api/v1/settings.
 
 from __future__ import annotations
 
-import copy
 import os
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 
-from .errors import ConfigError
-
-MASK = "••••"
+from .common.config import MASK, ConfigBase, Secret  # noqa: F401 - re-exported
+from .common.config import dig as _dig  # noqa: F401 - old name
+from .common.config import read_yaml as _read_raw  # noqa: F401 - old name
+from .common.errors import ConfigError  # noqa: F401 - re-exported
 
 ENV_FIELDS = {
     "MARCARR_PLEX_URL": "plex.url",
@@ -31,10 +30,6 @@ ENV_FIELDS = {
 STEPS = ("shots", "subtitles", "scenes", "signals", "cast", "faces", "tags")
 FAMILIES = ("occasion", "weather", "time", "place", "action", "beat", "people", "mood",
             "creature", "element", "content")
-
-
-def Secret(default: str = "") -> Any:  # noqa: N802 - reads like a type in the models
-    return Field(default=default, json_schema_extra={"secret": True})
 
 
 class PathMap(BaseModel):
@@ -149,7 +144,16 @@ class FFmpegCfg(BaseModel):
     probe_binary: str = "ffprobe"
 
 
-class Config(BaseModel):
+READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "ffmpeg.binary",
+                  "ffmpeg.probe_binary")
+
+
+class Config(ConfigBase):
+    ENV_FIELDS = ENV_FIELDS
+    READ_ONLY = READ_ONLY_HTTP
+    SECRET_MAPS = ("ai.keys",)
+    OPAQUE = ("analysis.steps",)
+
     server: ServerCfg = Field(default_factory=ServerCfg)
     plex: PlexCfg = Field(default_factory=PlexCfg)
     labels: LabelsCfg = Field(default_factory=LabelsCfg)
@@ -183,132 +187,34 @@ def default_path() -> Path:
 
 
 def env_overrides() -> dict[str, str]:
-    out: dict[str, str] = {}
-    for name, path in ENV_FIELDS.items():
-        val = os.environ.get(name, "").strip()
-        file = os.environ.get(f"{name}_FILE", "").strip()
-        if not val and file:
-            try:
-                val = Path(file).read_text(encoding="utf-8").strip()
-            except OSError as exc:
-                raise ConfigError(f"{name}_FILE: cannot read {file}: {exc.strerror}") from exc
-        if val:
-            out[path] = val
-    return out
-
-
-def _dig(d: dict[str, Any], path: str) -> tuple[dict[str, Any], str]:
-    *parents, leaf = path.split(".")
-    for k in parents:
-        d = d.setdefault(k, {})
-    return d, leaf
+    return Config.env_overrides()
 
 
 def parse(raw: dict[str, Any] | None) -> Config:
-    try:
-        return Config.model_validate(raw or {})
-    except ValidationError as exc:
-        raise ConfigError(str(exc)) from exc
-
-
-def _read_raw(p: Path) -> dict[str, Any]:
-    if not p.is_file():
-        return {}
-    try:
-        raw = yaml.safe_load(p.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        mark = getattr(exc, "problem_mark", None)
-        where = f" (line {mark.line + 1})" if mark else ""
-        raise ConfigError(f"{p}: invalid YAML{where}") from exc
-    if raw is not None and not isinstance(raw, dict):
-        raise ConfigError(f"{p}: top level must be a mapping")
-    return raw or {}
+    return Config.parse(raw)
 
 
 def load(path: Path | str | None = None) -> Config:
-    raw = _read_raw(Path(path) if path else default_path())
-    for path_, val in env_overrides().items():
-        d, leaf = _dig(raw, path_)
-        d[leaf] = val
-    return parse(raw)
+    return Config.load(Path(path) if path else default_path())
 
 
 def _dump(cfg: Config) -> dict[str, Any]:
-    return cfg.model_dump(by_alias=True)
+    return cfg.dump()
 
 
 def save(cfg: Config, path: Path | str) -> None:
-    """Write the config; values that came from the environment are not written."""
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    data = _dump(cfg)
-    old = _read_raw(p) if p.is_file() else {}
-    for path_ in env_overrides():
-        d, leaf = _dig(data, path_)
-        src: Any = old
-        for k in path_.split("."):
-            src = src.get(k) if isinstance(src, dict) else None
-        d[leaf] = src if isinstance(src, str) else ""
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    os.replace(tmp, p)
+    """Write the config atomically; values that came from the environment are not written."""
+    cfg.save(path)
 
 
-def _secret_paths(model: type[BaseModel], prefix: str = "") -> list[str]:
-    out: list[str] = []
-    for name, f in model.model_fields.items():
-        extra = f.json_schema_extra
-        if isinstance(extra, dict) and extra.get("secret"):
-            out.append(prefix + name)
-        ann = f.annotation
-        if isinstance(ann, type) and issubclass(ann, BaseModel):
-            out += _secret_paths(ann, f"{prefix}{name}.")
-    return out
-
-
-SECRET_PATHS = tuple(_secret_paths(Config))
-READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "ffmpeg.binary",
-                  "ffmpeg.probe_binary")
+SECRET_PATHS = Config.secret_paths()
 
 
 def masked(cfg: Config) -> dict[str, Any]:
-    d = _dump(cfg)
-    for path in SECRET_PATHS:
-        parent, leaf = _dig(d, path)
-        if parent.get(leaf):
-            parent[leaf] = MASK
-    d["ai"]["keys"] = {k: MASK for k, v in (d["ai"].get("keys") or {}).items() if v}
-    return d
+    return cfg.masked()
 
 
 def merge_update(current: Config, incoming: dict[str, Any]) -> Config:
     """Apply a settings payload (any subset of sections). A masked secret keeps
     its stored value; unknown keys and read-only fields are refused."""
-    merged = _dump(current)
-
-    def walk(dst: dict[str, Any], src: dict[str, Any], prefix: str) -> None:
-        for k, v in src.items():
-            path = prefix + k
-            if path == "ai.keys" and isinstance(v, dict):
-                # per-provider keys: the mask keeps a key, "" removes it, text sets it
-                keys = dict(dst.get(k) or {})
-                for prov, key in v.items():
-                    if key == MASK:
-                        continue
-                    if key:
-                        keys[str(prov)] = str(key).strip()
-                    else:
-                        keys.pop(str(prov), None)
-                dst[k] = keys
-                continue
-            if k not in dst:
-                raise ConfigError(f"unknown setting {path!r}")
-            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k != "steps":
-                walk(dst[k], v, path + ".")
-            elif v != MASK:
-                if path in READ_ONLY_HTTP and v != dst[k]:
-                    raise ConfigError(f"{path} can only be changed in config.yaml")
-                dst[k] = copy.deepcopy(v)
-
-    walk(merged, incoming, "")
-    return parse(merged)
+    return current.merge_update(incoming)

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from . import states as stmod
-from .errors import NotFoundError
+from .common.errors import NotFoundError
 from .stages import vocab
 
 if TYPE_CHECKING:
