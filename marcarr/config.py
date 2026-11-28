@@ -14,7 +14,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from .common.config import MASK, ConfigBase, Secret  # noqa: F401 - re-exported
+from .common.config import (  # noqa: F401 - re-exported
+    MASK,
+    ConfigBase,
+    Secret,
+    url_origin,  # noqa: F401 - re-exported
+)
 from .common.config import dig as _dig  # noqa: F401 - old name
 from .common.config import read_yaml as _read_raw  # noqa: F401 - old name
 from .common.errors import ConfigError  # noqa: F401 - re-exported
@@ -158,6 +163,8 @@ class Config(ConfigBase):
     READ_ONLY = READ_ONLY_HTTP
     SECRET_MAPS = ("ai.keys",)
     OPAQUE = ("analysis.steps",)
+    # A saved secret is only sent to the address it was saved with.
+    SECRET_TARGETS = {"plex.url": ("plex.token",), "ai.base_url": ("ai.api_key",)}
 
     server: ServerCfg = Field(default_factory=ServerCfg)
     plex: PlexCfg = Field(default_factory=PlexCfg)

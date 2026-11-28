@@ -48,8 +48,14 @@ def test_secret_maps_keep_set_and_remove(tmp_path) -> None:
 
 def test_a_partial_update_leaves_other_sections(tmp_path) -> None:
     cfg = _cfg(tmp_path)
-    out = cfg.merge_update({"plex": {"url": "http://other:32400"}})
-    assert out.plex.url == "http://other:32400" and out.plex.token == "plex-secret"
+    out = cfg.merge_update({"plex": {"libraries": ["1"]}})
+    assert out.plex.libraries == ["1"] and out.plex.token == "plex-secret"
+    assert out.plex.url == "http://plex:32400"
+    # a new server address needs its token typed again (test_secrets.py has the rest)
+    with pytest.raises(ConfigError, match="plex.token"):
+        cfg.merge_update({"plex": {"url": "http://other:32400"}})
+    out = cfg.merge_update({"plex": {"url": "http://other:32400", "token": "other-secret"}})
+    assert out.plex.url == "http://other:32400" and out.plex.token == "other-secret"
     assert out.ai.api_key == "sk-main"
     assert cfg.plex.url == "http://plex:32400"  # the original is not changed
 
@@ -86,7 +92,7 @@ def test_env_values_win_and_are_not_written(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("MARCARR_TMDB_API_KEY_FILE", str(secret))
     cfg = Config.load(path)
     assert cfg.plex.token == "from-env" and cfg.catalogues.tmdb_api_key == "from-file"
-    cfg.merge_update({"plex": {"url": "http://new:32400"}}).save(path)
+    cfg.merge_update({"plex": {"url": "http://new:32400", "token": "typed-again"}}).save(path)
     on_disk = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert on_disk["plex"]["token"] == "plex-secret"
     assert on_disk["catalogues"]["tmdb_api_key"] == "tmdb-secret"

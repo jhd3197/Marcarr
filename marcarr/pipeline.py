@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from . import ai
 from . import states as stmod
 from .common.errors import JobCancelled, MarcarrError, NotFoundError
+from .common.redact import scrub
 from .stages import cast as cast_mod
 from .stages import index as idx
 from .stages import subs as subs_mod
@@ -242,7 +243,7 @@ class Pipeline:
                 raise
             except Exception as exc:  # noqa: BLE001 - recorded on the step
                 log.exception("step %s of %s failed", step, vid)
-                state, detail = "failed", str(exc) or exc.__class__.__name__
+                state, detail = "failed", scrub(str(exc)) or exc.__class__.__name__
         seconds = round(time.monotonic() - started, 1)
         self.log(vid, step, f"{state}: {detail}" if detail else state, 1.0 if state == "done" else None)
         self.store.set_step(vid, step, state=state, detail=(detail or "")[:300], progress=None,

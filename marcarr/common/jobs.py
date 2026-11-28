@@ -27,6 +27,7 @@ from typing import Any
 
 from .db import Database, dumps
 from .errors import JobCancelled, NotFoundError
+from .redact import scrub
 
 log = logging.getLogger(__name__)
 
@@ -323,7 +324,7 @@ class Worker:
             self.store.update(jid, status="cancelled", message="cancelled")
         except Exception as exc:  # noqa: BLE001 - recorded on the job, not raised
             log.exception("job %s failed", jid)
-            self.store.update(jid, status="failed", message=str(exc) or exc.__class__.__name__)
+            self.store.update(jid, status="failed", message=scrub(str(exc)) or exc.__class__.__name__)
         else:
             self.store.update(jid, status="done", progress=1.0, result=result,
                               message=result.get("message", "done"))
