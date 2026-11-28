@@ -19,7 +19,7 @@ from __future__ import annotations
 import bisect
 from typing import TYPE_CHECKING, Any
 
-from .errors import MarcarrError
+from .common.errors import MarcarrError
 
 if TYPE_CHECKING:
     from .core import Core

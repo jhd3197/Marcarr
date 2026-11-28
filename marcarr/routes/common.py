@@ -12,8 +12,8 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 
+from ..common.errors import MarcarrError, NotFoundError
 from ..core import Core
-from ..errors import MarcarrError, NotFoundError
 from ..views import Views
 
 _core: Core | None = None

@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import FileResponse, Response
 
-from ..errors import MarcarrError, NotFoundError
+from ..common.errors import MarcarrError, NotFoundError
 from ..stages import vocab
 from ..store import clean_range, slug
 from ..views import FAMILY_NAMES, SUBJECTIVE, source_kind, tag_family, tag_id

@@ -19,8 +19,8 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from .common.errors import MarcarrError
 from .config import AICfg
-from .errors import MarcarrError
 
 
 class AIError(MarcarrError):
