@@ -3,11 +3,25 @@ import react from '@vitejs/plugin-react';
 
 // `npm run dev` proxies /api to a running `marcarr serve`; `npm run build`
 // writes ui/dist, which the FastAPI app serves.
+const api = process.env.MARCARR_API || 'http://127.0.0.1:7470';
+
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5470,
-    proxy: { '/api': { target: process.env.MARCARR_API || 'http://127.0.0.1:7470', changeOrigin: true } },
+    proxy: {
+      '/api': {
+        target: api,
+        changeOrigin: true,
+        // Marcarr refuses writes whose Origin is not its own host (cross-site
+        // blocking), so the dev server presents the API's origin, not its own.
+        configure: (proxy) => {
+          proxy.on('proxyReq', (req) => {
+            if (req.getHeader('origin')) req.setHeader('origin', new URL(api).origin);
+          });
+        },
+      },
+    },
   },
   build: { outDir: 'dist', emptyOutDir: true },
   test: { environment: 'jsdom', globals: false },

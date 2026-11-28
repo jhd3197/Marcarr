@@ -15,6 +15,8 @@ from ..stages import index as idx
 from ..store import STEPS, clean_range
 from ..views import source_kind, tag_family, tag_id
 from .common import (
+    CLIP_LIMIT,
+    MEDIA_LIMIT,
     PROPOSE,
     READ,
     REVIEW,
@@ -161,7 +163,7 @@ def remove_cast(tid: str, pid: str) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/titles/{tid}/poster")
+@router.get("/titles/{tid}/poster", dependencies=[MEDIA_LIMIT])
 def poster(tid: str, width: int = 300) -> Response:
     c = core()
     t = c.store.title(tid)
@@ -296,7 +298,7 @@ def scene_place(vid: str, n: int, body: dict[str, Any] = Body(...)) -> dict[str,
     return views().scenes(vid)[n - 1]
 
 
-@router.get("/videos/{vid}/scenes/{n}/still.jpg")
+@router.get("/videos/{vid}/scenes/{n}/still.jpg", dependencies=[MEDIA_LIMIT])
 def scene_still(vid: str, n: int) -> Response:
     rows = views().scene_rows(vid)
     if not 1 <= n <= len(rows):
@@ -307,13 +309,13 @@ def scene_still(vid: str, n: int) -> Response:
                         headers={"Cache-Control": "max-age=86400"})
 
 
-@router.get("/videos/{vid}/frame.jpg")
+@router.get("/videos/{vid}/frame.jpg", dependencies=[MEDIA_LIMIT])
 def frame(vid: str, t: float, h: int = 240) -> Response:
     return FileResponse(frame_file(vid, t, h), media_type="image/jpeg",
                         headers={"Cache-Control": "max-age=86400"})
 
 
-@router.get("/videos/{vid}/clip.mp4")
+@router.get("/videos/{vid}/clip.mp4", dependencies=[CLIP_LIMIT])
 def clip(vid: str, request: Request) -> Response:
     a = _num(request.query_params.get("from")) or 0.0
     b = _num(request.query_params.get("to")) or a + 30

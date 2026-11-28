@@ -21,6 +21,9 @@ services:
       - /path/to/media:/data:ro
     environment:
       - MARCARR_PLEX_URL=http://plex:32400
+      # Opening Marcarr by a public domain or IP (a reverse proxy, a VPS)? List it,
+      # comma-separated. localhost, LAN IPs and LAN names work without this.
+      # - MARCARR_ALLOWED_HOSTS=marcarr.example.com
       # - MARCARR_PLEX_TOKEN=...
       # - MARCARR_AI_API_KEY=...
       # - MARCARR_TMDB_API_KEY=...

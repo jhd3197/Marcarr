@@ -14,6 +14,7 @@ from fastapi import Depends, HTTPException, Request
 
 from ..core import Core
 from ..errors import MarcarrError, NotFoundError
+from ..security import RateLimited, client_ip, rate_limit, take
 from ..views import Views
 
 _core: Core | None = None
@@ -55,6 +56,11 @@ def scope(name: str | None) -> Callable[[Request], Any]:
         if key:
             who = c.keys.check(key)
             if who is None:
+                # Guessing keys: a few wrong ones a minute per client, then 429.
+                try:
+                    take("bad_key", client_ip(request), 20, 60)
+                except RateLimited as exc:
+                    raise HTTPException(429, str(exc), headers={"Retry-After": str(exc.wait)}) from exc
                 raise HTTPException(401, "unknown API key")
             if name is None:
                 raise HTTPException(403, "this needs the Marcarr web page, not an API key")
@@ -82,6 +88,13 @@ PROPOSE = Depends(scope("propose"))
 REVIEW = Depends(scope("review"))
 RUN = Depends(scope("run"))
 UI = Depends(scope(None))
+
+# Rate limits per client, for calls that start real work, spend money or mint keys.
+KEYS_LIMIT = Depends(rate_limit("keys", 10, 60))
+TEST_LIMIT = Depends(rate_limit("test", 20, 60))
+AI_TEST_LIMIT = Depends(rate_limit("ai_test", 6, 60))
+MEDIA_LIMIT = Depends(rate_limit("media", 600, 60))  # a video page shows a still per scene
+CLIP_LIMIT = Depends(rate_limit("clip", 60, 60))
 
 
 def source_of(request: Request, default: str = "person") -> str:
