@@ -51,9 +51,10 @@ class Core:
         self._plex_key: tuple[str, str] | None = None
         self._caps: Caps | None = None
 
-        from . import cuts, events, library, pipeline, research
+        from . import apps, cuts, events, library, pipeline, research
 
         self.events = events.Events(self)
+        self.apps = apps.Apps(self)
         self.pipeline = pipeline.Pipeline(self)
         self.library = library.Library(self)
         self.cuts = cuts.Cuts(self)
@@ -69,6 +70,10 @@ class Core:
         self.worker = Worker(self.jobs, handlers, on_finish=self._finished,
                              heavy_threads=int(cfg.analysis.at_once))
         self._move_ai_key()
+        try:
+            self.apps.scan_entry_points()  # apps installed in this Python (marcarr.apps)
+        except Exception:  # noqa: BLE001 - never stops Marcarr from starting
+            log.exception("could not read the installed apps")
         if self.store.kv("paused", False):
             self.worker.pause()
         if start_worker:

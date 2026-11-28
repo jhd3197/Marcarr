@@ -338,4 +338,24 @@ def _v5() -> str:
     """
 
 
-MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5]
+def _v6() -> str:
+    """Apps that use Marcarr (FansCut, Doblarr...): what they are and which analysis
+    modules they need. HTTP apps register and re-register (a heartbeat); in-process
+    apps come from the ``marcarr.apps`` entry point group at start."""
+    return """
+        CREATE TABLE apps (
+            name        TEXT PRIMARY KEY,      -- fanscut, doblarr (lower case)
+            version     TEXT NOT NULL DEFAULT '',
+            needs       TEXT NOT NULL DEFAULT '[]',  -- analysis modules: shots, scenes, faces...
+            base_url    TEXT NOT NULL DEFAULT '',
+            webhook_url TEXT NOT NULL DEFAULT '',
+            source      TEXT NOT NULL DEFAULT 'http',  -- http | entry_point
+            key_id      TEXT,                  -- the app key that registered it (http)
+            status      TEXT NOT NULL DEFAULT 'active',  -- active | stale
+            first_seen  TEXT NOT NULL,
+            last_seen   TEXT NOT NULL
+        );
+    """
+
+
+MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6]

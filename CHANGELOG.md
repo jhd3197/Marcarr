@@ -25,6 +25,14 @@ before 1.0 a minor version (0.x.0) may break things.
   `edit_my_tag`, `delete_my_tag`), jobs (`jobs`, `job`, `cancel_job`) and cuts (`cuts`,
   `add_cut`, `edit_cut`, `accept_cut`, `reject_cut`, `accept_cuts`, `delete_cut`,
   `compare_cuts`, `research_cuts`), with `Job`, `CustomTag`, `CutRange` and `TitleCuts` models.
+- **App registry.** Apps tell Marcarr who they are and which modules they need with
+  `POST /api/v1/apps/register` (an idempotent upsert that is also the heartbeat), using a key
+  with the new `apps:register` scope, which allows nothing else. Apps installed in the same
+  Python environment can declare a `marcarr.apps` entry point instead; it is read at start.
+  The reply says, per module, whether this Marcarr can run it (`available`, `missing_extra`
+  with the `pip install` to run, or `unknown`). `GET /api/v1/apps` lists them; Settings >
+  Connected apps shows them read-only. An app not heard from for 7 days is stale. See
+  [docs/APPS.md](docs/APPS.md).
 
 ### Changed
 

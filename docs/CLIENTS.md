@@ -14,6 +14,9 @@ Settings > Connected apps > Add an app. Pick its scopes:
 | Doblarr | read, propose, run |
 | MCP clients | read, propose |
 
+Add `apps:register` to a key (or give the app a second key with only that scope) so it
+can tell Marcarr which analysis it needs: see [APPS.md](APPS.md).
+
 Send it as `X-Api-Key: mk_...`. A key never reaches Settings, and a tag an app
 adds is always a proposal: a person keeps or drops it. FansCut has `review`
 because a person keeps and drops tags on its own pages too.
