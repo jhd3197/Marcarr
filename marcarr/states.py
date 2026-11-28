@@ -26,6 +26,19 @@ DEPS: dict[str, tuple[str, ...]] = {
     "faces": ("scenes", "cast"),
     "tags": ("scenes", "cast"),
 }
+# Inputs a step can do without (scenes without lines, tags without a cast); the other
+# DEPS are hard: the step cannot run until they are done.
+SOFT_DEPS = frozenset({"subtitles", "cast"})
+
+
+def hard_deps(step: str) -> tuple[str, ...]:
+    return tuple(d for d in DEPS[step] if d not in SOFT_DEPS)
+
+
+def soft_deps(step: str) -> tuple[str, ...]:
+    return tuple(d for d in DEPS[step] if d in SOFT_DEPS)
+
+
 # Bump when a step's output changes shape or meaning: done steps become stale.
 VERSIONS = {"shots": 1, "subtitles": 1, "scenes": 1, "signals": 1, "cast": 1, "faces": 1, "tags": 1}
 FACE_MODELS = ("face_detection_yunet_2023mar.onnx", "face_recognition_sface_2021dec.onnx")

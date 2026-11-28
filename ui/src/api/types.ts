@@ -411,8 +411,12 @@ export interface ModuleInfo {
   costly: boolean; // spends AI money (tags): an app needs the person's OK
   settings: boolean; // on in Settings
   on: boolean;
-  state: 'on' | 'off' | 'forced_off' | 'needs_approval' | 'unavailable';
+  state: 'on' | 'off' | 'forced_off' | 'needs_approval' | 'unavailable' | 'blocked';
   detail: string;
+  effective?: string; // state, or 'degraded': on, but an input it can do without is off
+  reason?: string;
+  blocked_by?: string[];
+  degraded_by?: string[];
   requested_by: string[]; // active apps that need it
   waiting_for_approval: string[];
   approved_for: string[];

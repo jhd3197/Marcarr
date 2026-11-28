@@ -18,7 +18,7 @@ function where(a: RegisteredApp): string {
 }
 
 const STATE: Record<ModuleInfo['state'], string> = {
-  on: 'On', off: 'Off', forced_off: 'Off in Settings', needs_approval: 'Needs your OK', unavailable: 'Cannot run',
+  on: 'On', off: 'Off', forced_off: 'Off in Settings', needs_approval: 'Needs your OK', unavailable: 'Cannot run', blocked: 'Blocked',
 };
 
 
@@ -86,7 +86,7 @@ function Modules({ reloadApps }: { reloadApps: () => void }) {
         <div key={m.module} className="fr">
           <span className="fl mono">{m.module}</span>
           <div className="fc">
-            <span style={css(pill + (m.state === 'on' ? ';color:var(--ok)' : m.state === 'needs_approval' || m.state === 'unavailable' ? ';color:var(--warn)' : ''))}>{STATE[m.state]}</span>
+            <span style={css(pill + (m.state === 'on' ? ';color:var(--ok)' : m.state === 'needs_approval' || m.state === 'unavailable' || m.state === 'blocked' ? ';color:var(--warn)' : ''))}>{STATE[m.state]}</span>
             <span style={{ flex: '1 1 200px', fontSize: 12.5, color: 'var(--dim)' }}>{m.detail || (m.requested_by.length ? 'Needed by ' + m.requested_by.join(', ') : '')}</span>
             {m.waiting_for_approval.map((a) => (
               <button key={a} type="button" className="btn sm" disabled={busy === m.module + a} onClick={() => allow(m, a, true)}>Allow for {a}</button>

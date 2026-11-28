@@ -140,25 +140,29 @@ class Events:
             if h["enabled"] and event in h["events"]:
                 self.pool.submit(self._send, h, event, body)
 
-    def _send(self, h: dict[str, Any], event: str, body: dict[str, Any]) -> dict[str, Any]:
+    def post_signed(self, url: str, secret: str, event: str, body: dict[str, Any],
+                    delivery: str | None = None) -> tuple[int | None, str, bytes]:
+        """POST `body` to `url` signed with `secret` like every webhook call (V2 and V1
+        signatures, timestamp, event and delivery headers). The URL is checked again
+        (check_url, DNS resolved: a name that now points at a metadata address is
+        refused) and redirects are not followed. (status or None, error, raw body)."""
         raw = json.dumps(body, separators=(",", ":")).encode()
-        key = h["secret"].encode()
+        key = secret.encode()
         ts = str(int(time.time()))
-        cid = uuid.uuid4().hex[:10]
         code, error = None, ""
         try:
-            check_url(h["url"], allow=self.core.cfg.server.outbound_allow, resolve_host=True,
+            check_url(url, allow=self.core.cfg.server.outbound_allow, resolve_host=True,
                       what="webhook URL")
             headers = {
                 "Content-Type": "application/json", "User-Agent": "Marcarr",
-                "X-Marcarr-Event": event, "X-Marcarr-Delivery": cid,
+                "X-Marcarr-Event": event, "X-Marcarr-Delivery": delivery or uuid.uuid4().hex[:10],
                 "X-Marcarr-Timestamp": ts,
                 "X-Marcarr-Signature": "sha256=" + hmac.new(key, raw, hashlib.sha256).hexdigest(),
                 "X-Marcarr-Signature-V2": "sha256=" + hmac.new(
                     key, ts.encode() + b"." + raw, hashlib.sha256).hexdigest()}
             with requests.Session() as http:  # its own session: the proxy depends on the URL
-                apply_proxy(http, self.core.cfg.network, h["url"])
-                r = http.post(h["url"], data=raw, timeout=10, allow_redirects=False,
+                apply_proxy(http, self.core.cfg.network, url)
+                r = http.post(url, data=raw, timeout=10, allow_redirects=False,
                               headers=headers)
             code = r.status_code
             if 300 <= code < 400:
@@ -169,6 +173,11 @@ class Events:
             error = str(exc)[:200]
         except requests.RequestException as exc:
             error = exc.__class__.__name__
+        return code, error, raw
+
+    def _send(self, h: dict[str, Any], event: str, body: dict[str, Any]) -> dict[str, Any]:
+        cid = uuid.uuid4().hex[:10]
+        code, error, raw = self.post_signed(h["url"], h["secret"], event, body, cid)
         self.db.execute("INSERT INTO webhook_calls (id, webhook_id, url, event, payload, at, code, error)"
                         " VALUES (?,?,?,?,?,?,?,?)",
                         (cid, h["id"], h["url"], event, raw.decode(), _now(), code, error))

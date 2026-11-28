@@ -61,6 +61,12 @@ Helper modules (their functions listed in `tests/test_public_api.py` are kept):
 | `api.label` | tagging prompts and merging: `read`, `look`, `merge` (needs `marcarr[analysis]`) |
 | `api.signals` | measured signals (dark, loud...): `frames`, `levels`, `measure` (needs `marcarr[analysis]`) |
 
+Apps talking to Marcarr over HTTP use `marcarr.client` instead (docs/CLIENTS.md, docs/APPS.md):
+`register_app` (retries, `timeout`, `on_reply`, `base_url="auto"` with `port`),
+`MarcarrClient.app_modules(name)`, `remove_app(name)` and `backfill()`, and
+`verify_webhook` for the signed `modules.changed` push. Shared infrastructure (clients, fileio,
+logging, ConfigBase) is `marcarr.common` (docs/COMMON.md).
+
 `import marcarr.api` works with a plain `pip install marcarr`; `api.label` and
 `api.signals` load numpy on first use. Analysing a video (`core.pipeline`, the
 `analyse` job) needs `marcarr[analysis]`.

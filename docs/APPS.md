@@ -45,7 +45,10 @@ Content-Type: application/json
 | `unknown` | not a Marcarr module (a typo, or a newer Marcarr). It is not stored |
 
 Each known module also says whether it runs now: `enabled`, `state` (`on`, `needs_approval`,
-`forced_off`, `unavailable`, `off`) and a `detail` for people. See
+`forced_off`, `unavailable`, `blocked`, `off`) and a `detail` for people, plus `effective`,
+`reason`, `blocked_by` and `degraded_by` (see [Dependencies](#dependencies)). The reply
+also has `progress` (how far the library is for the app's modules) and, for an app
+registered over HTTP, `webhook_secret` (see [Pushes](#pushes-modules-changed)). See
 [Which modules run](#which-modules-run).
 
 4. The app sends the same call again every `heartbeat_seconds` (6 hours). The call is an
@@ -56,8 +59,16 @@ Rules:
 
 - `name`: 1-40 characters, `a-z 0-9 . _ -`, lower-cased. At most 20 `needs`.
 - `base_url` and `webhook_url` pass the same outbound URL check as webhooks (http/https only,
-  never a cloud metadata address; `server.outbound_allow` to permit more). `webhook_url` is
-  stored and shown; it does not create a webhook. Add one in Settings > Webhooks.
+  never a cloud metadata address; `server.outbound_allow` to permit more). `webhook_url`
+  receives `modules.changed` pushes (below); for the other events add a webhook in
+  Settings > Webhooks.
+- **`base_url: "auto"`** with `"port": 8080` (an app that does not know its own address,
+  in Docker for example) becomes `http://<the address the call came from>:8080`. The address
+  is the connection's peer, or, only when the peer is one of `server.trusted_proxies`, the
+  address that proxy forwards in `X-Forwarded-For`; a header from anyone else is ignored.
+  IPv6 addresses get brackets. It is worked out again on every heartbeat. A `webhook_url`
+  that starts with `/` (`"/hooks/marcarr"`) is joined to `base_url`. The result passes the
+  URL check like any other.
 - A name belongs to the key that registered it first. Another app key gets `409`. The admin
   key may always register or refresh it.
 - An app installed inside Marcarr (below) cannot be registered over HTTP while installed (`409`).
@@ -72,6 +83,41 @@ Rules:
 
 `GET /api/v1/apps` and `GET /api/v1/apps/{name}` (any key with a data scope) list what is
 registered.
+
+`GET /api/v1/apps/{name}/modules` gives the `modules` and `progress` parts of the register
+reply without registering. The app's own `apps:register` key may read it (that key may read
+nothing else), as may any key with a data scope and the person. Another `apps:register`-only
+key gets `403`.
+
+`DELETE /api/v1/apps/{name}` forgets an app. Allowed for **the person** (the admin key or a
+signed-in browser) and for **the app's own `apps:register` key** (the key that registered
+the name), so an app can unregister itself when it is uninstalled. Any other key gets `403`,
+data keys included: removing an app can turn modules off for everyone. An app installed
+inside Marcarr gets `409` (uninstall it; it would come back at the next start). The
+modules only it needed stop getting new work; what was found stays; the other apps are
+told (below). Registering again brings it back.
+
+### Pushes: `modules.changed`
+
+When something changes what an app's modules block would say (Settings, an approval,
+another app registering or being removed, a module becoming blocked), Marcarr POSTs it to
+the app's `webhook_url` instead of waiting for the next heartbeat:
+
+```json
+{"event": "modules.changed", "at": "2026-11-28T18:00:00", "app": "doblarr",
+ "modules": {"scenes": {"status": "available", "enabled": false, "state": "forced_off", "...": "..."}}}
+```
+
+The call is signed exactly like a webhook (`X-Marcarr-Signature-V2` over
+`"<timestamp>.<body>"`, `X-Marcarr-Timestamp`, `X-Marcarr-Event: modules.changed`) with the
+app's own secret, the `webhook_secret` in every register reply (the same one each time; it
+only goes to the key that owns the name). Check it with
+`marcarr.client.verify_webhook(body, secret, headers)`. The URL is checked again when sent
+(DNS resolved, so a name that now points at a metadata address is refused), redirects are not
+followed, and the timeout is 10 seconds. A block is sent once; one that did not arrive (not
+a 2xx) is sent again at the next change or heartbeat. The app that is registering gets no
+push for that call: the reply says the same. Apps without a `webhook_url`, and apps
+installed inside Marcarr, get none.
 
 ## Inside Marcarr's process: the `marcarr.apps` entry point
 
@@ -129,8 +175,32 @@ What runs is what Settings has on **plus** what the active apps need:
 - **Stale apps.** An app not heard from for 7 days stops turning modules on: no new work for
   it (a queued step that only it needed is skipped), and everything already found stays.
 
+### Dependencies
+
+Some steps read others. **Hard** inputs are needed: scenes and signals need shots; faces and
+tags need scenes (and so shots). **Soft** inputs are used when there: scenes and signals read
+subtitles, faces and tags read the cast.
+
+- A module whose hard input is forced off in Settings, cannot run, or is itself blocked is
+  `state: "blocked"`, `enabled: false`, with `blocked_by` (`["shots"]`) and a `reason`
+  ("Needs shots is turned off in Settings").
+- A module whose soft input is off still runs (`state: "on"`, `enabled: true`) but is
+  `effective: "degraded"` with `degraded_by` (`["subtitles"]`) and a `reason` ("Runs without
+  subtitles: subtitles is turned off in Settings"). Scenes without subtitles are cut from shots
+  alone, so an app that relies on dialogue may want to warn.
+- Otherwise `effective` is the `state` and `reason` is the `detail`.
+
+### Progress
+
+`GET /api/v1/backfill` adds `modules` (per module: `total`, `done`, `queued`, `running`,
+`failed`, `left`, `percent`, counted over current videos; a video where the step does not
+apply is not counted) and `apps` (per active app: `needs`, `total`, `done`, `left`,
+`percent`, summed over its modules). The register reply and `/apps/{name}/modules` carry
+the app's own entry as `progress`. Counts are cached for 5 seconds.
+
 `GET /api/v1/modules` (any data scope) lists every module with `on`, `state`, `detail`,
-`requested_by`, `waiting_for_approval`, `approved_for` and `backfill`. Allowing and stopping
+`effective`, `reason`, `blocked_by`, `degraded_by`, `requested_by`, `waiting_for_approval`,
+`approved_for` and `backfill`. Allowing and stopping
 (`POST /api/v1/modules/{module}/approve` and `/revoke` with `{"app": "fanscut"}`) is for the
 person only (the admin key or a signed-in browser): an app key cannot approve its own spending.
 

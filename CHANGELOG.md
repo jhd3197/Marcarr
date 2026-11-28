@@ -7,6 +7,21 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Added
 
+- **Apps hear about module changes.** An app's `webhook_url` gets a signed `modules.changed`
+  call whenever its modules block changes (the secret is `webhook_secret` in the register
+  reply; check it with `verify_webhook`). URLs are re-checked against the SSRF guard when sent.
+  `GET /api/v1/apps/{name}/modules` lets the app's own `apps:register` key read its modules.
+- **Module status follows dependencies.** A module whose hard input (shots for scenes and
+  signals, scenes for faces and tags) is off or cannot run is `blocked` with `blocked_by`; one
+  missing a soft input (subtitles, cast) runs but is `effective: "degraded"` with
+  `degraded_by` and a `reason`.
+- **Backfill progress** per module and per app in `GET /api/v1/backfill`, and the app's own
+  `progress` in the register reply.
+- `DELETE /api/v1/apps/{name}`: the person, or the app's own `apps:register` key.
+- Manifest `base_url: "auto"` with `port` uses the caller's address (trusted proxies
+  respected); a `webhook_url` starting with `/` is joined to it.
+- `marcarr.client`: `register_app(port=...)`, `MarcarrClient.app_modules`, `remove_app`,
+  `backfill`, `AppModules`, `AppProgress`, and the new `ModuleStatus` / `Registration` fields.
 - **`register_app` retries the first call.** Unreachable, timed out, `429` and `5xx` are
   retried with backoff (`retries=3`, `backoff=1`, `max_backoff=60`; `retries=None` keeps
   trying); refusals (`400`, `401`, `403`, `409`) are raised at once unless listed in

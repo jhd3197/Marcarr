@@ -358,4 +358,14 @@ def _v6() -> str:
     """
 
 
-MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6]
+def _v7() -> str:
+    """Pushing module changes to an app's webhook_url: the secret its calls are signed
+    with (returned in the register reply) and what was last delivered, so an unchanged
+    state is not sent again."""
+    return """
+        ALTER TABLE apps ADD COLUMN webhook_secret TEXT NOT NULL DEFAULT '';
+        ALTER TABLE apps ADD COLUMN modules_sent   TEXT NOT NULL DEFAULT '';
+    """
+
+
+MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7]
