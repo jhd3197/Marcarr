@@ -1,0 +1,94 @@
+# Changelog
+
+All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
+before 1.0 a minor version (0.x.0) may break things.
+
+## 0.2.0
+
+### ⚠️ Breaking changes
+
+**A lighter base install.** Plain `pip install marcarr` now installs only the server, the
+shared code and the clients. The analysis libraries (numpy, pillow, prompture[media]) moved
+to extras:
+
+- `pip install "marcarr[analysis]"`: the analysis pipeline.
+- `pip install "marcarr[all]"`: the full app (analysis, faces and the MCP server). The Docker
+  image and the Windows zip install this.
+
+Upgrade with `pip install -U "marcarr[all]"`. `marcarr.common`, `marcarr.client` and
+`marcarr.api` import without the analysis libraries.
+
+**Signing in.** Marcarr now has an admin key, and other machines need it:
+
+- **First run:** until there is an admin key only this machine (loopback, not through a
+  proxy) can open Marcarr. The setup screen makes the admin key, **shows it once**, and signs
+  your browser in (an HttpOnly, SameSite=Strict session cookie). From another machine,
+  including through Docker's port forwarding, the setup screen asks for the **setup code**
+  printed in Marcarr's log (`docker logs marcarr`).
+- **Other ways to get the key:** set `MARCARR_ADMIN_KEY` (or `MARCARR_ADMIN_KEY_FILE` for
+  Docker secrets), or run `marcarr admin-key` (Docker:
+  `docker exec -it marcarr marcarr admin-key`), which prints a new one.
+- **After setup** every caller that is not this machine needs the admin key
+  (`X-Api-Key` or `Authorization: Bearer`), a web session, or an app key. The bypass for
+  requests whose `Origin` matched the host is gone. This machine stays open unless you set
+  `server.trust_localhost: false`.
+- **Behind a reverse proxy** on the same machine, requests with forwarding headers are no
+  longer treated as local. List the proxy in `server.trusted_proxies` or
+  `MARCARR_TRUSTED_PROXIES`.
+- `?apikey=` in the URL is refused (HTTP 400): send the key in the header.
+  `server.require_key` no longer does anything (other machines always need a key).
+- App keys made before keep working, held to their scopes.
+
+**Upgrading an existing install:** nothing locks you out silently. While there is no admin key,
+Marcarr logs how to make one (with the setup code) at every start, the web page shows the
+setup screen, and calls from other machines get a 401 that says what to do. See
+[SECURITY.md](SECURITY.md).
+
+**Other changes you may notice**
+
+- Marcarr answers only to host names that cannot be someone else's domain (localhost, LAN
+  IPs, single-word and LAN names). For a reverse proxy domain or a public IP, add it to
+  `MARCARR_ALLOWED_HOSTS` or `server.allowed_hosts`, or you get HTTP 421.
+- Webhooks: existing webhooks have no secret you have seen. Press **New secret** on each in
+  Settings > Webhooks (or call `renew_webhook_secret`) and check `X-Marcarr-Signature-V2`.
+- Changing the Plex address or the AI base URL now needs the token or API key typed again.
+
+### Added
+
+- `marcarr.common`: the shared base for Marcarr, FansCut and Doblarr (database and
+  migrations, job queue with lanes, config with secrets and env overrides, Plex and
+  Sonarr/Radarr clients, logging, errors, request guard, URL guard, redaction).
+- `marcarr.api`: a stable interface for embedding Marcarr in-process.
+- `marcarr.client`: a typed REST client for the `marcarr-analysis/1` API, with
+  `verify_webhook`.
+- Release packaging: multi-arch container images on `ghcr.io/jhd3197/marcarr`, a portable
+  Windows zip (Python and ffmpeg inside, double-click `Marcarr.bat`), and the PyPI upload,
+  all built from a GitHub release.
+- `GET /api/v1/health` for health checks, `marcarr admin-key`, an Admin key section in
+  Settings > Connected apps.
+- Type hints (`py.typed`) and mypy in CI.
+
+### Security
+
+- Host header check against DNS rebinding, and cross-site request blocking
+  (`Origin` / `Sec-Fetch-Site`), with security headers on every response.
+- Rate limits on key minting, sign-in and setup, connection tests, wrong keys and the media
+  routes; the media routes (posters, stills, frames, clips, photos, face crops) need a key
+  from other machines.
+- API keys are compared in constant time.
+- Secrets are scrubbed from logs and job errors; `config.yaml` is written atomically with
+  mode 0600; secrets from the environment are never written to it.
+- Outgoing URLs (webhooks, Plex, AI base URL, images) refuse link-local and cloud metadata
+  addresses, re-check resolved names and do not follow redirects (`MARCARR_OUTBOUND_ALLOW`
+  to allow one).
+- Webhooks are signed with a timestamp (`X-Marcarr-Signature-V2`) against replays.
+- CI: CodeQL, a gitleaks secret scan, `pip-audit`, `npm audit` and Dependabot.
+- `SECURITY.md`: how to report a problem and how to run Marcarr safely.
+
+## 0.1.1
+
+- Releases upload to PyPI from GitHub Actions.
+
+## 0.1.0
+
+- First release on PyPI.
