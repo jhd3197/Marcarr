@@ -18,6 +18,7 @@ import hashlib
 import json
 import secrets
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from .common.errors import MarcarrError, NotFoundError
@@ -47,7 +48,7 @@ class Keys:
     def list(self) -> list[dict[str, Any]]:
         return [self._row(r) for r in self.db.query("SELECT * FROM api_keys ORDER BY created_at")]
 
-    def add(self, name: str, scopes: list[str]) -> dict[str, Any]:
+    def add(self, name: str, scopes: Sequence[str]) -> dict[str, Any]:
         name = (name or "").strip()[:60]
         if not name:
             raise MarcarrError("give the app a name")
