@@ -41,6 +41,12 @@ before 1.0 a minor version (0.x.0) may break things.
   an app needs. A stale app stops new work; its results stay. `GET /api/v1/modules`.
 - `marcarr.client.register_app()` registers an app and, with `heartbeat=True`, keeps it
   registered from a daemon thread. `MarcarrClient.register_app()`, `.apps()`, `.modules()`.
+- **Backfill throttle.** Catch-up for modules an app needs runs on its own lane
+  (`apps.backfill_at_once`, default 1), never in front of a film you start. Optional lower
+  OS priority for ffmpeg (`apps.backfill_low_priority`, default on), optional quiet hours
+  (`apps.backfill_window_start` / `end`, default off), and a pause toggle in Settings >
+  Connected apps (`GET/POST /api/v1/backfill`, `/pause`, `/resume`). See
+  [docs/APPS.md](docs/APPS.md).
 
 ### Changed
 

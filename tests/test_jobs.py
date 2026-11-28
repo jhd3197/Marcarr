@@ -83,8 +83,12 @@ def test_worker_runs_handlers_and_reports(store) -> None:
     def boom(payload, ctx):
         raise RuntimeError("no luck")
 
-    w = Worker(store, {"analyse": analyse, "scan": boom},
-               on_finish=lambda job: finished.append(job["status"]), heavy_threads=2)
+    w = Worker(
+        store,
+        {"analyse": analyse, "scan": boom},
+        on_finish=lambda job: finished.append(job["status"]),
+        heavy_threads=2,
+    )
     assert w.heavy_threads == 2
     ok = w.submit("analyse", "A", {"video": "v1"})
     bad = w.submit("scan", "Scan", {})
@@ -95,3 +99,25 @@ def test_worker_runs_handlers_and_reports(store) -> None:
     failed = store.get(bad["id"])
     assert failed["status"] == "failed" and failed["message"] == "no luck"
     assert sorted(finished) == ["done", "failed"]
+
+
+def test_analyse_can_run_on_the_backfill_lane(store) -> None:
+    job = store.add("analyse", "Catch-up", {"video": "v1", "backfill": True}, lane="backfill")
+    assert job["lane"] == "backfill"
+    assert store.next_queued("heavy") is None
+    assert store.next_queued("backfill")["id"] == job["id"]
+    # a user job for another video is picked on heavy while this one is queued
+    user = store.add("analyse", "Mine", {"video": "v2"})
+    assert user["lane"] == "heavy"
+    assert store.next_queued("heavy")["id"] == user["id"]
+    # the same video: exclusive holds the user job until the backfill running one finishes
+    store.update(job["id"], status="running")
+    later = store.add("analyse", "Mine too", {"video": "v1"})
+    assert store.next_queued("heavy")["id"] == user["id"]  # v2 is free; v1 is busy
+    store.update(job["id"], status="done")
+    store.update(user["id"], status="running")  # only `later` is left on heavy
+    # skip a blocked backfill lane when picking across lanes
+    other = store.add("analyse", "More", {"video": "v3", "backfill": True}, lane="backfill")
+    assert store.next_queued(skip_lanes=["backfill"])["id"] == later["id"]
+    assert store.next_queued(skip_lanes=["heavy", "backfill"]) is None
+    assert other["lane"] == "backfill"

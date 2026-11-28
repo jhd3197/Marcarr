@@ -13,6 +13,7 @@ from typing import Any
 import requests
 
 from . import config as cfgmod
+from . import proc
 from .auth import Keys
 from .common.clients.plex import PlexClient
 from .common.net import apply_proxy
@@ -38,6 +39,7 @@ class Core:
         # log at start, new on every start.
         self.setup_code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
         self.cfg_path = Path(cfg_path) if cfg_path else cfgmod.default_path()
+        proc.install()  # low OS priority for ffmpeg during a backfill
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(cfg.db_path)
         self.store = Store(self.db)
@@ -70,8 +72,14 @@ class Core:
             "research": self.research.job_research,
             "backfill": self.modules.job_backfill,
         }
-        self.worker = Worker(self.jobs, handlers, on_finish=self._finished,
-                             heavy_threads=int(cfg.analysis.at_once))
+        self.worker = Worker(
+            self.jobs,
+            handlers,
+            on_finish=self._finished,
+            heavy_threads=int(cfg.analysis.at_once),
+            backfill_threads=int(cfg.apps.backfill_at_once),
+            can_start=self.modules.backfill_open,
+        )
         self._move_ai_key()
         try:
             self.apps.scan_entry_points()  # apps installed in this Python (marcarr.apps)
@@ -109,6 +117,10 @@ class Core:
             apply_proxy(self.session, new.network)
             self._caps = None
             self._plex = None
+        if hasattr(self, "worker"):
+            self.worker.set_heavy(int(new.analysis.at_once))
+            self.worker.set_threads("backfill", int(new.apps.backfill_at_once))
+            self.worker.wake("backfill")  # a window change may open the lane
         if hasattr(self, "modules"):
             try:
                 self.modules.changed()  # a module turned on or off, a new limit...
@@ -131,8 +143,9 @@ class Core:
             "  * or run `marcarr admin-key` (Docker: docker exec -it <container> marcarr admin-key).",
         ]
         if host not in ("127.0.0.1", "localhost", "::1"):
-            lines.insert(1, "  Since 0.2.0 other machines need the admin key (or an app key): "
-                            "see SECURITY.md.")
+            lines.insert(
+                1, "  Since 0.2.0 other machines need the admin key (or an app key): see SECURITY.md."
+            )
         return lines
 
     def caps(self) -> Caps:
@@ -161,8 +174,7 @@ class Core:
             log.warning("not calling Plex: %s", exc)
             return None
         if self._plex is None or self._plex_key != (url, token):
-            self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout,
-                                    network=self.cfg.network)
+            self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout, network=self.cfg.network)
             self._plex_key = (url, token)
         return self._plex
 
@@ -189,7 +201,7 @@ class Core:
         for m in self.cfg.plex.path_map:
             src = m.from_.rstrip("/\\")
             if src and (path == src or path.startswith(src + "/") or path.startswith(src + "\\")):
-                return m.to.rstrip("/\\") + path[len(src):]
+                return m.to.rstrip("/\\") + path[len(src) :]
         return path
 
     # -- jobs --------------------------------------------------------------------------

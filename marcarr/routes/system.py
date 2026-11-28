@@ -69,16 +69,13 @@ def get_settings() -> dict[str, Any]:
 def put_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     c = core()
     body = json.loads(json.dumps(body))
-    at_once_before = c.cfg.analysis.at_once
     # The page sends back what GET showed: its extras (faces.models, the resolved
     # data_dir...) are ignored when unchanged; places are not stored yet (ECHOED).
     new = cfgmod.merge_update(c.cfg, body, view=_settings_view())
     for url, what in ((new.plex.url, "Plex address"), (new.ai.base_url, "AI address")):
         if url.strip():
             check_url(url, allow=new.server.outbound_allow, what=what)
-    c.save_config(new)
-    if c.cfg.analysis.at_once != at_once_before:
-        c.worker.set_heavy(int(c.cfg.analysis.at_once))
+    c.save_config(new)  # also applies analysis.at_once and apps.backfill_at_once
     return _settings_view()
 
 

@@ -21,6 +21,36 @@ const STATE: Record<ModuleInfo['state'], string> = {
   on: 'On', off: 'Off', forced_off: 'Off in Settings', needs_approval: 'Needs your OK', unavailable: 'Cannot run',
 };
 
+
+function BackfillBar() {
+  const toast = useToast();
+  const bf = useApi(() => api.backfill(), []);
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    if (!bf.data || busy) return;
+    setBusy(true);
+    try { bf.set(await (bf.data.paused ? api.resumeBackfill() : api.pauseBackfill())); }
+    catch (e) { toast(errText(e), true); }
+    setBusy(false);
+  };
+  if (bf.error) return <ErrorBox error={bf.error} retry={bf.reload} />;
+  if (!bf.data) return null;
+  const d = bf.data;
+  let note = 'Catch-up for modules an app needs. Films you start with Analyse always go first.';
+  if (d.paused) note = 'Catch-up is paused. Films you start with Analyse still run.';
+  else if (!d.in_window) note = `Catch-up waits until ${d.window_start}. Films you start still run.`;
+  else if (d.queued || d.running) note = `${d.running} running, ${d.queued} waiting. Films you start still go first.`;
+  return (
+    <div className="fr" style={{ marginTop: 16 }}>
+      <span className="fl">Catch-up</span>
+      <div className="fc">
+        <Switch on={!d.paused} label={d.paused ? 'Resume catch-up' : 'Pause catch-up'} onChange={() => { if (!busy) void toggle(); }} />
+        <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>{note} How many at once, priority and hours are in Settings &gt; Analysis.</span>
+      </div>
+    </div>
+  );
+}
+
 function Modules({ reloadApps }: { reloadApps: () => void }) {
   const toast = useToast();
   const mods = useApi(() => api.modules(), []);
@@ -39,7 +69,8 @@ function Modules({ reloadApps }: { reloadApps: () => void }) {
     if (on && !window.confirm('Let every app turn on modules that cost AI money, without asking? The monthly AI limit still applies.')) return;
     setBusy('auto');
     try {
-      await api.saveSettings({ apps: { auto_approve_costly: on, approved: settings.data?.apps?.approved || {} } });
+      const apps = settings.data?.apps;
+      await api.saveSettings({ apps: { auto_approve_costly: on, approved: apps?.approved || {}, backfill_at_once: apps?.backfill_at_once ?? 1, backfill_low_priority: apps?.backfill_low_priority ?? true, backfill_window_start: apps?.backfill_window_start ?? '', backfill_window_end: apps?.backfill_window_end ?? '' } });
       settings.reload(); mods.reload();
     } catch (e) { toast(errText(e), true); }
     setBusy('');
@@ -104,6 +135,7 @@ export function Registered() {
         </div>
       ))}
       {apps.data && apps.data.length ? <Modules reloadApps={apps.reload} /> : null}
+      <BackfillBar />
     </section>
   );
 }

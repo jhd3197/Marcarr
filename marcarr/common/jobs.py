@@ -70,8 +70,11 @@ class JobContext:
     def phase(self, i: int, n: int, name: str, detail: str = "") -> None:
         """Step i of n (1-based) with a name and a line of detail, for the Jobs page."""
         self.check()
-        self.store.update(self.job_id, phase={"i": i, "n": n, "name": name, "detail": detail},
-                          message=f"{name}{' · ' + detail if detail else ''}")
+        self.store.update(
+            self.job_id,
+            phase={"i": i, "n": n, "name": name, "detail": detail},
+            message=f"{name}{' · ' + detail if detail else ''}",
+        )
 
     def check(self) -> None:
         """Raise JobCancelled if the job was cancelled; call between units of work."""
@@ -87,8 +90,13 @@ Handler = Callable[[dict[str, Any], JobContext], dict[str, Any]]
 
 
 class JobStore:
-    def __init__(self, db: Database, lanes: Mapping[str, str] | None = None,
-                 default_lane: str = "light", exclusive: str | None = None):
+    def __init__(
+        self,
+        db: Database,
+        lanes: Mapping[str, str] | None = None,
+        default_lane: str = "light",
+        exclusive: str | None = None,
+    ):
         self.db = db
         self.lanes = dict(lanes or {})  # kind -> lane
         self.default_lane = default_lane
@@ -105,21 +113,24 @@ class JobStore:
         d["phase"] = json.loads(d.get("phase") or "{}")
         return d
 
-    def add(self, kind: str, title: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def add(
+        self, kind: str, title: str, payload: dict[str, Any], *, lane: str | None = None
+    ) -> dict[str, Any]:
         jid = uuid.uuid4().hex[:12]
         now = _now()
         self.db.execute(
             "INSERT INTO jobs (id, kind, title, payload, lane, created_at, updated_at)"
             " VALUES (?,?,?,?,?,?,?)",
-            (jid, kind, title, dumps(payload), self.lane_of(kind), now, now),
+            (jid, kind, title, dumps(payload), lane or self.lane_of(kind), now, now),
         )
         return self.get(jid)
 
-    def find_queued(self, kind: str, title: str, payload: dict[str, Any]
-                    ) -> dict[str, Any] | None:
-        row = self.db.one("SELECT * FROM jobs WHERE status = 'queued' AND kind = ? AND title = ?"
-                          " AND payload = ? ORDER BY created_at LIMIT 1",
-                          (kind, title, dumps(payload)))
+    def find_queued(self, kind: str, title: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        row = self.db.one(
+            "SELECT * FROM jobs WHERE status = 'queued' AND kind = ? AND title = ?"
+            " AND payload = ? ORDER BY created_at LIMIT 1",
+            (kind, title, dumps(payload)),
+        )
         return self._row(row) if row else None
 
     def get(self, jid: str) -> dict[str, Any]:
@@ -128,22 +139,30 @@ class JobStore:
             raise NotFoundError(f"job {jid} not found")
         return self._row(row)
 
-    def list(self, limit: int = 100, skip: int = 0, status: str | None = None
-             ) -> list[dict[str, Any]]:
+    def list(self, limit: int = 100, skip: int = 0, status: str | None = None) -> list[dict[str, Any]]:
         where, args = ("WHERE status = ?", [status]) if status else ("", [])
-        rows = self.db.query(f"SELECT * FROM jobs {where} ORDER BY created_at DESC, rowid DESC"  # noqa: S608
-                             " LIMIT ? OFFSET ?", (*args, limit, skip))
+        rows = self.db.query(
+            f"SELECT * FROM jobs {where} ORDER BY created_at DESC, rowid DESC"  # noqa: S608
+            " LIMIT ? OFFSET ?",
+            (*args, limit, skip),
+        )
         return [self._row(r) for r in rows]
 
     def count(self, status: str | None = None) -> int:
-        row = (self.db.one("SELECT COUNT(*) AS n FROM jobs WHERE status = ?", (status,))
-               if status else self.db.one("SELECT COUNT(*) AS n FROM jobs"))
+        row = (
+            self.db.one("SELECT COUNT(*) AS n FROM jobs WHERE status = ?", (status,))
+            if status
+            else self.db.one("SELECT COUNT(*) AS n FROM jobs")
+        )
         return int(row["n"]) if row else 0
 
     def depth(self) -> dict[str, int]:
-        return {r["status"]: r["n"] for r in self.db.query(
-            "SELECT status, COUNT(*) AS n FROM jobs WHERE status IN ('queued','running')"
-            " GROUP BY status")}
+        return {
+            r["status"]: r["n"]
+            for r in self.db.query(
+                "SELECT status, COUNT(*) AS n FROM jobs WHERE status IN ('queued','running') GROUP BY status"
+            )
+        }
 
     def update(self, jid: str, **fields: Any) -> None:
         for k in ("payload", "result", "phase"):
@@ -153,21 +172,43 @@ class JobStore:
         cols = ", ".join(f"{k} = ?" for k in fields)
         self.db.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*fields.values(), jid))  # noqa: S608
 
-    def next_queued(self, lane: str | None = None) -> dict[str, Any] | None:
-        """The oldest queued job (in `lane`) whose "after" job, if any, has finished."""
+    def next_queued(
+        self, lane: str | None = None, *, skip_lanes: Iterable[str] = ()
+    ) -> dict[str, Any] | None:
+        """The oldest queued job (in `lane`) whose "after" job, if any, has finished.
+        `skip_lanes` is used when picking across lanes so a blocked lane cannot hold
+        the others up."""
         where, args = ("AND lane = ?", (lane,)) if lane else ("", ())
+        skip = frozenset(skip_lanes)
         key = self.exclusive
-        busy = ({json.loads(r["payload"]).get(key) for r in self.db.query(
-            "SELECT payload FROM jobs WHERE status = 'running'")} - {None}) if key else set()
-        for row in self.db.query(f"SELECT * FROM jobs WHERE status = 'queued' {where}"  # noqa: S608
-                                 " ORDER BY created_at, rowid", args):
+        busy = (
+            (
+                {
+                    json.loads(r["payload"]).get(key)
+                    for r in self.db.query("SELECT payload FROM jobs WHERE status = 'running'")
+                }
+                - {None}
+            )
+            if key
+            else set()
+        )
+        for row in self.db.query(
+            f"SELECT * FROM jobs WHERE status = 'queued' {where}"  # noqa: S608
+            " ORDER BY created_at, rowid",
+            args,
+        ):
             job = self._row(row)
+            if job["lane"] in skip:
+                continue
             if key and job["payload"].get(key) in busy:
                 continue
             after = job["payload"].get("after") or []
-            waiting = [a for a in ([after] if isinstance(after, str) else after)
-                       if (dep := self.db.one("SELECT status FROM jobs WHERE id = ?", (a,)))
-                       is not None and dep["status"] in ACTIVE]
+            waiting = [
+                a
+                for a in ([after] if isinstance(after, str) else after)
+                if (dep := self.db.one("SELECT status FROM jobs WHERE id = ?", (a,))) is not None
+                and dep["status"] in ACTIVE
+            ]
             if not waiting:
                 return job
         return None
@@ -187,16 +228,23 @@ Finished = Callable[[dict[str, Any]], None]
 
 
 class Worker:
-    def __init__(self, store: JobStore, handlers: Mapping[str, Handler],
-                 on_finish: Finished | None = None, heavy_threads: int = 1,
-                 threads: Mapping[str, int] | None = None,
-                 pausable: Iterable[str] = ("heavy",), name: str = "worker"):
+    def __init__(
+        self,
+        store: JobStore,
+        handlers: Mapping[str, Handler],
+        on_finish: Finished | None = None,
+        heavy_threads: int = 1,
+        threads: Mapping[str, int] | None = None,
+        pausable: Iterable[str] = ("heavy",),
+        name: str = "worker",
+        can_start: Callable[[str], bool] | None = None,
+    ):
         # lane -> how many threads; without `threads`, one "light" and heavy_threads "heavy"
-        self.threads = (dict(threads) if threads is not None
-                        else {"light": 1, "heavy": max(1, heavy_threads)})
+        self.threads = dict(threads) if threads is not None else {"light": 1, "heavy": max(1, heavy_threads)}
         self.pausable = frozenset(pausable)
         self.name = name
         self.paused = threading.Event()
+        self.can_start = can_start  # extra gate per lane (Marcarr: backfill window / pause)
         self._pick = threading.Lock()  # two threads of a lane must not take the same job
         self.store = store
         self.handlers = dict(handlers)
@@ -209,9 +257,10 @@ class Worker:
     def start(self) -> None:
         self.store.requeue_running()
         lanes = [lane for lane, n in self.threads.items() for _ in range(max(1, n))]
-        self._threads = [threading.Thread(target=self._loop, args=(lane,),
-                                          name=f"{self.name}-{lane}-{i}", daemon=True)
-                         for i, lane in enumerate(lanes)]
+        self._threads = [
+            threading.Thread(target=self._loop, args=(lane,), name=f"{self.name}-{lane}-{i}", daemon=True)
+            for i, lane in enumerate(lanes)
+        ]
         for t in self._threads:
             t.start()
 
@@ -228,13 +277,14 @@ class Worker:
         for t in self._threads:
             t.join(timeout)
 
-    def submit(self, kind: str, title: str, payload: dict[str, Any],
-               dedupe: bool = True) -> dict[str, Any]:
+    def submit(
+        self, kind: str, title: str, payload: dict[str, Any], dedupe: bool = True, *, lane: str | None = None
+    ) -> dict[str, Any]:
         if kind not in self.handlers:
             raise ValueError(f"unknown job kind {kind!r}")
         if dedupe and (twin := self.store.find_queued(kind, title, payload)) is not None:
             return twin
-        job = self.store.add(kind, title, payload)
+        job = self.store.add(kind, title, payload, lane=lane)
         for w in self._wakes.values():  # a light job may unblock a heavy one, and back
             w.set()
         return job
@@ -259,8 +309,9 @@ class Worker:
         have = self.threads.get(lane, 0)
         if self._threads and n > have:
             for i in range(have, n):
-                t = threading.Thread(target=self._loop, args=(lane,),
-                                     name=f"{self.name}-{lane}-extra-{i}", daemon=True)
+                t = threading.Thread(
+                    target=self._loop, args=(lane,), name=f"{self.name}-{lane}-extra-{i}", daemon=True
+                )
                 self._threads.append(t)
                 t.start()
         self.threads[lane] = n
@@ -270,13 +321,26 @@ class Worker:
         """Analyse up to *n* videos at once (set_threads for the heavy lane)."""
         self.set_threads("heavy", n)
 
+    def allowed(self, lane: str) -> bool:
+        """Whether this lane may start a job now. Pausable lanes honour pause();
+        `can_start` is an extra gate (a quiet-hours window, a backfill toggle)."""
+        if lane in self.pausable and self.paused.is_set():
+            return False
+        return self.can_start is None or self.can_start(lane)
+
+    def wake(self, lane: str | None = None) -> None:
+        if lane:
+            self._wakes.setdefault(lane, threading.Event()).set()
+        else:
+            for w in self._wakes.values():
+                w.set()
+
     def pause(self) -> None:
         self.paused.set()
 
     def resume(self) -> None:
         self.paused.clear()
-        for w in self._wakes.values():
-            w.set()
+        self.wake()
 
     def running_ids(self) -> list[str]:
         return list(self._cancels)
@@ -294,10 +358,11 @@ class Worker:
         tests call directly. With no lane, jobs run in queue order across both."""
         n = 0
         while True:
-            if lane in self.pausable and self.paused.is_set():
+            if lane is not None and not self.allowed(lane):
                 return n
             with self._pick:
-                job = self.store.next_queued(lane)
+                skip = [ln for ln in self.threads if not self.allowed(ln)]
+                job = self.store.next_queued(lane, skip_lanes=skip)
                 if job is None:
                     return n
                 self.store.update(job["id"], status="running", progress=0)
@@ -326,8 +391,9 @@ class Worker:
             log.exception("job %s failed", jid)
             self.store.update(jid, status="failed", message=scrub(str(exc)) or exc.__class__.__name__)
         else:
-            self.store.update(jid, status="done", progress=1.0, result=result,
-                              message=result.get("message", "done"))
+            self.store.update(
+                jid, status="done", progress=1.0, result=result, message=result.get("message", "done")
+            )
         finally:
             self._cancels.pop(jid, None)
             for w in self._wakes.values():  # jobs waiting on this one may go now
