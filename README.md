@@ -45,6 +45,12 @@ docker run -d --name marcarr -p 7470:7470 \
 Or with Compose: download [docker-compose.yml](docker-compose.yml), edit the media path and
 `MARCARR_PLEX_URL`, then `docker compose up -d`. Open http://localhost:7470.
 
+**First start (0.2.0+):** the setup screen makes Marcarr's admin key, shown once, and signs
+your browser in. Docker's port forwarding makes your browser count as another machine, so the
+screen asks for the **setup code** printed in `docker logs marcarr`. Or set
+`MARCARR_ADMIN_KEY`, or run `docker exec -it marcarr marcarr admin-key`. See
+[SECURITY.md](SECURITY.md).
+
 - `/config` holds `config.yaml` and Marcarr's data (database, caches, face models, log).
 - Mount your media where Plex sees it (the compose file uses `/data`), or map Plex's paths to
   the container's in Settings > Plex.

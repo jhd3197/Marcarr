@@ -192,8 +192,8 @@ other calls are not.
 
 **Webhooks.** `m.add_webhook(url, ["video.analysed"])`, `m.webhooks()`,
 `m.edit_webhook(id, enabled=False)`, `m.renew_webhook_secret(id).secret`, `m.delete_webhook(id)`. These are web-page
-settings, so they work only without a key (from Marcarr's machine, or when
-`server.require_key` is off); an API key gets 403. On the receiving side, check
+settings, so they need the admin key (`MarcarrClient(url, api_key=<admin key>)`) or
+no key from Marcarr's own machine; an app key gets 403. On the receiving side, check
 the signature on the raw body before parsing it:
 
 ```python

@@ -30,7 +30,7 @@ log = logging.getLogger("marcarr")
 class Core:
     def __init__(self, cfg: Config, cfg_path: Path | str | None = None, *, start_worker: bool = True):
         self.cfg = cfg
-        set_secrets(cfg.secret_values())
+        set_secrets([*cfg.secret_values(), Keys.env_admin_key()])
         set_trusted_proxies(cfg.server.trusted_proxies)
         # Lets another machine finish setup while there is no admin key; printed in the
         # log at start, new on every start.
@@ -90,7 +90,7 @@ class Core:
         with self._lock:
             cfgmod.save(new, self.cfg_path)
             self.cfg = new
-            set_secrets(new.secret_values())
+            set_secrets([*new.secret_values(), Keys.env_admin_key()])
             set_trusted_proxies(new.server.trusted_proxies)
             self._caps = None
             self._plex = None
