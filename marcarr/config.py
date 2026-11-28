@@ -8,6 +8,7 @@ The Settings page edits this file through GET/PUT /api/v1/settings.
 
 from __future__ import annotations
 
+import datetime as _dt
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -16,13 +17,17 @@ from pydantic import BaseModel, Field, field_validator
 
 from .common.config import (  # noqa: F401 - re-exported
     MASK,
+    Caller,
     ConfigBase,
     Secret,
+    same_server,  # noqa: F401 - re-exported
     url_origin,  # noqa: F401 - re-exported
+    url_server,  # noqa: F401 - re-exported
 )
 from .common.config import dig as _dig  # noqa: F401 - old name
 from .common.config import read_yaml as _read_raw  # noqa: F401 - old name
 from .common.errors import ConfigError  # noqa: F401 - re-exported
+from .common.net import NetworkCfg
 
 ENV_FIELDS = {
     "MARCARR_PLEX_URL": "plex.url",
@@ -30,11 +35,48 @@ ENV_FIELDS = {
     "MARCARR_AI_API_KEY": "ai.api_key",
     "MARCARR_TMDB_API_KEY": "catalogues.tmdb_api_key",
     "MARCARR_DATA_DIR": "server.data_dir",
+    "MARCARR_PROXY": "network.proxy",
 }
 
+
+def parse_clock(value: str) -> _dt.time:
+    """A Settings time, `HH:MM` or `HH:MM:SS`."""
+    text = str(value or "").strip()
+    for fmt in ("%H:%M", "%H:%M:%S"):
+        try:
+            return _dt.datetime.strptime(text, fmt).time()
+        except ValueError:
+            continue
+    raise ValueError(f"time {value!r} is not HH:MM")
+
+
+def in_daily_window(start: str, end: str, now: _dt.datetime | None = None) -> bool:
+    """True when `now` is in [start, end), wrapping past midnight. Either end empty: always."""
+    if not (str(start or "").strip() and str(end or "").strip()):
+        return True
+    t = (now or _dt.datetime.now()).time()
+    a, b = parse_clock(start), parse_clock(end)
+    if a == b:
+        return True
+    if a < b:
+        return a <= t < b
+    return t >= a or t < b
+
+
 STEPS = ("shots", "subtitles", "scenes", "signals", "cast", "faces", "tags")
-FAMILIES = ("occasion", "weather", "time", "place", "action", "beat", "people", "mood",
-            "creature", "element", "content")
+FAMILIES = (
+    "occasion",
+    "weather",
+    "time",
+    "place",
+    "action",
+    "beat",
+    "people",
+    "mood",
+    "creature",
+    "element",
+    "content",
+)
 
 
 class PathMap(BaseModel):
@@ -153,6 +195,42 @@ class AnalysisCfg(BaseModel):
         return {s: bool(v.get(s, True)) for s in STEPS}
 
 
+class AppsCfg(BaseModel):
+    """What apps that registered (docs/APPS.md) may turn on. A module an app needs runs
+    when it is free (local work); one that costs AI money (tags) runs only for the apps
+    allowed here, or for every app with auto_approve_costly. analysis.steps set to false
+    still turns a module off for everyone."""
+
+    auto_approve_costly: bool = False
+    approved: dict[str, list[str]] = Field(default_factory=dict)  # module -> app names
+    # Catch-up for modules an app turned on (docs/APPS.md). Separate from
+    # analysis.at_once so a film the person queued is never stuck behind it.
+    backfill_at_once: int = Field(default=1, ge=1, le=4)
+    backfill_low_priority: bool = True  # nice(10) / BELOW_NORMAL on ffmpeg during backfill
+    backfill_window_start: str = ""  # "01:00": only start backfill between these times
+    backfill_window_end: str = ""  # empty = any time
+
+    @field_validator("backfill_window_start", "backfill_window_end")
+    @classmethod
+    def _backfill_clock(cls, v: str) -> str:
+        v = str(v or "").strip()
+        if v:
+            parse_clock(v)
+        return v
+
+    @field_validator("approved")
+    @classmethod
+    def _approved(cls, v: dict[str, list[str]]) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for mod, names in (v or {}).items():
+            if mod not in STEPS:
+                raise ValueError(f"unknown module {mod!r}")
+            keep = sorted({str(n).strip().lower() for n in names or [] if str(n).strip()})
+            if keep:
+                out[mod] = keep
+        return out
+
+
 class CataloguesCfg(BaseModel):
     tmdb_api_key: str = Secret()
 
@@ -162,20 +240,39 @@ class FFmpegCfg(BaseModel):
     probe_binary: str = "ffprobe"
 
 
-READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "server.allowed_hosts",
-                  "server.trust_localhost", "server.trusted_proxies",
-                  "server.outbound_allow",
-                  "ffmpeg.binary",
-                  "ffmpeg.probe_binary")
+# config.yaml layout steps (config_version is their count): each takes the raw file at
+# version N-1 and returns it at version N. Never edit a released step; append one.
+def _m1(raw: dict[str, Any]) -> dict[str, Any]:
+    return raw  # 1: the first numbered layout (files from 0.2.0 and before have none)
+
+
+READ_ONLY_HTTP = (
+    "server.data_dir",
+    "server.host",
+    "server.port",
+    "server.allowed_hosts",
+    "server.trust_localhost",
+    "server.trusted_proxies",
+    "server.outbound_allow",
+    # Where outbound calls go (and so who sees the Plex token): config.yaml
+    # or MARCARR_PROXY only.
+    "network.proxy",
+    "network.proxy_bypass_local",
+    "ffmpeg.binary",
+    "ffmpeg.probe_binary",
+)
 
 
 class Config(ConfigBase):
     ENV_FIELDS = ENV_FIELDS
     READ_ONLY = READ_ONLY_HTTP
     SECRET_MAPS = ("ai.keys",)
-    OPAQUE = ("analysis.steps",)
+    OPAQUE = ("analysis.steps", "apps.approved")
     # A saved secret is only sent to the address it was saved with.
     SECRET_TARGETS = {"plex.url": ("plex.token",), "ai.base_url": ("ai.api_key",)}
+    # Shown by GET /settings, not stored: sent back by the Settings page, then dropped.
+    ECHOED = ("faces.models", "places")
+    CONFIG_MIGRATIONS = (_m1,)
 
     server: ServerCfg = Field(default_factory=ServerCfg)
     plex: PlexCfg = Field(default_factory=PlexCfg)
@@ -188,6 +285,8 @@ class Config(ConfigBase):
     analysis: AnalysisCfg = Field(default_factory=AnalysisCfg)
     catalogues: CataloguesCfg = Field(default_factory=CataloguesCfg)
     ffmpeg: FFmpegCfg = Field(default_factory=FFmpegCfg)
+    network: NetworkCfg = Field(default_factory=NetworkCfg)
+    apps: AppsCfg = Field(default_factory=AppsCfg)
     setup_done: bool = False
 
     @property
@@ -237,7 +336,10 @@ def masked(cfg: Config) -> dict[str, Any]:
     return cfg.masked()
 
 
-def merge_update(current: Config, incoming: dict[str, Any]) -> Config:
+def merge_update(
+    current: Config, incoming: dict[str, Any], *, caller: Caller = "http", view: dict[str, Any] | None = None
+) -> Config:
     """Apply a settings payload (any subset of sections). A masked secret keeps
-    its stored value; unknown keys and read-only fields are refused."""
-    return current.merge_update(incoming)
+    its stored value; unknown keys and (for caller="http") read-only fields are
+    refused, unless sent back exactly as `view` showed them."""
+    return current.merge_update(incoming, caller=caller, view=view)

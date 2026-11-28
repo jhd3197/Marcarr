@@ -18,10 +18,13 @@ Imports with a plain ``pip install marcarr``.
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import hmac
+import logging
+import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from typing import Any, Generic, Literal, TypeVar
 
 import requests
@@ -34,6 +37,7 @@ ANALYSIS_FORMAT = "marcarr-analysis/1"
 DEFAULT_URL = "http://127.0.0.1:7470"
 
 T = TypeVar("T")
+_log = logging.getLogger("marcarr.client")
 
 
 class Model(BaseModel):
@@ -167,7 +171,180 @@ class RunResult(Model):
     queued: Any = None  # a list of steps for a video, a count for a title
 
 
+class Job(Model):
+    """GET /jobs: one queued, running or finished job."""
+
+    id: str
+    kind: str  # analyse, scan, labels, face_models, compare, research
+    title: str = ""
+    status: Literal["queued", "running", "done", "failed", "cancelled"] | str = "queued"
+    progress: float = 0.0
+    message: str = ""
+    lane: str = ""
+    payload: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    phase: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = ""
+    updated_at: str = ""
+
+    @property
+    def active(self) -> bool:
+        return self.status in ("queued", "running")
+
+
+class CustomTagScope(Model):
+    title: str
+    name: str = ""
+    type: str | None = None
+    year: int | None = None
+
+
+class CustomTag(Model):
+    """A tag of "My tags": made by the person (or an app with the admin key)."""
+
+    id: str
+    name: str
+    family: str | None = None
+    hint: str = ""
+    see: list[str] = Field(default_factory=list)
+    hear: list[str] = Field(default_factory=list)
+    subjective: bool = False
+    label: bool = False
+    off: bool = False
+    counts: dict[str, int] = Field(default_factory=dict)
+    custom: bool = True
+    scope: CustomTagScope | None = None  # None: the whole library
+    retired: bool = False
+    created_at: str = ""
+
+
+class CustomTagDeleted(Model):
+    deleted: bool  # True: gone. False: scenes had it, so it was retired instead
+    retired: bool
+    tag: CustomTag | None = None
+
+
+class CutRange(Model):
+    """Footage one cut of a film has and another lacks."""
+
+    id: str
+    title_id: str
+    edition: str = ""  # the cut that has the footage
+    base: str = ""  # the cut that lacks it
+    kind: str = "added"  # added, removed, changed, ...
+    video_id: str | None = None  # the times are on this version; None: as published
+    start: float | None = None
+    end: float | None = None
+    extra: float | None = None  # seconds this cut adds here
+    status: Literal["proposed", "accepted", "rejected"] | str = "proposed"
+    source: str = ""
+    source_kind: str = ""  # person, compare, research or an app's name
+    rough: bool = False
+    confidence: float | None = None
+    note: str = ""
+    evidence: list[str] = Field(default_factory=list)
+    created_at: str = ""
+
+
+class CutVersion(Model):
+    id: str
+    edition: str = ""
+    guessed: bool = False
+    named: str = ""
+    duration: float | None = None
+    file: str = ""
+    in_plex: bool = True
+    current: bool = False
+    audio: list[str] = Field(default_factory=list)
+    steps_done: int = 0
+    has_shots: bool = False
+
+
+class TitleCuts(Model):
+    """GET /titles/{id}/cuts: a film's versions and what differs between them."""
+
+    title: dict[str, Any]
+    versions: list[CutVersion] = Field(default_factory=list)
+    ranges: list[CutRange] = Field(default_factory=list)
+    compare: dict[str, Any] | None = None
+    research: list[dict[str, Any]] = Field(default_factory=list)
+    can: dict[str, str | None] = Field(default_factory=dict)
+
+
 # the analysis document
+class RegisteredApp(Model):
+    name: str
+    version: str = ""
+    needs: list[str] = Field(default_factory=list)
+    base_url: str = ""
+    webhook_url: str = ""
+    source: str = "http"  # or "entry_point"
+    status: str = "active"  # or "stale"
+    first_seen: str | None = None
+    last_seen: str | None = None
+
+
+class ModuleStatus(Model):
+    """One module an app needs, in the register reply."""
+
+    status: str  # available, missing_extra, unknown
+    extras: list[str] = Field(default_factory=list)
+    install: str = ""
+    enabled: bool = False  # it will run for this app now
+    state: str = ""  # on, needs_approval, forced_off, unavailable, blocked, off
+    detail: str = ""
+    effective: str = ""  # state, or "degraded": on, but an input it can do without is off
+    reason: str = ""  # why effective is what it is
+    blocked_by: list[str] = Field(default_factory=list)  # steps it cannot do without
+    degraded_by: list[str] = Field(default_factory=list)  # inputs it runs without
+
+
+class AppProgress(Model):
+    """How far the library is for an app's modules (videos x modules)."""
+
+    needs: list[str] = Field(default_factory=list)
+    total: int = 0
+    done: int = 0
+    left: int = 0
+    percent: float = 100.0
+
+
+class Registration(Model):
+    app: RegisteredApp
+    modules: dict[str, ModuleStatus] = Field(default_factory=dict)
+    heartbeat_seconds: int = 21600
+    stale_after_seconds: int = 604800
+    progress: AppProgress | None = None
+    webhook_secret: str = ""  # signs the modules.changed calls to webhook_url
+
+
+class AppModules(Model):
+    """GET /apps/{name}/modules: the register reply's module part, without registering."""
+
+    app: RegisteredApp
+    modules: dict[str, ModuleStatus] = Field(default_factory=dict)
+    progress: AppProgress | None = None
+
+
+class ModuleInfo(Model):
+    """GET /modules: whether a module runs, and why."""
+
+    module: str
+    costly: bool = False
+    settings: bool = False
+    on: bool = False
+    state: str = "off"
+    detail: str = ""
+    requested_by: list[str] = Field(default_factory=list)
+    waiting_for_approval: list[str] = Field(default_factory=list)
+    approved_for: list[str] = Field(default_factory=list)
+    backfill: str = ""
+    effective: str = "off"
+    reason: str = ""
+    blocked_by: list[str] = Field(default_factory=list)
+    degraded_by: list[str] = Field(default_factory=list)
+
+
 class AnalysisTitle(Model):
     id: str
     name: str
@@ -280,11 +457,16 @@ class MarcarrClient:
 
     def __init__(self, base_url: str = DEFAULT_URL, api_key: str | None = None, *,
                  timeout: float = 30, session: requests.Session | None = None,
-                 user_agent: str | None = None):
+                 user_agent: str | None = None, max_retries: int | None = None):
+        """`session` may be any requests-like client (a requests.Session, or in tests a
+        Starlette TestClient). The timeout is only passed to a real requests.Session:
+        other clients use their own (TestClient warns about a per-call timeout)."""
         url = base_url.rstrip("/")
         self.api = url if url.endswith("/api/v1") else f"{url}/api/v1"
         self.timeout = timeout
-        self.session = session or requests.Session()
+        if max_retries is not None:
+            self.max_retries = max_retries
+        self.session = session if session is not None else requests.Session()
         self.session.headers.setdefault("Accept", "application/json")
         self.session.headers["User-Agent"] = user_agent or f"marcarr-client/{__version__}"
         if api_key:
@@ -312,8 +494,10 @@ class MarcarrClient:
 
     def _once(self, method: str, path: str, params: dict[str, Any], json: Any) -> Any:
         try:
+            extra: dict[str, Any] = (
+                {"timeout": self.timeout} if isinstance(self.session, requests.Session) else {})
             r = self.session.request(method, f"{self.api}{path}", params=params, json=json,
-                                     timeout=self.timeout)
+                                     **extra)
         except requests.RequestException as exc:
             raise APIError(f"Marcarr unreachable: {exc.__class__.__name__}") from exc
         if r.status_code >= 400:
@@ -443,6 +627,171 @@ class MarcarrClient:
         out = self.request("POST", f"/videos/{vid}/tags", json=body)
         return [Tag.model_validate(x) for x in (out if isinstance(out, list) else [out])]
 
+    # -- reviewing tags (scope "review") ------------------------------------------------
+    def accept_tag(self, tid: str) -> Tag:
+        """Keep a tag (status "accepted"); sends tag.kept."""
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/keep"))
+
+    def reject_tag(self, tid: str) -> Tag:
+        """Drop a tag (status "rejected"); sends tag.dropped. It stays, so it is not
+        proposed again."""
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/drop"))
+
+    def reset_tag(self, tid: str) -> Tag:
+        """Back to "proposed"."""
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/undo"))
+
+    def set_tag_status(self, tid: str, status: str) -> Tag:
+        """accepted / rejected / proposed, by name."""
+        verb = {"accepted": "keep", "rejected": "drop", "proposed": "undo"}.get(status)
+        if verb is None:
+            raise ValueError("status is accepted, rejected or proposed")
+        return Tag.model_validate(self.request("POST", f"/tags/{tid}/{verb}"))
+
+    def bulk_tags(self, ids: Sequence[str], action: Literal["keep", "drop", "undo"]) -> int:
+        """Keep, drop or undo many tags at once; the number changed."""
+        out = self.request("POST", "/tags/bulk", json={"ids": list(ids), "action": action})
+        return int(out.get("changed", 0))
+
+    def edit_tag(self, tid: str, *, start: float | None = None, end: float | None = None,
+                 tag: str | None = None, people: Sequence[str] | None = None,
+                 mentioned: Sequence[str] | None = None, summary: str | None = None) -> Tag:
+        """Move or relabel a tag; only the fields given change."""
+        body: dict[str, Any] = {}
+        for k, v in (("start", start), ("end", end), ("tag", tag), ("summary", summary)):
+            if v is not None:
+                body[k] = v
+        if people is not None:
+            body["people"] = list(people)
+        if mentioned is not None:
+            body["mentioned"] = list(mentioned)
+        return Tag.model_validate(self.request("PATCH", f"/tags/{tid}", json=body))
+
+    def delete_tag(self, tid: str) -> None:
+        self.request("DELETE", f"/tags/{tid}")
+
+    # -- My tags (the person's own list) ------------------------------------------------
+    def my_tags(self) -> list[CustomTag]:
+        """The custom tags ("My tags"), retired ones included. Any key may read them."""
+        return [CustomTag.model_validate(x) for x in self._get("/tags").get("mine") or []]
+
+    def add_my_tag(self, name: str, *, id: str | None = None, family: str | None = None,
+                   hint: str = "", see: Sequence[str] = (), hear: Sequence[str] = (),
+                   scope: str | None = None) -> CustomTag:
+        """Add a tag to "My tags". scope: a movie's or show's title id (None: the whole
+        library). Needs the admin key or the "propose" scope (PATCH and DELETE stay
+        admin-only: an app key gets 403)."""
+        body: dict[str, Any] = {"name": name, "hint": hint, "see": list(see),
+                                "hear": list(hear), "scope": scope}
+        if id is not None:
+            body["id"] = id
+        if family is not None:
+            body["family"] = family
+        return CustomTag.model_validate(self.request("POST", "/tags/mine", json=body))
+
+    def edit_my_tag(self, tag: str, **fields: Any) -> CustomTag:
+        """Change name, family, hint, see, hear, scope or retired (False brings a retired
+        tag back)."""
+        return CustomTag.model_validate(self.request("PATCH", f"/tags/mine/{tag}", json=fields))
+
+    def delete_my_tag(self, tag: str) -> CustomTagDeleted:
+        """Removes a tag no scene has; one that scenes have is retired instead."""
+        return CustomTagDeleted.model_validate(self.request("DELETE", f"/tags/mine/{tag}"))
+
+    # -- apps ---------------------------------------------------------------------------
+    def register_app(self, name: str, needs: Sequence[str] = (), *, version: str = "",
+                     base_url: str = "", webhook_url: str = "",
+                     port: int | None = None) -> Registration:
+        """Tell Marcarr who this app is and which modules it needs (key scope
+        "apps:register"). Idempotent: send it again as the heartbeat. See
+        :func:`register_app` for a heartbeat thread.
+
+        base_url="auto" with `port`: Marcarr uses the address the call comes from. A
+        webhook_url that starts with "/" is joined to base_url."""
+        body: dict[str, Any] = {"name": name, "version": version, "needs": list(needs),
+                                "base_url": base_url, "webhook_url": webhook_url}
+        if port is not None:
+            body["port"] = port
+        return Registration.model_validate(self.request("POST", "/apps/register", json=body))
+
+    def app_modules(self, name: str) -> AppModules:
+        """An app's modules as the register reply would say (its own apps:register key
+        may read this)."""
+        return AppModules.model_validate(self._get(f"/apps/{name}/modules"))
+
+    def remove_app(self, name: str) -> None:
+        """Forget an app (the person, or the app's own apps:register key)."""
+        self.request("DELETE", f"/apps/{name}")
+
+    def backfill(self) -> dict[str, Any]:
+        """Catch-up state and progress per module and per app."""
+        return dict(self._get("/backfill"))
+
+    def apps(self) -> list[RegisteredApp]:
+        return [RegisteredApp.model_validate(x) for x in self._get("/apps")]
+
+    def modules(self) -> list[ModuleInfo]:
+        return [ModuleInfo.model_validate(x) for x in self._get("/modules")]
+
+    # -- jobs ---------------------------------------------------------------------------
+    def jobs(self, *, status: str | None = None, limit: int = 50) -> list[Job]:
+        """Newest first. status: queued, running, done, failed or cancelled. limit: up to 500."""
+        return [Job.model_validate(x) for x in self._get("/jobs", status=status, limit=limit)]
+
+    def job(self, jid: str, *, limit: int = 500) -> Job | None:
+        """One job by id, from the newest `limit` (None once it is older or pruned)."""
+        return next((j for j in self.jobs(limit=limit) if j.id == jid), None)
+
+    def cancel_job(self, jid: str) -> Job:
+        """Cancel a queued or running job (scope "run")."""
+        return Job.model_validate(self.request("POST", f"/jobs/{jid}/cancel"))
+
+    # -- cuts: what one version of a film has that another lacks -------------------------
+    def cuts(self, tid: str) -> TitleCuts:
+        return TitleCuts.model_validate(self._get(f"/titles/{tid}/cuts"))
+
+    def add_cut(self, tid: str, *, edition: str, base: str = "", kind: str = "added",
+                video: str | None = None, start: float | None = None,
+                end: float | None = None, extra: float | None = None,
+                confidence: float | None = None, note: str = "",
+                evidence: Sequence[str] = ()) -> CutRange:
+        """Mark footage `edition` has and `base` lacks (scope "propose"). An app's mark
+        waits for review."""
+        body: dict[str, Any] = {"edition": edition, "base": base, "kind": kind, "note": note,
+                                "evidence": list(evidence)}
+        for k, v in (("video", video), ("start", start), ("end", end), ("extra", extra),
+                     ("confidence", confidence)):
+            if v is not None:
+                body[k] = v
+        return CutRange.model_validate(self.request("POST", f"/titles/{tid}/cuts", json=body))
+
+    def edit_cut(self, cid: str, **fields: Any) -> CutRange:
+        """Change status, start, end, note, edition, base, kind or video_id (scope "review")."""
+        return CutRange.model_validate(self.request("PATCH", f"/cuts/{cid}", json=fields))
+
+    def accept_cut(self, cid: str) -> CutRange:
+        return self.edit_cut(cid, status="accepted")
+
+    def reject_cut(self, cid: str) -> CutRange:
+        return self.edit_cut(cid, status="rejected")
+
+    def accept_cuts(self, tid: str, source: str | None = None) -> int:
+        """Keep every proposed range of a film (of one source kind: compare, research)."""
+        body = {"source": source} if source else {}
+        return int(self.request("POST", f"/titles/{tid}/cuts/keep", json=body).get("kept", 0))
+
+    def delete_cut(self, cid: str) -> None:
+        self.request("DELETE", f"/cuts/{cid}")
+
+    def compare_cuts(self, tid: str, a: str | None = None, b: str | None = None) -> dict[str, Any]:
+        """Queue a comparison of two versions (none given: the shortest and the longest)."""
+        body = {k: v for k, v in (("a", a), ("b", b)) if v}
+        return dict(self.request("POST", f"/titles/{tid}/cuts/compare", json=body))
+
+    def research_cuts(self, tid: str) -> dict[str, Any]:
+        """Queue an AI search of what the published cuts of a film differ in (costs AI)."""
+        return dict(self.request("POST", f"/titles/{tid}/cuts/research"))
+
     # -- webhooks (the web page's settings: not open to an API key) ----------------------
     def webhooks(self) -> list[Webhook]:
         return [Webhook.model_validate(x) for x in self._get("/webhooks")]
@@ -470,9 +819,145 @@ class MarcarrClient:
         return dict(self.request("POST", f"/webhooks/{hid}/test"))
 
 
+ReplyHook = Callable[[Registration], Any]
+
+
+class AppHandle:
+    """What :func:`register_app` returns: the latest reply, and the heartbeat thread.
+
+    ``reply`` is Marcarr's latest answer, ``last_heartbeat`` when it came (UTC),
+    ``last_error`` the last failed heartbeat (None once one works again). ``on_reply``
+    (settable at any time) is called with each new reply, the first included."""
+
+    def __init__(self, client: MarcarrClient, manifest: dict[str, Any], reply: Registration,
+                 interval: float | None, *, on_reply: ReplyHook | None = None):
+        self.client = client
+        self.manifest = manifest
+        self.reply = reply
+        self.last_error: Exception | None = None
+        self.last_heartbeat: _dt.datetime = _dt.datetime.now(_dt.UTC)
+        self.on_reply = on_reply
+        self._stop = threading.Event()
+        self.thread: threading.Thread | None = None
+        if on_reply is not None:
+            self._tell(reply)
+        if interval is not None:
+            self.thread = threading.Thread(target=self._beat, args=(interval,), daemon=True,
+                                           name=f"marcarr-heartbeat-{reply.app.name}")
+            self.thread.start()
+
+    def _tell(self, reply: Registration) -> None:
+        hook = self.on_reply
+        if hook is None:
+            return
+        try:
+            hook(reply)
+        except Exception:  # noqa: BLE001 - the app's callback must not stop the heartbeat
+            _log.exception("marcarr on_reply callback failed")
+
+    def beat(self) -> Registration:
+        """Send the heartbeat now."""
+        self.reply = self.client.register_app(**self.manifest)
+        self.last_error = None
+        self.last_heartbeat = _dt.datetime.now(_dt.UTC)
+        self._tell(self.reply)
+        return self.reply
+
+    def _beat(self, interval: float) -> None:
+        wait = interval
+        while not self._stop.wait(wait):
+            try:
+                self.beat()
+                wait = interval
+            except Exception as exc:  # noqa: BLE001 - keep beating; Marcarr may be restarting
+                self.last_error = exc
+                wait = min(interval, 300.0)
+                _log.warning("marcarr heartbeat failed (retrying in %.0fs): %s", wait, exc)
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self.thread is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=5)
+
+    def __enter__(self) -> AppHandle:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+
+def _first_register(c: MarcarrClient, manifest: dict[str, Any], retries: int | None,
+                    backoff: float, max_backoff: float,
+                    retry_statuses: Collection[int]) -> Registration:
+    attempt = 0
+    while True:
+        try:
+            return c.register_app(**manifest)
+        except APIError as exc:
+            st = exc.status
+            again = st is None or st == 429 or st >= 500 or st in retry_statuses
+            if not again or (retries is not None and attempt >= retries):
+                raise
+            delay = backoff * 2**attempt
+            if exc.retry_after and exc.retry_after.isdigit():
+                delay = max(delay, float(exc.retry_after))
+            delay = min(delay, max_backoff)
+            _log.warning("marcarr register failed (%s); trying again in %.0fs", exc, delay)
+            time.sleep(delay)
+            attempt += 1
+
+
+def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL,
+                 api_key: str | None = None, client: MarcarrClient | None = None,
+                 version: str = "", base_url: str = "", webhook_url: str = "",
+                 port: int | None = None,
+                 heartbeat: bool = False, interval: float | None = None,
+                 timeout: float | None = None, retries: int | None = 3,
+                 backoff: float = 1.0, max_backoff: float = 60.0,
+                 retry_statuses: Collection[int] = (),
+                 on_reply: ReplyHook | None = None) -> AppHandle:
+    """Register an app with Marcarr (docs/APPS.md) and, with ``heartbeat=True``, keep
+    it registered from a daemon thread: every ``interval`` seconds, by default what
+    Marcarr asks for (6 hours). A failed heartbeat is logged and retried within 5
+    minutes.
+
+    The first call is retried when Marcarr cannot be reached, times out, is busy (429)
+    or fails (5xx): up to ``retries`` times (None: until it works, for a background
+    thread), waiting ``backoff`` seconds and doubling up to ``max_backoff``. A refusal
+    is raised at once as ``APIError``: 401 (wrong key), 403 (the key lacks the
+    apps:register scope), 409 (the name belongs to another key), 400 (bad manifest),
+    unless its status is in ``retry_statuses``. ``timeout`` (seconds) applies to every
+    call, heartbeats included. ``on_reply(reply)`` is called with each reply.
+
+        app = register_app("doblarr", ["subtitles", "scenes"], url=..., api_key=...,
+                           version=__version__, heartbeat=True)
+        app.reply.modules["scenes"].enabled
+        ...
+        app.stop()
+    """
+    if client is None:
+        c = MarcarrClient(url, api_key, timeout=30 if timeout is None else timeout)
+    else:
+        c = client
+        if timeout is not None:
+            c.timeout = timeout
+    manifest: dict[str, Any] = {"name": name, "needs": list(needs), "version": version,
+                                "base_url": base_url, "webhook_url": webhook_url}
+    if port is not None:
+        manifest["port"] = port
+    reply = _first_register(c, manifest, retries, backoff, max_backoff, retry_statuses)
+    every = None
+    if heartbeat:
+        every = float(interval if interval is not None else reply.heartbeat_seconds)
+        if every <= 0:
+            raise ValueError("interval must be more than 0 seconds")
+    return AppHandle(c, manifest, reply, every, on_reply=on_reply)
+
+
 __all__ = [
-    "ANALYSIS_FORMAT", "APIError", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
-    "AnalysisTitle", "AnalysisVideo", "Evidence", "EvidenceAt", "Face", "Line", "MarcarrClient",
-    "Page", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleSummary",
-    "Webhook", "verify_signature", "verify_webhook",
+    "ANALYSIS_FORMAT", "APIError", "AppHandle", "AppModules", "AppProgress", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
+    "AnalysisTitle", "AnalysisVideo", "CustomTag", "CustomTagDeleted", "CustomTagScope",
+    "CutRange", "CutVersion", "Evidence", "EvidenceAt", "Face", "Job", "Line", "MarcarrClient",
+    "ModuleInfo", "ModuleStatus", "Page", "RegisteredApp", "Registration", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
+    "TitleSummary", "Webhook", "register_app", "verify_signature", "verify_webhook",
 ]

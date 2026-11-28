@@ -34,3 +34,38 @@ def require_analysis(what: str = "this command") -> None:
             f"{what} needs Marcarr's analysis libraries, and these are not installed: "
             f"{', '.join(missing)}.\nInstall them with: {INSTALL_HINT}"
         )
+
+
+# -- what each analysis module (step) needs -------------------------------------------
+# import name -> the extra that provides it
+EXTRA_OF = {"numpy": "analysis", "PIL": "analysis", "prompture": "analysis", "cv2": "faces"}
+MODULE_IMPORTS: dict[str, tuple[str, ...]] = {
+    "shots": ("prompture", "numpy"),
+    "subtitles": (),  # ffmpeg; transcribing needs prompture, but that is a setting
+    "scenes": (),
+    "signals": ("numpy",),
+    "cast": (),
+    "faces": ("prompture", "numpy", "cv2"),
+    "tags": ("prompture", "PIL"),
+}
+
+
+def _importable(mod: str) -> bool:
+    try:
+        return importlib.util.find_spec(mod) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def missing_extras(module: str) -> list[str]:
+    """The extras ("analysis", "faces") a module needs that are not installed here."""
+    out: list[str] = []
+    for mod in MODULE_IMPORTS.get(module, ()):
+        extra = EXTRA_OF[mod]
+        if extra not in out and not _importable(mod):
+            out.append(extra)
+    return out
+
+
+def install_hint(extras: list[str]) -> str:
+    return f'pip install "marcarr[{",".join(extras)}]"' if extras else ""

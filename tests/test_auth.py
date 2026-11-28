@@ -28,7 +28,8 @@ def test_add_validates(core) -> None:
     with pytest.raises(MarcarrError, match="unknown scope"):
         core.keys.add("x", ["read", "admin"])
     assert core.keys.add("x", [])["scopes"] == ["read"]
-    assert set(SCOPES) == {"read", "propose", "review", "run"}
+    assert set(SCOPES) == {"read", "propose", "review", "run", "apps:register"}
+    assert core.keys.add("r", ["apps:register"])["scopes"] == ["apps:register"]
 
 
 def test_renew_and_delete(core) -> None:

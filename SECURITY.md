@@ -24,7 +24,17 @@ Marcarr is a self-hosted, single-user app for a trusted network.
 - Keep the admin key somewhere safe (a password manager). Renew it from Settings >
   Connected apps if it leaks: every other signed-in browser is signed out.
 - Give each connected app (FansCut, Doblarr, an MCP client) its own API key with only the
-  scopes it needs (`read`, `propose`, `review`, `run`), from Settings > Connected apps.
+  scopes it needs, from Settings > Connected apps:
+
+  | Scope | What it may do |
+  |---|---|
+  | `read` | GET: titles, scenes, tags, jobs, registered apps, modules (any of the data scopes below also includes reading) |
+  | `propose` | Add a tag on a scene, mark a cut, and add a custom tag (`POST /tags/mine`). Editing or deleting "My tags" stays with the person |
+  | `review` | Keep and drop tags and cuts |
+  | `run` | Start analysis, cancel a job, pause and resume |
+  | `apps:register` | Only `POST /apps/register` (the heartbeat). Not even reading. Safe to leave in a container's env |
+
+  Settings, keys, webhooks and backups need the admin key (or a signed-in browser).
 
 ## Signing in (since 0.2.0)
 
@@ -33,7 +43,7 @@ Who may use Marcarr:
 | Caller | Gets in with |
 |---|---|
 | A browser or script on another machine | the **admin key** (`X-Api-Key` or `Authorization: Bearer`), or a web session made with it |
-| A connected app | its **app key**, held to its scopes (every key may read; settings, keys, webhooks and backups need the admin key) |
+| A connected app | its **app key**, held to its scopes (every data key may read, an `apps:register`-only key may not; settings, keys, webhooks and backups need the admin key) |
 | This machine itself (loopback, not through a proxy) | nothing, unless `server.trust_localhost: false` |
 
 **First run.** Until there is an admin key only this machine gets in. The setup screen makes
@@ -82,8 +92,10 @@ per client.
 - **API keys** are stored as SHA-256 hashes and shown once, when made or renewed.
 - **Secrets stay out of logs and job errors**: known secret values and token-looking strings
   are replaced with `••••`. `config.yaml` is written atomically with mode 0600, and secrets
-  from the environment are never written to it. Changing the Plex address or the AI base URL
-  needs the token or key typed again, so a changed address cannot receive the old secret.
+  from the environment are never written to it. Pointing the Plex address or the AI base URL
+  at another server (a different scheme or host) needs the token or key typed again, so a
+  changed address cannot receive the old secret. A new port or path on the same scheme and
+  host keeps it.
 - **Outgoing URLs** (webhooks, Plex, the AI base URL, images) are checked before each call:
   link-local and cloud metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`, ...) are
   refused, names are resolved and re-checked, and redirects are not followed. LAN and

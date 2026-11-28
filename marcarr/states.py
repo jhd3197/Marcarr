@@ -26,6 +26,19 @@ DEPS: dict[str, tuple[str, ...]] = {
     "faces": ("scenes", "cast"),
     "tags": ("scenes", "cast"),
 }
+# Inputs a step can do without (scenes without lines, tags without a cast); the other
+# DEPS are hard: the step cannot run until they are done.
+SOFT_DEPS = frozenset({"subtitles", "cast"})
+
+
+def hard_deps(step: str) -> tuple[str, ...]:
+    return tuple(d for d in DEPS[step] if d not in SOFT_DEPS)
+
+
+def soft_deps(step: str) -> tuple[str, ...]:
+    return tuple(d for d in DEPS[step] if d in SOFT_DEPS)
+
+
 # Bump when a step's output changes shape or meaning: done steps become stale.
 VERSIONS = {"shots": 1, "subtitles": 1, "scenes": 1, "signals": 1, "cast": 1, "faces": 1, "tags": 1}
 FACE_MODELS = ("face_detection_yunet_2023mar.onnx", "face_recognition_sface_2021dec.onnx")
@@ -39,6 +52,8 @@ class Caps:
     ai_reason: str
     faces: bool
     faces_reason: str
+    # modules turned on by registered apps (docs/APPS.md), on top of Settings
+    granted: frozenset[str] = frozenset()
 
 
 def caps(cfg: Config) -> Caps:
@@ -67,11 +82,13 @@ def models_present(data_dir: Path) -> list[dict[str, Any]]:
 def unsupported(step: str, cfg: Config, c: Caps) -> tuple[str, str] | None:
     """(state, detail) when a step cannot run now, else None."""
     if not cfg.analysis.steps.get(step, True):
-        return "off", "Turned off in Settings"
+        return "off", "Turned off in Settings"  # wins over any app
     if step == "tags" and not c.ai:
+        if "tags" in c.granted and cfg.ai.model.strip():
+            return None  # an app asked for tags and the person allowed it
         return "off", c.ai_reason
     if step == "faces":
-        if not cfg.faces.enabled:
+        if not cfg.faces.enabled and "faces" not in c.granted:
             return "off", "Turned off in Settings"
         if not c.faces:
             return "none", c.faces_reason
@@ -99,6 +116,8 @@ def step_info(rows: dict[str, dict[str, Any]], cfg: Config, c: Caps) -> dict[str
                         stale = True
                 if stale:
                     info["state"] = "rerun"
+        if info["state"] in ("off", "none") and r is not None and not r.get("finished_at"):
+            info["state"] = "notrun"  # it was skipped, never ran: what holds now decides
         if info["state"] in ("notrun",):
             no = unsupported(s, cfg, c)
             if no:

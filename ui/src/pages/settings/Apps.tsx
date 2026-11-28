@@ -8,12 +8,13 @@ import { useApi } from '../../lib/hooks';
 import { useToast } from '../../lib/toast';
 import { ago, copyText, errText } from './util';
 
-const SCOPES: ApiKey['scopes'] = ['read', 'propose', 'review', 'run'];
+const SCOPES: ApiKey['scopes'] = ['read', 'propose', 'review', 'run', 'apps:register'];
 const SCOPE_WHAT: Record<ApiKey['scopes'][number], string> = {
   read: 'Read titles, scenes and tags',
   propose: 'Propose tags for review',
   review: 'Keep and drop tags',
   run: 'Start analysis',
+  'apps:register': 'Only register the app (no reading)',
 };
 const COLORS: Record<string, string> = { fanscut: '#00aeef', doblarr: '#ff8f73' };
 const OTHER = ['#a991ff', '#5fcfc0', '#d9b08c', '#56c7e8', '#e57fd2'];

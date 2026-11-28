@@ -373,11 +373,54 @@ export interface ApiKey {
   id: string;
   name: string; // "FansCut"
   prefix: string; // first characters, the rest is hidden
-  scopes: ('read' | 'propose' | 'review' | 'run')[];
+  scopes: ('read' | 'propose' | 'review' | 'run' | 'apps:register')[];
   created_at: string;
   last_used: string | null;
   key?: string; // only right after creating it
   admin?: boolean; // the admin key (Settings > Connected apps > Admin key)
+}
+
+/** An app that registered with Marcarr (POST /apps/register) or is installed in it. */
+export interface RegisteredApp {
+  name: string; // "fanscut"
+  version: string;
+  needs: string[]; // analysis modules: shots, subtitles, scenes, signals, cast, faces, tags
+  base_url: string;
+  webhook_url: string;
+  source: 'http' | 'entry_point'; // over HTTP, or a Python package installed with Marcarr
+  status: 'active' | 'stale'; // stale: no heartbeat for 7 days (or uninstalled)
+  first_seen: string;
+  last_seen: string;
+}
+
+// GET /modules: whether each analysis module runs, and why
+export interface BackfillStatus {
+  paused: boolean;
+  in_window: boolean;
+  open: boolean; // not paused and inside the quiet-hours window (or no window)
+  at_once: number;
+  low_priority: boolean;
+  window_start: string;
+  window_end: string;
+  queued: number;
+  running: number;
+}
+
+export interface ModuleInfo {
+  module: Step;
+  costly: boolean; // spends AI money (tags): an app needs the person's OK
+  settings: boolean; // on in Settings
+  on: boolean;
+  state: 'on' | 'off' | 'forced_off' | 'needs_approval' | 'unavailable' | 'blocked';
+  detail: string;
+  effective?: string; // state, or 'degraded': on, but an input it can do without is off
+  reason?: string;
+  blocked_by?: string[];
+  degraded_by?: string[];
+  requested_by: string[]; // active apps that need it
+  waiting_for_approval: string[];
+  approved_for: string[];
+  backfill: '' | 'paused'; // paused: this month's AI limit is reached
 }
 
 export interface Webhook {
@@ -410,6 +453,14 @@ export interface Settings {
   general: { theme: 'dark' | 'light' | 'system'; language: 'en' | 'es'; clock: '24h' | '12h' };
   analysis: { steps: Record<Step, boolean>; at_once: 1 | 2 | 4; window_start: string; window_end: string; on_new: boolean; transcribe: boolean; shot_pieces: 1 | 2 | 4 | 8; hwaccel: string };
   server: { require_key: boolean; data_dir: string };
+  apps: {
+    auto_approve_costly: boolean;
+    approved: Record<string, string[]>;
+    backfill_at_once: 1 | 2 | 4;
+    backfill_low_priority: boolean;
+    backfill_window_start: string; // "" = any time
+    backfill_window_end: string;
+  };
 }
 
 export interface PlexLibrary {

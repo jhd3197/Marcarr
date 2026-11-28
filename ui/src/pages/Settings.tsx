@@ -14,6 +14,7 @@ import { useToast } from '../lib/toast';
 import AiTest from './settings/AiTest';
 import ModelSelector, { useModels } from './settings/ModelSelector';
 import { Apps } from './settings/Apps';
+import { Registered } from './settings/Registered';
 import { Places, type PlaceSources } from './settings/Places';
 import { Webhooks } from './settings/Webhooks';
 import { copyText, errText } from './settings/util';
@@ -168,6 +169,7 @@ export default function Settings() {
   const tagName = (id: string) => allTags.find((t) => t.id === id)?.name || id;
   const modelsMissing = draft.faces.models.some((m) => !m.present);
   const atNight = !!(draft.analysis.window_start || draft.analysis.window_end);
+  const atBackfillHours = !!(draft.apps.backfill_window_start || draft.apps.backfill_window_end);
   const sources: PlaceSources = draft.places || { from_dialogue: true, from_stills: true };
 
   const downloadModels = async () => {
@@ -375,7 +377,7 @@ export default function Settings() {
             </section>
           ) : null}
 
-          {sec === 'apps' ? <Apps /> : null}
+          {sec === 'apps' ? <><Apps /><Registered /></> : null}
 
           {sec === 'general' ? (
             <section aria-labelledby="s-gen">
@@ -411,6 +413,28 @@ export default function Settings() {
                 <select id="s-par" className="sel" value={draft.analysis.at_once} onChange={(e) => set('analysis', { at_once: Number(e.target.value) as 1 | 2 | 4 })}>
                   <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
                 </select>
+                <span>Films you start with Analyse. Catch-up for apps is separate, below, and never jumps the queue.</span>
+              </Row>
+              <Row label="Backfill at once" htmlFor="s-bf-par">
+                <select id="s-bf-par" className="sel" value={draft.apps.backfill_at_once} onChange={(e) => set('apps', { backfill_at_once: Number(e.target.value) as 1 | 2 | 4 })}>
+                  <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
+                </select>
+                <span>How many videos the catch-up for modules an app needs may analyse at once.</span>
+              </Row>
+              <Row label="Backfill priority">
+                <Switch on={draft.apps.backfill_low_priority} label="Run catch-up at lower priority" onChange={(v) => set('apps', { backfill_low_priority: v })} />
+                <span>ffmpeg and analysis run at a lower OS priority so a film you start is not slowed down.</span>
+              </Row>
+              <Row label="Backfill hours">
+                <Seg label="When to run catch-up" value={atBackfillHours ? 'window' : 'always'} options={[['always', 'Any time'], ['window', 'Only these hours']]}
+                  onChange={(v) => set('apps', v === 'window' ? { backfill_window_start: saved.apps.backfill_window_start || '01:00', backfill_window_end: saved.apps.backfill_window_end || '07:00' } : { backfill_window_start: '', backfill_window_end: '' })} />
+                {atBackfillHours ? (
+                  <>
+                    <input type="time" className="inp mono" value={draft.apps.backfill_window_start} aria-label="Backfill from" onChange={(e) => set('apps', { backfill_window_start: e.target.value })} style={{ width: 96 }} />
+                    <span>to</span>
+                    <input type="time" className="inp mono" value={draft.apps.backfill_window_end} aria-label="Backfill to" onChange={(e) => set('apps', { backfill_window_end: e.target.value })} style={{ width: 96 }} />
+                  </>
+                ) : null}
               </Row>
               <Row label="Finding cuts" htmlFor="s-pieces">
                 <select id="s-pieces" className="sel" value={draft.analysis.shot_pieces} onChange={(e) => set('analysis', { shot_pieces: Number(e.target.value) as 1 | 2 | 4 | 8 })}>

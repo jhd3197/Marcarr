@@ -36,8 +36,10 @@ def test_a_failed_migration_leaves_the_database_as_it_was(tmp_path):
     db = Database(tmp_path / "t.db", ["CREATE TABLE a (x INTEGER);"])
     db.close()
     with pytest.raises(sqlite3.Error):
-        Database(tmp_path / "t.db", ["CREATE TABLE a (x INTEGER);",
-                                     "CREATE TABLE b (y INTEGER); CREATE TABLE a (z);"])
+        Database(
+            tmp_path / "t.db",
+            ["CREATE TABLE a (x INTEGER);", "CREATE TABLE b (y INTEGER); CREATE TABLE a (z);"],
+        )
     db = Database(tmp_path / "t.db", ["CREATE TABLE a (x INTEGER);"])
     assert db.version == 1
     assert db.one("SELECT name FROM sqlite_master WHERE name = 'b'") is None
@@ -124,12 +126,39 @@ def test_pause_holds_only_pausable_lanes(store):
     assert w.run_pending("heavy") == 1
 
 
+def test_can_start_blocks_one_lane(store):
+    """A quiet-hours / pause gate skips one lane without holding the others up."""
+    open_lanes = {"heavy": False, "light": True}
+    w = Worker(
+        store, {"render": lambda p, c: {}, "scan": lambda p, c: {}}, can_start=lambda lane: open_lanes[lane]
+    )
+    w.submit("render", "r", {})
+    w.submit("scan", "s", {})
+    assert w.run_pending("heavy") == 0
+    assert w.run_pending() == 1  # the light job; heavy is skipped, not stuck
+    open_lanes["heavy"] = True
+    assert w.run_pending("heavy") == 1
+
+
+def test_submit_lane_override(store):
+    w = Worker(store, {"render": lambda p, c: {}})
+    job = w.submit("render", "catch-up", {"video": "v1"}, lane="light")
+    assert job["lane"] == "light"
+    assert store.next_queued("heavy") is None
+    assert store.next_queued("light")["id"] == job["id"]
+
+
 def test_custom_lanes_run_on_threads():
     db = Database(":memory:", [JOBS_TABLE])
     store = JobStore(db, lanes={"render": "render", "detect": "detect"}, default_lane="sync")
     done = threading.Event()
-    w = Worker(store, {"render": lambda p, c: {}, "detect": lambda p, c: (done.set(), {})[1]},
-               threads={"render": 2, "detect": 1, "sync": 1}, pausable=("render",), name="app")
+    w = Worker(
+        store,
+        {"render": lambda p, c: {}, "detect": lambda p, c: (done.set(), {})[1]},
+        threads={"render": 2, "detect": 1, "sync": 1},
+        pausable=("render",),
+        name="app",
+    )
     w.start()
     try:
         assert w.alive() and len(w._threads) == 4
@@ -182,8 +211,9 @@ class AppConfig(ConfigBase):
 
 
 def test_secrets_are_masked():
-    cfg = AppConfig.parse({"plex": {"url": "http://p", "token": "tok"},
-                           "ai": {"keys": {"openai": "sk-1", "claude": ""}}})
+    cfg = AppConfig.parse(
+        {"plex": {"url": "http://p", "token": "tok"}, "ai": {"keys": {"openai": "sk-1", "claude": ""}}}
+    )
     m = cfg.masked()
     assert m["plex"] == {"url": "http://p", "token": MASK}
     assert m["ai"]["keys"] == {"openai": MASK}
@@ -193,8 +223,12 @@ def test_secrets_are_masked():
 
 def test_merge_keeps_masked_secrets_and_applies_the_rest():
     cfg = AppConfig.parse({"plex": {"token": "tok"}, "ai": {"keys": {"openai": "sk-1", "x": "k"}}})
-    new = cfg.merge_update({"plex": {"url": "http://new", "token": MASK},
-                            "ai": {"keys": {"openai": MASK, "x": "", "claude": " c1 "}}})
+    new = cfg.merge_update(
+        {
+            "plex": {"url": "http://new", "token": MASK},
+            "ai": {"keys": {"openai": MASK, "x": "", "claude": " c1 "}},
+        }
+    )
     assert new.plex.token == "tok" and new.plex.url == "http://new"
     assert new.ai.keys == {"openai": "sk-1", "claude": "c1"}
     assert new.merge_update({"plex": {"token": "other"}}).plex.token == "other"
@@ -281,8 +315,10 @@ PLEX = "http://plex.test:32400"
 
 @responses.activate
 def test_plex_sends_the_token_in_a_header_and_lists_sections():
-    responses.get(f"{PLEX}/library/sections", json={"MediaContainer": {"Directory": [
-        {"key": 1, "type": "movie", "title": "Films"}]}})
+    responses.get(
+        f"{PLEX}/library/sections",
+        json={"MediaContainer": {"Directory": [{"key": 1, "type": "movie", "title": "Films"}]}},
+    )
     p = PlexClient(PLEX + "/", "tok")
     assert p.sections() == [{"key": "1", "type": "movie", "title": "Films"}]
     req = responses.calls[0].request
@@ -291,8 +327,17 @@ def test_plex_sends_the_token_in_a_header_and_lists_sections():
 
 @responses.activate
 def test_plex_find_in_section_wants_the_exact_title():
-    responses.get(f"{PLEX}/library/sections/1/all", json={"MediaContainer": {"Metadata": [
-        {"title": "Snow Film 2", "ratingKey": "9"}, {"title": "snow film", "ratingKey": "7"}]}})
+    responses.get(
+        f"{PLEX}/library/sections/1/all",
+        json={
+            "MediaContainer": {
+                "Metadata": [
+                    {"title": "Snow Film 2", "ratingKey": "9"},
+                    {"title": "snow film", "ratingKey": "7"},
+                ]
+            }
+        },
+    )
     p = PlexClient(PLEX, "tok")
     assert p.find_in_section("1", "Snow Film")["ratingKey"] == "7"
     assert p.find_in_section("1", "Rain") is None
@@ -368,6 +413,7 @@ def test_plex_set_labels_adds_and_removes_only_ours():
     responses.put(f"{PLEX}/library/metadata/42", body="")
     PlexClient(PLEX, "tok").set_labels("42", 1, ["marcarr:snow", "marcarr:train"], ["marcarr:old"])
     from urllib.parse import parse_qs, urlsplit
+
     q = parse_qs(urlsplit(responses.calls[0].request.url).query)
     assert q["type"] == ["1"] and q["id"] == ["42"]
     assert q["label[0].tag.tag"] == ["marcarr:snow"] and q["label[1].tag.tag"] == ["marcarr:train"]
@@ -379,6 +425,8 @@ def test_old_imports_are_the_shared_classes():
     from marcarr.clients.plex import PlexClient as OldPlex
     from marcarr.common.errors import MarcarrError
     from marcarr.errors import MarcarrError as OldError
+
     assert OldPlex is PlexClient and OldError is MarcarrError
     from pathlib import Path
+
     assert (Path(marcarr.__file__).parent / "py.typed").is_file()

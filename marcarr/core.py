@@ -3,6 +3,7 @@ CLI and the MCP server all go through one Core."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import secrets
 import threading
@@ -12,8 +13,10 @@ from typing import Any
 import requests
 
 from . import config as cfgmod
+from . import proc
 from .auth import Keys
 from .common.clients.plex import PlexClient
+from .common.net import apply_proxy
 from .common.redact import set_secrets
 from .common.security import set_trusted_proxies
 from .common.urlguard import UnsafeURL, check_url
@@ -36,22 +39,26 @@ class Core:
         # log at start, new on every start.
         self.setup_code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
         self.cfg_path = Path(cfg_path) if cfg_path else cfgmod.default_path()
+        proc.install()  # low OS priority for ffmpeg during a backfill
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(cfg.db_path)
         self.store = Store(self.db)
         vocab.use_custom(self.store.custom_tags)  # tag lookups see "My tags" too
         self.jobs = JobStore(self.db)
         self.keys = Keys(self.db)
-        self.session = requests.Session()
+        self.session = requests.Session()  # internet calls: catalogues, cast photos
         self.session.headers["User-Agent"] = "Marcarr"
+        apply_proxy(self.session, cfg.network)
         self._lock = threading.Lock()
         self._plex: PlexClient | None = None
         self._plex_key: tuple[str, str] | None = None
         self._caps: Caps | None = None
 
-        from . import cuts, events, library, pipeline, research
+        from . import apps, cuts, events, library, modules, pipeline, research
 
         self.events = events.Events(self)
+        self.apps = apps.Apps(self)
+        self.modules = modules.Modules(self)
         self.pipeline = pipeline.Pipeline(self)
         self.library = library.Library(self)
         self.cuts = cuts.Cuts(self)
@@ -63,10 +70,25 @@ class Core:
             "face_models": self.pipeline.job_face_models,
             "compare": self.cuts.job_compare,
             "research": self.research.job_research,
+            "backfill": self.modules.job_backfill,
         }
-        self.worker = Worker(self.jobs, handlers, on_finish=self._finished,
-                             heavy_threads=int(cfg.analysis.at_once))
+        self.worker = Worker(
+            self.jobs,
+            handlers,
+            on_finish=self._finished,
+            heavy_threads=int(cfg.analysis.at_once),
+            backfill_threads=int(cfg.apps.backfill_at_once),
+            can_start=self.modules.backfill_open,
+        )
         self._move_ai_key()
+        try:
+            self.apps.scan_entry_points()  # apps installed in this Python (marcarr.apps)
+        except Exception:  # noqa: BLE001 - never stops Marcarr from starting
+            log.exception("could not read the installed apps")
+        try:
+            self.modules.sync()  # a backfill an app asked for, or one waiting for budget
+        except Exception:  # noqa: BLE001
+            log.exception("could not check what the apps need")
         if self.store.kv("paused", False):
             self.worker.pause()
         if start_worker:
@@ -92,8 +114,18 @@ class Core:
             self.cfg = new
             set_secrets([*new.secret_values(), Keys.env_admin_key()])
             set_trusted_proxies(new.server.trusted_proxies)
+            apply_proxy(self.session, new.network)
             self._caps = None
             self._plex = None
+        if hasattr(self, "worker"):
+            self.worker.set_heavy(int(new.analysis.at_once))
+            self.worker.set_threads("backfill", int(new.apps.backfill_at_once))
+            self.worker.wake("backfill")  # a window change may open the lane
+        if hasattr(self, "modules"):
+            try:
+                self.modules.changed()  # a module turned on or off, a new limit...
+            except Exception:  # noqa: BLE001 - the settings are saved either way
+                log.exception("could not check what the apps need")
 
     # -- signing in ----------------------------------------------------------------------
     def log_auth(self, what: str) -> None:
@@ -111,13 +143,17 @@ class Core:
             "  * or run `marcarr admin-key` (Docker: docker exec -it <container> marcarr admin-key).",
         ]
         if host not in ("127.0.0.1", "localhost", "::1"):
-            lines.insert(1, "  Since 0.2.0 other machines need the admin key (or an app key): "
-                            "see SECURITY.md.")
+            lines.insert(
+                1, "  Since 0.2.0 other machines need the admin key (or an app key): see SECURITY.md."
+            )
         return lines
 
     def caps(self) -> Caps:
         if self._caps is None:
             self._caps = caps(self.cfg)
+        granted = self.modules.granted()
+        if granted != self._caps.granted:
+            self._caps = dataclasses.replace(self._caps, granted=granted)
         return self._caps
 
     def forget_caps(self) -> None:
@@ -138,7 +174,7 @@ class Core:
             log.warning("not calling Plex: %s", exc)
             return None
         if self._plex is None or self._plex_key != (url, token):
-            self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout)
+            self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout, network=self.cfg.network)
             self._plex_key = (url, token)
         return self._plex
 
@@ -165,7 +201,7 @@ class Core:
         for m in self.cfg.plex.path_map:
             src = m.from_.rstrip("/\\")
             if src and (path == src or path.startswith(src + "/") or path.startswith(src + "\\")):
-                return m.to.rstrip("/\\") + path[len(src):]
+                return m.to.rstrip("/\\") + path[len(src) :]
         return path
 
     # -- jobs --------------------------------------------------------------------------

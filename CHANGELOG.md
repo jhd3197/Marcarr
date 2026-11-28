@@ -3,6 +3,123 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## 0.3.0
+
+Apps get a registry (FansCut, Doblarr tell Marcarr which analysis modules they need, and hear
+when that changes), catch-up analysis for them is throttled, and `marcarr.common` is complete
+enough to be another app's core dependency (HTTP clients with typed errors, file writes,
+logging, config). No breaking changes: upgrade with `pip install -U "marcarr[all]"` or pull
+the new image. The database gains two migrations (apps registry), applied on start.
+
+- `ClientError` from `marcarr.common.clients` is now raised as a typed subclass; code that
+  catches `ClientError` is unaffected. A 403 is a `ForbiddenError` ("the credentials were
+  accepted but may not do this") rather than a bad-credentials error.
+- `__version__` is `0.3.0`.
+
+### Added
+
+- **Apps hear about module changes.** An app's `webhook_url` gets a signed `modules.changed`
+  call whenever its modules block changes (the secret is `webhook_secret` in the register
+  reply; check it with `verify_webhook`). URLs are re-checked against the SSRF guard when sent.
+  `GET /api/v1/apps/{name}/modules` lets the app's own `apps:register` key read its modules.
+- **Module status follows dependencies.** A module whose hard input (shots for scenes and
+  signals, scenes for faces and tags) is off or cannot run is `blocked` with `blocked_by`; one
+  missing a soft input (subtitles, cast) runs but is `effective: "degraded"` with
+  `degraded_by` and a `reason`.
+- **Backfill progress** per module and per app in `GET /api/v1/backfill`, and the app's own
+  `progress` in the register reply.
+- `DELETE /api/v1/apps/{name}`: the person, or the app's own `apps:register` key.
+- Manifest `base_url: "auto"` with `port` uses the caller's address (trusted proxies
+  respected); a `webhook_url` starting with `/` is joined to it.
+- `marcarr.client`: `register_app(port=...)`, `MarcarrClient.app_modules`, `remove_app`,
+  `backfill`, `AppModules`, `AppProgress`, and the new `ModuleStatus` / `Registration` fields.
+- **`register_app` retries the first call.** Unreachable, timed out, `429` and `5xx` are
+  retried with backoff (`retries=3`, `backoff=1`, `max_backoff=60`; `retries=None` keeps
+  trying); refusals (`400`, `401`, `403`, `409`) are raised at once unless listed in
+  `retry_statuses`. New `timeout=` for every call, `AppHandle.last_heartbeat` and an
+  `on_reply` callback called with each reply.
+- APPS.md explains why a wrong key from Marcarr's own machine gets `401`.
+- **`ConfigBase` for other apps.** `ON_BAD_FILE = "reset"` (or `load(..., on_bad_file="reset")`)
+  keeps an unreadable config as `<name>.corrupt-<stamp>.bak`, drops invalid values one by one
+  (or loads the defaults), warns and lists what happened in `cfg.load_warnings`; the default
+  stays "raise". `KEEP_UNKNOWN = True` writes back keys the model does not know.
+  `save(path, only=[...])` writes just some settings onto the current file, `save(path,
+  minimal=True)` only what differs from the defaults, `cfg.diff(other)` lists the changes and
+  `cfg.with_overrides({...})` gives a validated per-job copy that is never saved.
+- **`marcarr.common.fileio` and `logs` for other apps.** Writes retry the final rename for
+  about a second when Windows holds the file (`replace_file`); `read_json` (tolerant, `{}` by
+  default), `write_text`, `write_json`, `sha256_file`, `sha256_bytes` and `inside`.
+  `logs.setup` takes `path=` (any log file), `level=` and `uvicorn=True` (uvicorn's loggers
+  folded in, access lines only at DEBUG), honours `LOG_LEVEL` after `<NAME>_LOG_LEVEL`, and
+  `logs.subscribe(callback)` streams scrubbed log lines to a live page (`logs.recent(n)` for
+  the last ones).
+- **`marcarr.common.clients` for any service.** `BaseClient` has every verb (`get`, `post`,
+  `put`, `patch`, `delete`, `head`, `request`) with a per-call `timeout=` and `expect=`
+  (json, bytes, text, response, none). Failures are typed `ClientError` kinds: `AuthError`
+  (401), `ForbiddenError` (403, the key works but may not do this; not a bad key),
+  `RemoteNotFoundError` (404), `RateLimitedError`, `ServerError`, `ClientConnectError` and
+  `ClientTimeoutError`; `except ClientError` still catches them all. Only idempotent verbs are
+  retried unless `retry=True`. `PlexClient` gains the calls Doblarr makes: `section_items`,
+  `leaves`, `image`, `find`, `items_with_label`, `add_label`, `remove_label`, `refresh_item`,
+  `external_ids` and `audio_languages`.
+- **Outbound proxy.** `network.proxy` in config.yaml (or `MARCARR_PROXY`) sends Marcarr's own
+  HTTP calls (Plex, TMDB, cast photos, webhooks) through a proxy. LAN and loopback servers skip
+  it unless `network.proxy_bypass_local: false`. The proxy is a secret (masked, kept out of
+  logs) and can only be changed in config.yaml, not from Settings. AI providers keep using
+  `HTTPS_PROXY` from the environment. For other apps: `marcarr.common.net` (`NetworkCfg`,
+  `apply_proxy`, `is_local`) and `network=` on every `marcarr.common.clients` client.
+- **Config backups and versions.** Each save keeps the previous config.yaml as a timestamped
+  `.bak` (the last 5, mode 0600). The file now starts with `config_version: 1`; future layout
+  changes migrate it on start and keep the old file as `config.yaml.pre-migrate.bak`.
+- `ConfigBase.merge_update(..., caller="local")` lets in-process code change READ_ONLY fields;
+  `view=` and `ECHOED` let a settings page send back what it was shown.
+- `Database.execute()` returns the number of rows changed.
+- `MarcarrClient(max_retries=...)`.
+- `marcarr.client`: typed methods for reviewing tags (`accept_tag`, `reject_tag`, `reset_tag`,
+  `set_tag_status`, `bulk_tags`, `edit_tag`, `delete_tag`), My tags (`my_tags`, `add_my_tag`,
+  `edit_my_tag`, `delete_my_tag`), jobs (`jobs`, `job`, `cancel_job`) and cuts (`cuts`,
+  `add_cut`, `edit_cut`, `accept_cut`, `reject_cut`, `accept_cuts`, `delete_cut`,
+  `compare_cuts`, `research_cuts`), with `Job`, `CustomTag`, `CutRange` and `TitleCuts` models.
+- **App registry.** Apps tell Marcarr who they are and which modules they need with
+  `POST /api/v1/apps/register` (an idempotent upsert that is also the heartbeat), using a key
+  with the new `apps:register` scope, which allows nothing else. Apps installed in the same
+  Python environment can declare a `marcarr.apps` entry point instead; it is read at start.
+  The reply says, per module, whether this Marcarr can run it (`available`, `missing_extra`
+  with the `pip install` to run, or `unknown`). `GET /api/v1/apps` lists them; Settings >
+  Connected apps shows them read-only. An app not heard from for 7 days is stale. See
+  [docs/APPS.md](docs/APPS.md).
+- **Apps turn modules on.** What runs is Settings plus what the active apps need. Free modules
+  turn on at once and the current videos that lack them are queued (a backfill, no restart).
+  Tags cost AI money: they wait for one click in Settings > Connected apps ("Allow for
+  <app>"), unless `apps.auto_approve_costly: true` (default false). Backfills keep to the AI
+  monthly limit and pause at it. A step switched off in Settings > Analysis stays off whatever
+  an app needs. A stale app stops new work; its results stay. `GET /api/v1/modules`.
+- `marcarr.client.register_app()` registers an app and, with `heartbeat=True`, keeps it
+  registered from a daemon thread. `MarcarrClient.register_app()`, `.apps()`, `.modules()`.
+- **Backfill throttle.** Catch-up for modules an app needs runs on its own lane
+  (`apps.backfill_at_once`, default 1), never in front of a film you start. Optional lower
+  OS priority for ffmpeg (`apps.backfill_low_priority`, default on), optional quiet hours
+  (`apps.backfill_window_start` / `end`, default off), and a pause toggle in Settings >
+  Connected apps (`GET/POST /api/v1/backfill`, `/pause`, `/resume`). See
+  [docs/APPS.md](docs/APPS.md).
+
+### Changed
+
+- **`POST /tags/mine` accepts the `propose` scope.** FansCut (and any app key with
+  `propose`) can add a custom tag. Editing and deleting "My tags" stay with the person
+  (admin key or the web page); other app scopes still get 403.
+- **Fewer retyped secrets.** Changing only the port or path of the Plex address or the AI base
+  URL keeps the saved token or key. A different host, or http↔https, still needs it typed
+  again, as in 0.2.0. (`marcarr.common.config.same_server` / `url_server`.)
+
+### Fixed
+
+- A step skipped because it was off (or could not run) is looked at again when that changes,
+  instead of staying "off" until it was run by hand.
+
+- `MarcarrClient` no longer passes a per-call timeout to a session that is not a
+  `requests.Session` (Starlette's TestClient warned about it).
+
 ## 0.2.0
 
 ### ⚠️ Breaking changes

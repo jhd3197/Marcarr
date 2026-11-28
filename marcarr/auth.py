@@ -4,6 +4,9 @@
 * ``propose``: add tags as proposals (FansCut, Doblarr, MCP clients)
 * ``review``: keep, drop and edit tags, confirm faces (the review pages)
 * ``run``: queue analysis
+* ``apps:register``: register the app and send its heartbeat
+  (``POST /apps/register``), and nothing else: not even reading. Any other scope
+  includes reading.
 
 A request with a key is held to its scopes. Settings and key management are
 never open to an app key: they are for the person at the web UI, signed in.
@@ -33,7 +36,9 @@ from typing import Any
 from .common.errors import MarcarrError, NotFoundError
 from .db import Database, dumps
 
-SCOPES = ("read", "propose", "review", "run")
+SCOPES = ("read", "propose", "review", "run", "apps:register")
+DATA_SCOPES = frozenset({"read", "propose", "review", "run"})  # each of these may also read
+REGISTER = "apps:register"
 ADMIN = "admin"  # stored on admin keys only; never given to an app key
 ENV_ADMIN = "MARCARR_ADMIN_KEY"
 SESSION_DAYS = 30

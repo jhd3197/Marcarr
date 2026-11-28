@@ -45,6 +45,7 @@ LIGHT = [
     "marcarr.common.jobs",
     "marcarr.common.config",
     "marcarr.common.fileio",
+    "marcarr.common.net",
     "marcarr.common.logs",
     "marcarr.common.clients",
     "marcarr.common.clients.plex",

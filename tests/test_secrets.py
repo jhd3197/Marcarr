@@ -101,7 +101,7 @@ def test_plex_test_never_sends_the_saved_token_elsewhere(sclient: TestClient, mo
     sent: list[tuple[str, str]] = []
 
     class Fake:
-        def __init__(self, url: str, token: str, timeout: float = 10):
+        def __init__(self, url: str, token: str, timeout: float = 10, **kw):
             sent.append((url, token))
 
         def identity(self):

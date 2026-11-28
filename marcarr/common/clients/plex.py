@@ -1,5 +1,6 @@
 """Plex API: library sections, shows and episodes with file paths, labels, library
-refresh, playlists and collections.
+refresh, playlists and collections, and the calls Doblarr makes (section_items, leaves,
+image, find, items_with_label, add_label, remove_label, refresh_item).
 
 The token goes in a header so it stays out of URLs and logs.
 """
@@ -8,8 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import requests
-
 from ..errors import ClientError
 from .base import BaseClient
 
@@ -17,9 +16,10 @@ from .base import BaseClient
 class PlexClient(BaseClient):
     service = "Plex"
 
-    def __init__(self, base_url: str, token: str, timeout: float = 30):
+    def __init__(self, base_url: str, token: str, timeout: float = 30, *, network: Any = None):
         super().__init__(
-            base_url, timeout, {"X-Plex-Token": token, "Accept": "application/json"}
+            base_url, timeout, {"X-Plex-Token": token, "Accept": "application/json"},
+            network=network,
         )
 
     def identity(self) -> dict[str, Any]:
@@ -72,14 +72,8 @@ class PlexClient(BaseClient):
         )
 
     def refresh_section(self, key: str) -> None:
-        """Ask Plex to rescan a library section (best effort, no reply body)."""
-        try:
-            resp = self.session.put(f"{self.base_url}/library/sections/{key}/refresh",
-                                    timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise ClientError(f"Plex unreachable: {exc.__class__.__name__}") from exc
-        if resp.status_code >= 400:
-            raise ClientError(f"Plex returned HTTP {resp.status_code}", resp.status_code)
+        """Ask Plex to rescan a library section (no reply body)."""
+        self.request("PUT", f"/library/sections/{key}/refresh", expect="none", retry=False)
 
     def metadata(self, rating_key: str) -> dict[str, Any]:
         """One item with its roles, guids, labels and media parts."""
@@ -147,17 +141,100 @@ class PlexClient(BaseClient):
         self._request("PUT", f"/library/collections/{collection_id}/items",
                       {"uri": self._item_uri(rating_key)})
 
-    def _request(self, method: str, path: str, params: dict[str, Any]) -> Any:
+    def _request(self, method: str, path: str, params: dict[str, Any] | None = None,
+                 timeout: float | None = None) -> Any:
+        """A call whose reply may be empty ({}), kept for older callers; see request()."""
+        return self.request(method, path, params=params, timeout=timeout)
+
+    # -- what Doblarr reads and writes ------------------------------------------------
+    def section_items(self, section_key: str, timeout: float | None = 120) -> list[dict[str, Any]]:
+        """Every movie or show in a section, with its external ids (guids)."""
+        return self._get(f"/library/sections/{section_key}/all", {"includeGuids": 1},
+                         timeout=timeout)["MediaContainer"].get("Metadata", [])
+
+    def leaves(self, rating_key: str, timeout: float | None = 60) -> list[dict[str, Any]]:
+        """A show's episodes (or a movie itself), each with its media parts and file."""
+        return self._get(f"/library/metadata/{rating_key}/allLeaves",
+                         timeout=timeout)["MediaContainer"].get("Metadata", [])
+
+    def image(self, path: str, timeout: float | None = None) -> tuple[bytes, str]:
+        """An artwork path (a thumb or art URL from a listing) as bytes and its media type.
+        Raises ClientError (RemoteNotFoundError when Plex has none); see artwork() for a
+        resized poster that returns None instead."""
+        resp = self.request("GET", path, headers={"Accept": "image/*"}, timeout=timeout,
+                            expect="response")
+        return resp.content, resp.headers.get("Content-Type", "image/jpeg")
+
+    @staticmethod
+    def external_ids(item: dict[str, Any]) -> dict[str, int]:
+        """{"tvdb": 81234, "tmdb": 40404} from an item's Guid list (imdb ids are not numbers
+        and are left out)."""
+        ids: dict[str, int] = {}
+        for guid in item.get("Guid") or []:
+            scheme, _, value = str(guid.get("id", "")).partition("://")
+            if scheme in ("tvdb", "tmdb") and value.isdigit():
+                ids[scheme] = int(value)
+        return ids
+
+    @staticmethod
+    def audio_languages(item: dict[str, Any]) -> list[str]:
+        """ISO 639-2 codes of every audio stream, in stream order; "und" when untagged."""
+        codes = []
+        for media in item.get("Media") or []:
+            for part in media.get("Part") or []:
+                for stream in part.get("Stream") or []:
+                    if stream.get("streamType") == 2:
+                        codes.append(str(stream.get("languageCode") or "und").lower())
+        return codes
+
+    @staticmethod
+    def labels_of(item: dict[str, Any]) -> list[str]:
+        return [str(lbl.get("tag", "")) for lbl in item.get("Label") or []]
+
+    def find(self, section_key: str, type_num: int, title: str,
+             year: int | None = None) -> dict[str, Any] | None:
+        """The best match by title (exact, ignoring case, when there is one), preferring
+        the given year: {"ratingKey", "title", "year", "labels"}, or None."""
+        data = self._get(f"/library/sections/{section_key}/all",
+                         {"type": type_num, "title": title})
+        found = data["MediaContainer"].get("Metadata", [])
+        want = title.strip().casefold()
+        pool = [m for m in found if str(m.get("title", "")).strip().casefold() == want] or found
+        pick = next((m for m in pool if m.get("year") == year), None) if year is not None else None
+        pick = pick or (pool[0] if pool else None)
+        if not pick:
+            return None
+        return {"ratingKey": pick["ratingKey"], "title": pick.get("title"),
+                "year": pick.get("year"), "labels": self.labels_of(pick)}
+
+    def items_with_label(self, section_key: str, type_num: int,
+                         label: str) -> list[dict[str, Any]]:
+        data = self._get(f"/library/sections/{section_key}/all",
+                         {"type": type_num, "label": label})
+        return [{"ratingKey": m["ratingKey"], "title": m.get("title"), "year": m.get("year")}
+                for m in data["MediaContainer"].get("Metadata", [])]
+
+    def add_label(self, section_key: str, type_num: int, rating_key: str, label: str) -> None:
+        """Add one label, keeping the item's others (Kometa's too), and lock labels so a
+        metadata refresh keeps it."""
+        self.request("PUT", f"/library/sections/{section_key}/all", params={
+            "type": type_num, "id": rating_key, "label[0].tag.tag": label,
+            "label.locked": 1}, expect="none")
+
+    def remove_label(self, section_key: str, type_num: int, rating_key: str,
+                     label: str) -> None:
+        """Remove just this label."""
+        self.request("PUT", f"/library/sections/{section_key}/all", params={
+            "type": type_num, "id": rating_key, "label[].tag.tag-": label,
+            "label.locked": 1}, expect="none")
+
+    def refresh_item(self, rating_key: str) -> None:
+        """Refresh one item's metadata (picks up newly muxed audio tracks). Documented as
+        PUT; older Plex versions only take POST, so a 404 or 405 falls back to it."""
+        path = f"/library/metadata/{rating_key}/refresh"
         try:
-            resp = self.session.request(method, f"{self.base_url}{path}", params=params,
-                                        timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise ClientError(f"Plex unreachable: {exc.__class__.__name__}") from exc
-        if resp.status_code >= 400:
-            raise ClientError(f"Plex returned HTTP {resp.status_code}", resp.status_code)
-        if not resp.content:
-            return {}
-        try:
-            return resp.json()
-        except ValueError as exc:
-            raise ClientError("Plex sent a non-JSON reply", resp.status_code) from exc
+            self.request("PUT", path, expect="none")
+        except ClientError as exc:
+            if exc.status not in (404, 405):
+                raise
+            self.request("POST", path, expect="none")

@@ -2,7 +2,7 @@
 import type {
   Activity, ApiKey, AtTime, Collection, CustomTag, CustomTagBody, CutKind, CutRange, TitleCuts, Face, Line, Paged, Person, Place, PlexLibrary, ReviewItem, ReviewQueue, CharacterGraph,
   Scene, SceneDetail, SceneHit, Settings, Signal, Status, Step, Tag, Title, TitleSummary, Video,
-  Vocab, Webhook, WebhookCall,
+  BackfillStatus, ModuleInfo, RegisteredApp, Vocab, Webhook, WebhookCall,
 } from './types';
 
 export const BASE = '/api/v1';
@@ -198,6 +198,12 @@ export const api = {
   addKey: (name: string, scopes: ApiKey['scopes']) => post<ApiKey>('/keys', { name, scopes }),
   renewKey: (id: string) => post<ApiKey>(`/keys/${id}/renew`),
   deleteKey: (id: string) => del<void>(`/keys/${id}`),
+  registeredApps: () => get<RegisteredApp[]>('/apps'),
+  modules: () => get<ModuleInfo[]>('/modules'),
+  approveModule: (module: string, app: string, allow: boolean) => post<ModuleInfo>(`/modules/${encodeURIComponent(module)}/${allow ? 'approve' : 'revoke'}`, { app }),
+  backfill: () => get<BackfillStatus>('/backfill'),
+  pauseBackfill: () => post<BackfillStatus>('/backfill/pause'),
+  resumeBackfill: () => post<BackfillStatus>('/backfill/resume'),
   webhooks: () => get<Webhook[]>('/webhooks'),
   addWebhook: (url: string, events: string[]) => post<Webhook>('/webhooks', { url, events }),
   editWebhook: (id: string, body: { url?: string; events?: string[]; enabled?: boolean }) => patch<Webhook>(`/webhooks/${id}`, body),

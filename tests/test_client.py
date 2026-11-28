@@ -16,9 +16,13 @@ from marcarr import api
 from marcarr.client import (
     Analysis,
     APIError,
+    CustomTag,
+    CutRange,
+    Job,
     MarcarrClient,
     Page,
     Tag,
+    TitleCuts,
     TitleSummary,
     verify_signature,
 )
@@ -208,3 +212,121 @@ def test_against_a_real_marcarr(live):
     with pytest.raises(APIError) as exc:
         m.video("nope")
     assert exc.value.status == 404
+
+
+# -- reviewing, My tags, jobs and cuts --------------------------------------------------
+@responses.activate
+def test_accept_reject_and_edit_tags(m):
+    responses.post(f"{V1}/tags/tag_1/keep", json={**TAG, "status": "accepted"})
+    responses.post(f"{V1}/tags/tag_1/drop", json={**TAG, "status": "rejected"})
+    responses.post(f"{V1}/tags/tag_1/undo", json=TAG)
+    responses.patch(f"{V1}/tags/tag_1", json={**TAG, "start": 1.5})
+    responses.post(f"{V1}/tags/bulk", json={"changed": 2})
+    responses.delete(f"{V1}/tags/tag_1", status=204)
+    assert m.accept_tag("tag_1").status == "accepted"
+    assert m.reject_tag("tag_1").status == "rejected"
+    assert m.set_tag_status("tag_1", "proposed").status == "proposed"
+    assert m.edit_tag("tag_1", start=1.5, people=[]).start == 1.5
+    assert json.loads(responses.calls[3].request.body) == {"start": 1.5, "people": []}
+    assert m.bulk_tags(["a", "b"], "keep") == 2
+    assert json.loads(responses.calls[4].request.body) == {"ids": ["a", "b"], "action": "keep"}
+    m.delete_tag("tag_1")
+    with pytest.raises(ValueError):
+        m.set_tag_status("tag_1", "maybe")
+
+
+MINE = {"id": "fc-stinger", "name": "Stinger", "family": None, "hint": "after the credits",
+        "see": [], "hear": [], "subjective": False, "label": False, "off": False,
+        "counts": {"accepted": 0, "proposed": 0, "rejected": 0}, "custom": True,
+        "scope": {"title": "movie:tmdb:1", "name": "Snow Film", "type": "movie", "year": 2001},
+        "retired": False, "created_at": "2026-11-28T10:00:00"}
+
+
+@responses.activate
+def test_my_tags(m):
+    responses.get(f"{V1}/tags", json={"mine": [MINE], "families": []})
+    responses.post(f"{V1}/tags/mine", json=MINE)
+    responses.patch(f"{V1}/tags/mine/fc-stinger", json={**MINE, "retired": True})
+    responses.delete(f"{V1}/tags/mine/fc-stinger", json={"deleted": True, "retired": False, "tag": None})
+    mine = m.my_tags()
+    assert isinstance(mine[0], CustomTag) and mine[0].scope.title == "movie:tmdb:1"
+    made = m.add_my_tag("Stinger", id="fc-stinger", hint="after the credits", scope="movie:tmdb:1")
+    assert made.id == "fc-stinger"
+    assert json.loads(responses.calls[1].request.body) == {
+        "name": "Stinger", "id": "fc-stinger", "hint": "after the credits", "see": [], "hear": [],
+        "scope": "movie:tmdb:1"}
+    assert m.edit_my_tag("fc-stinger", retired=True).retired is True
+    assert m.delete_my_tag("fc-stinger").deleted is True
+
+
+JOB = {"id": "j1", "kind": "analyse", "title": "Snow Film", "status": "running", "progress": 0.4,
+       "message": "scenes", "payload": {"video": "v1"}, "result": {}, "lane": "heavy",
+       "phase": {"i": 3, "n": 7, "name": "scenes"}, "created_at": "x", "updated_at": "y"}
+
+
+@responses.activate
+def test_jobs(m):
+    responses.get(f"{V1}/jobs", json=[JOB, {**JOB, "id": "j0", "status": "done"}])
+    responses.post(f"{V1}/jobs/j1/cancel", json={**JOB, "status": "cancelled"})
+    jobs = m.jobs(status=None, limit=10)
+    assert isinstance(jobs[0], Job) and jobs[0].active and not jobs[1].active
+    assert "limit=10" in responses.calls[0].request.url
+    assert m.job("j0").status == "done" and m.job("missing") is None
+    assert m.cancel_job("j1").status == "cancelled"
+
+
+CUT = {"id": "c1", "title_id": "movie:tmdb:1", "edition": "Extended", "base": "Theatrical",
+       "kind": "added", "video_id": "v2", "start": 100.0, "end": 160.0, "extra": 60.0,
+       "status": "proposed", "source": "fanscut", "source_kind": "fanscut", "rough": False,
+       "confidence": None, "note": "", "evidence": [], "created_at": "x"}
+
+
+@responses.activate
+def test_cuts(m):
+    responses.get(f"{V1}/titles/movie:tmdb:1/cuts", json={
+        "title": {"id": "movie:tmdb:1", "name": "Snow Film", "year": 2001, "type": "movie"},
+        "versions": [{"id": "v2", "edition": "Extended", "guessed": False, "named": "Extended",
+                      "duration": 9000, "file": "x.mkv", "in_plex": True, "current": True,
+                      "audio": ["en"], "steps_done": 7, "has_shots": True}],
+        "ranges": [CUT], "compare": None, "research": [], "can": {"compare": "only one", "research": None}})
+    responses.post(f"{V1}/titles/movie:tmdb:1/cuts", json=CUT)
+    responses.patch(f"{V1}/cuts/c1", json={**CUT, "status": "accepted"})
+    responses.post(f"{V1}/titles/movie:tmdb:1/cuts/keep", json={"kept": 3})
+    responses.delete(f"{V1}/cuts/c1", json={"deleted": "c1"})
+    cuts = m.cuts("movie:tmdb:1")
+    assert isinstance(cuts, TitleCuts) and cuts.versions[0].edition == "Extended"
+    assert isinstance(cuts.ranges[0], CutRange) and cuts.ranges[0].extra == 60.0
+    made = m.add_cut("movie:tmdb:1", edition="Extended", base="Theatrical", video="v2",
+                     start=100, end=160)
+    assert made.id == "c1"
+    assert json.loads(responses.calls[1].request.body)["video"] == "v2"
+    assert m.accept_cut("c1").status == "accepted"
+    assert json.loads(responses.calls[2].request.body) == {"status": "accepted"}
+    assert m.accept_cuts("movie:tmdb:1", source="compare") == 3
+    m.delete_cut("c1")
+
+
+def test_review_jobs_and_cuts_against_a_real_marcarr(live):
+    m, vid = live
+    tag = m.propose_tag(vid, "rain", 1, 2, snap=False)[0]
+    assert m.accept_tag(tag.id).status == "accepted"
+    assert m.reject_tag(tag.id).status == "rejected"
+    assert m.reset_tag(tag.id).status == "proposed"
+    assert m.edit_tag(tag.id, end=3).end == 3
+    assert m.bulk_tags([tag.id], "keep") == 1
+    made = m.add_my_tag("Stinger", hint="after the credits", scope="movie:tmdb:1")
+    assert [t.id for t in m.my_tags()] == [made.id] and made.scope.title == "movie:tmdb:1"
+    assert m.edit_my_tag(made.id, hint="mid-credits").hint == "mid-credits"
+    assert m.delete_my_tag(made.id).deleted is True
+    m.run(vid, ["shots"])
+    jobs = m.jobs()
+    assert jobs and jobs[0].kind == "analyse" and m.job(jobs[0].id).id == jobs[0].id
+    assert m.cancel_job(jobs[0].id).status == "cancelled"
+    cut = m.add_cut("movie:tmdb:1", edition="Extended", base="Theatrical", video=vid,
+                    start=1, end=3)
+    assert cut.status == "accepted"  # no key: the person's own mark
+    assert [r.id for r in m.cuts("movie:tmdb:1").ranges] == [cut.id]
+    assert m.reject_cut(cut.id).status == "rejected"
+    m.delete_cut(cut.id)
+    assert m.cuts("movie:tmdb:1").ranges == []
+    m.delete_tag(tag.id)
