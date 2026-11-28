@@ -291,8 +291,22 @@ class ModuleStatus(Model):
     extras: list[str] = Field(default_factory=list)
     install: str = ""
     enabled: bool = False  # it will run for this app now
-    state: str = ""  # on, needs_approval, forced_off, unavailable, off
+    state: str = ""  # on, needs_approval, forced_off, unavailable, blocked, off
     detail: str = ""
+    effective: str = ""  # state, or "degraded": on, but an input it can do without is off
+    reason: str = ""  # why effective is what it is
+    blocked_by: list[str] = Field(default_factory=list)  # steps it cannot do without
+    degraded_by: list[str] = Field(default_factory=list)  # inputs it runs without
+
+
+class AppProgress(Model):
+    """How far the library is for an app's modules (videos x modules)."""
+
+    needs: list[str] = Field(default_factory=list)
+    total: int = 0
+    done: int = 0
+    left: int = 0
+    percent: float = 100.0
 
 
 class Registration(Model):
@@ -300,6 +314,16 @@ class Registration(Model):
     modules: dict[str, ModuleStatus] = Field(default_factory=dict)
     heartbeat_seconds: int = 21600
     stale_after_seconds: int = 604800
+    progress: AppProgress | None = None
+    webhook_secret: str = ""  # signs the modules.changed calls to webhook_url
+
+
+class AppModules(Model):
+    """GET /apps/{name}/modules: the register reply's module part, without registering."""
+
+    app: RegisteredApp
+    modules: dict[str, ModuleStatus] = Field(default_factory=dict)
+    progress: AppProgress | None = None
 
 
 class ModuleInfo(Model):
@@ -315,6 +339,10 @@ class ModuleInfo(Model):
     waiting_for_approval: list[str] = Field(default_factory=list)
     approved_for: list[str] = Field(default_factory=list)
     backfill: str = ""
+    effective: str = "off"
+    reason: str = ""
+    blocked_by: list[str] = Field(default_factory=list)
+    degraded_by: list[str] = Field(default_factory=list)
 
 
 class AnalysisTitle(Model):
@@ -672,13 +700,32 @@ class MarcarrClient:
 
     # -- apps ---------------------------------------------------------------------------
     def register_app(self, name: str, needs: Sequence[str] = (), *, version: str = "",
-                     base_url: str = "", webhook_url: str = "") -> Registration:
+                     base_url: str = "", webhook_url: str = "",
+                     port: int | None = None) -> Registration:
         """Tell Marcarr who this app is and which modules it needs (key scope
         "apps:register"). Idempotent: send it again as the heartbeat. See
-        :func:`register_app` for a heartbeat thread."""
-        body = {"name": name, "version": version, "needs": list(needs), "base_url": base_url,
-                "webhook_url": webhook_url}
+        :func:`register_app` for a heartbeat thread.
+
+        base_url="auto" with `port`: Marcarr uses the address the call comes from. A
+        webhook_url that starts with "/" is joined to base_url."""
+        body: dict[str, Any] = {"name": name, "version": version, "needs": list(needs),
+                                "base_url": base_url, "webhook_url": webhook_url}
+        if port is not None:
+            body["port"] = port
         return Registration.model_validate(self.request("POST", "/apps/register", json=body))
+
+    def app_modules(self, name: str) -> AppModules:
+        """An app's modules as the register reply would say (its own apps:register key
+        may read this)."""
+        return AppModules.model_validate(self._get(f"/apps/{name}/modules"))
+
+    def remove_app(self, name: str) -> None:
+        """Forget an app (the person, or the app's own apps:register key)."""
+        self.request("DELETE", f"/apps/{name}")
+
+    def backfill(self) -> dict[str, Any]:
+        """Catch-up state and progress per module and per app."""
+        return dict(self._get("/backfill"))
 
     def apps(self) -> list[RegisteredApp]:
         return [RegisteredApp.model_validate(x) for x in self._get("/apps")]
@@ -863,6 +910,7 @@ def _first_register(c: MarcarrClient, manifest: dict[str, Any], retries: int | N
 def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL,
                  api_key: str | None = None, client: MarcarrClient | None = None,
                  version: str = "", base_url: str = "", webhook_url: str = "",
+                 port: int | None = None,
                  heartbeat: bool = False, interval: float | None = None,
                  timeout: float | None = None, retries: int | None = 3,
                  backoff: float = 1.0, max_backoff: float = 60.0,
@@ -895,6 +943,8 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
             c.timeout = timeout
     manifest: dict[str, Any] = {"name": name, "needs": list(needs), "version": version,
                                 "base_url": base_url, "webhook_url": webhook_url}
+    if port is not None:
+        manifest["port"] = port
     reply = _first_register(c, manifest, retries, backoff, max_backoff, retry_statuses)
     every = None
     if heartbeat:
@@ -905,7 +955,7 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
 
 
 __all__ = [
-    "ANALYSIS_FORMAT", "APIError", "AppHandle", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
+    "ANALYSIS_FORMAT", "APIError", "AppHandle", "AppModules", "AppProgress", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
     "AnalysisTitle", "AnalysisVideo", "CustomTag", "CustomTagDeleted", "CustomTagScope",
     "CutRange", "CutVersion", "Evidence", "EvidenceAt", "Face", "Job", "Line", "MarcarrClient",
     "ModuleInfo", "ModuleStatus", "Page", "RegisteredApp", "Registration", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
