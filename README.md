@@ -109,7 +109,8 @@ then `marcarr --config demo/config.yaml serve`, and `npm run dev` in `ui/`
 - `marcarr/routes/`: the v1 API. `ui/src/api/types.ts` is the contract.
 - `ui/`: React + Vite, built from the design in `docs/design/`.
 
-Connecting FansCut and Doblarr: [docs/CLIENTS.md](docs/CLIENTS.md).
+Connecting FansCut and Doblarr: [docs/CLIENTS.md](docs/CLIENTS.md). Building on Marcarr:
+[docs/API.md](docs/API.md) (embedding) and [docs/COMMON.md](docs/COMMON.md) (shared infrastructure).
 The plan: [docs/PLAN.md](docs/PLAN.md).
 
 ## Releases
