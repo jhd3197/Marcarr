@@ -7,6 +7,13 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Added
 
+- **`register_app` retries the first call.** Unreachable, timed out, `429` and `5xx` are
+  retried with backoff (`retries=3`, `backoff=1`, `max_backoff=60`; `retries=None` keeps
+  trying); refusals (`400`, `401`, `403`, `409`) are raised at once unless listed in
+  `retry_statuses`. New `timeout=` for every call, `AppHandle.last_heartbeat` and an
+  `on_reply` callback called with each reply.
+- `__version__` on dev is `0.3.0.dev0`.
+- APPS.md explains why a wrong key from Marcarr's own machine gets `401`.
 - **`ConfigBase` for other apps.** `ON_BAD_FILE = "reset"` (or `load(..., on_bad_file="reset")`)
   keeps an unreadable config as `<name>.corrupt-<stamp>.bak`, drops invalid values one by one
   (or loads the defaults), warns and lists what happened in `cfg.load_warnings`; the default

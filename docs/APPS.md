@@ -62,6 +62,13 @@ Rules:
   key may always register or refresh it.
 - An app installed inside Marcarr (below) cannot be registered over HTTP while installed (`409`).
 - `30` calls per minute per caller.
+- **A wrong key is `401`, even from Marcarr's own machine.** A call from loopback with *no*
+  key is allowed during setup and while `server.trust_localhost` is on, but a key that is
+  sent is always checked: an unknown or deleted key gets `401 unknown API key` (and, after
+  20 wrong keys a minute, `429`), never the keyless loopback access. So an app on the same
+  machine that keeps an old key in its settings fails loudly instead of quietly working
+  without one. Fix the key, or send none. A `403` means the key is valid but lacks the
+  scope (`apps:register` here): do not throw the key away.
 
 `GET /api/v1/apps` and `GET /api/v1/apps/{name}` (any key with a data scope) list what is
 registered.
@@ -154,8 +161,27 @@ if not app.reply.modules["scenes"].enabled:
 app.stop()                                  # or: with register_app(...) as app:
 ```
 
-The first registration raises `APIError` (bad key, refused URL, name taken). A failed
-heartbeat is logged, kept in `app.last_error` and tried again within 5 minutes.
+The first registration is retried when Marcarr cannot be reached, times out, answers
+`429` or fails with a `5xx`: up to `retries=3` times, waiting `backoff=1` second and
+doubling up to `max_backoff=60` (a `Retry-After` is honoured up to that cap). Pass
+`retries=None` to keep trying until it works, from a background thread, so an app that
+starts before Marcarr needs no loop of its own. A refusal is raised at once as `APIError`:
+`401` (wrong key), `403` (the key lacks `apps:register`), `409` (the name belongs to
+another key), `400` (a refused URL or a bad manifest); add statuses to `retry_statuses=`
+to retry them too. `timeout=` (seconds) applies to every call, heartbeats included.
+
+A failed heartbeat is logged, kept in `app.last_error` and tried again within 5 minutes.
+`app.last_heartbeat` is when the last reply came (UTC), `app.reply` is that reply, and
+`on_reply=` (or `app.on_reply = fn` later) is called with each reply, the first included,
+so the app can refresh what it shows about its modules. An exception in it is logged and
+does not stop the heartbeat.
+
+```python
+app = register_app("doblarr", needs, url=url, api_key=key, version=__version__,
+                   heartbeat=True, timeout=10, retries=None, max_backoff=300,
+                   on_reply=lambda r: status.update(r.modules))
+```
+
 `interval=` changes how often; `client=` reuses a `MarcarrClient`. Without `heartbeat=True`
 it registers once (`app.beat()` sends another). `MarcarrClient.register_app()`,
 `.apps()` and `.modules()` are the plain calls.
