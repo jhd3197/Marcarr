@@ -7,10 +7,11 @@ Subclass ConfigBase and describe the app in class variables:
         READ_ONLY = ("server.port",)                       # the settings API may not change
         SECRET_MAPS = ("ai.keys",)                         # dicts whose every value is secret
         OPAQUE = ("analysis.steps",)                       # dicts replaced whole, not merged
+        SECRET_TARGETS = {"plex.url": ("plex.token",)}     # a new URL needs its secret again
         plex: PlexCfg = Field(default_factory=PlexCfg)
 
     cfg = Config.load("config.yaml")
-    cfg.save("config.yaml")                 # atomic; env-provided values are not written
+    cfg.save("config.yaml")                 # atomic, mode 0600; env-provided values are not written
     cfg.masked()                            # secrets as "••••" for a settings page
     cfg = cfg.merge_update(body)            # a "••••" sent back keeps the stored secret
 
@@ -24,6 +25,7 @@ import copy
 import os
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError
@@ -85,6 +87,19 @@ def env_overrides(fields: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def url_origin(url: Any) -> str:
+    """scheme://host:port of a URL, lower case ("" for none), to tell servers apart."""
+    s = str(url or "").strip()
+    if not s:
+        return ""
+    try:
+        u = urlsplit(s if "://" in s else "http://" + s)
+        port = u.port or {"http": 80, "https": 443}.get(u.scheme, 0)
+    except ValueError:
+        return s.lower()
+    return f"{u.scheme}://{(u.hostname or '').lower()}:{port}"
+
+
 def read_yaml(p: Path) -> dict[str, Any]:
     """A YAML mapping from a file ({} when the file is missing or empty)."""
     if not p.is_file():
@@ -105,6 +120,10 @@ class ConfigBase(BaseModel):
     READ_ONLY: ClassVar[tuple[str, ...]] = ()
     SECRET_MAPS: ClassVar[tuple[str, ...]] = ()
     OPAQUE: ClassVar[tuple[str, ...]] = ()
+    # URL field -> the secrets sent to it. Pointing the URL at another server while
+    # keeping a stored secret (sent back masked) is refused: the secret must be typed
+    # again, so a settings change cannot ship a saved token to a new host.
+    SECRET_TARGETS: ClassVar[dict[str, tuple[str, ...]]] = {}
 
     # -- loading and saving -------------------------------------------------------------
     @classmethod
@@ -136,11 +155,38 @@ class ConfigBase(BaseModel):
         p = Path(path)
         data = self.dump()
         old = read_yaml(p) if p.is_file() else {}
-        for path_ in self.env_overrides():
+        env = self.env_overrides()
+        for path_ in env:
             d, leaf = dig(data, path_)
             prev = lookup(old, path_)
             d[leaf] = prev if isinstance(prev, str) else ""
-        atomic_write(p, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        # An env secret copied into a secret map (e.g. an AI key filed under its
+        # provider) is not written either; the file keeps its own, different value.
+        env_values = {v for v in env.values() if v}
+        for path_ in self.SECRET_MAPS:
+            d, leaf = dig(data, path_)
+            entries = d.get(leaf)
+            if not isinstance(entries, dict):
+                continue
+            prev_map = lookup(old, path_) if isinstance(lookup(old, path_), dict) else {}
+            for name, val in list(entries.items()):
+                if val in env_values:
+                    prev = prev_map.get(name)
+                    if isinstance(prev, str) and prev and prev not in env_values:
+                        entries[name] = prev
+                    else:
+                        del entries[name]
+        atomic_write(p, yaml.safe_dump(data, sort_keys=False, allow_unicode=True), mode=0o600)
+
+    def secret_values(self) -> list[str]:
+        """Every secret this config holds (for log and error scrubbing)."""
+        d = self.dump()
+        paths = self.secret_paths()
+        out = [lookup(d, p) for p in paths]
+        for p in self.SECRET_MAPS:
+            out += list((lookup(d, p) or {}).values())
+        out += [v for k, v in self.env_overrides().items() if k in paths]
+        return [v for v in out if isinstance(v, str) and v]
 
     # -- the settings API ---------------------------------------------------------------
     @classmethod
@@ -190,4 +236,17 @@ class ConfigBase(BaseModel):
                     dst[k] = copy.deepcopy(v)
 
         walk(merged, incoming, "")
+        self._check_secret_targets(merged, incoming)
         return type(self).parse(merged)
+
+    def _check_secret_targets(self, merged: dict[str, Any], incoming: dict[str, Any]) -> None:
+        current = self.dump()
+        for url_path, secrets in self.SECRET_TARGETS.items():
+            before, after = lookup(current, url_path), lookup(merged, url_path)
+            if not before or url_origin(before) == url_origin(after):
+                continue
+            for sp in secrets:
+                sent = lookup(incoming, sp)
+                if lookup(current, sp) and (sent is None or sent == MASK):
+                    raise ConfigError(f"{url_path} points at a different server: enter "
+                                      f"{sp} again (the saved one is only sent to the old address)")
