@@ -590,6 +590,17 @@ export const ENDPOINTS: Endpoint[] = [
     "response": "[\n  {\n    \"module\": \"tags\",\n    \"costly\": true,\n    \"settings\": false,\n    \"on\": false,\n    \"state\": \"needs_approval\",\n    \"detail\": \"Requested by fanscut. It costs AI money: allow it in Settings.\",\n    \"requested_by\": [\"fanscut\"],\n    \"waiting_for_approval\": [\"fanscut\"],\n    \"approved_for\": [],\n    \"backfill\": \"\"\n  }\n]"
   },
   {
+    "group": "Apps",
+    "method": "GET",
+    "path": "/backfill",
+    "title": "Catch-up status",
+    "scope": "read",
+    "params": [],
+    "example": "/backfill",
+    "body": null,
+    "response": "{\n  \"paused\": false,\n  \"in_window\": true,\n  \"open\": true,\n  \"at_once\": 1,\n  \"low_priority\": true,\n  \"window_start\": \"\",\n  \"window_end\": \"\",\n  \"queued\": 0,\n  \"running\": 0\n}"
+  },
+  {
     "group": "System",
     "method": "GET",
     "path": "/status",

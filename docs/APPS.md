@@ -104,6 +104,17 @@ What runs is what Settings has on **plus** what the active apps need:
   an app back from stale), Marcarr queues the current videos that lack it ("Analyse the
   library for scenes" in Activity), along with the steps it reads. No restart. A heartbeat with
   the same needs queues nothing.
+- **Catch-up never jumps the queue.** Those analyses run on their own lane, up to
+  `apps.backfill_at_once` at a time (default 1), separate from `analysis.at_once` (films you
+  start with Analyse, or when Plex adds one). A film you start always goes first: if the same
+  video was already waiting as catch-up, that job is promoted. Pause catch-up from Settings >
+  Connected apps (`POST /api/v1/backfill/pause` and `/resume`; the person only). Optional
+  quiet hours (`apps.backfill_window_start` / `backfill_window_end`, default off) start no new
+  catch-up outside the window; a job already running finishes. `apps.backfill_low_priority`
+  (default on) runs ffmpeg and the rest of the analysis at a lower OS priority (`nice` 10 on
+  Linux, `BELOW_NORMAL` on Windows) so a film you start is not slowed down. `GET /api/v1/backfill`
+  shows whether it is paused, inside the window, and how many jobs are queued. These settings
+  are also in Settings > Analysis.
 - **The AI limit.** A backfill leaves tags out while this month's AI spend is at
   `ai.monthly_limit` and shows "Backfill paused". The tags step also stops before the next
   video once the limit is reached. The backfill picks up again at the next heartbeat, a
@@ -122,6 +133,10 @@ apps:
   auto_approve_costly: false
   approved:
     tags: [fanscut]
+  backfill_at_once: 1
+  backfill_low_priority: true
+  backfill_window_start: ""   # "01:00" to only start catch-up in a window
+  backfill_window_end: ""
 ```
 
 ## From Python: `register_app()`

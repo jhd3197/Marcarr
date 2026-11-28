@@ -53,3 +53,23 @@ def approve(module: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  #
 @router.post("/modules/{module}/revoke", dependencies=[UI])
 def revoke(module: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     return core().modules.approve(module, str(body.get("app") or ""), False)
+
+
+@router.get("/backfill", dependencies=[READ])
+def backfill() -> dict[str, Any]:
+    """Catch-up for modules an app turned on: whether it is running, paused, or
+    waiting for its quiet hours, and how many of its jobs are queued."""
+    return core().modules.backfill_status()
+
+
+@router.post("/backfill/pause", dependencies=[UI])
+def pause_backfill() -> dict[str, Any]:
+    """Stop starting new catch-up analyses. Jobs already running finish. A film
+    the person queued is not affected."""
+    return core().modules.set_paused(True)
+
+
+@router.post("/backfill/resume", dependencies=[UI])
+def resume_backfill() -> dict[str, Any]:
+    return core().modules.set_paused(False)
+

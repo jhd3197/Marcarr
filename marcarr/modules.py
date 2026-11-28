@@ -14,6 +14,9 @@
   (a heartbeat, a settings change, or a restart) once there is room again.
 * An app that goes stale stops new work (its needs no longer turn modules on);
   what was found stays.
+* Backfill analyses run on their own lane (``apps.backfill_at_once``, default 1),
+  never in front of a film the person queued. Optional low OS priority for ffmpeg,
+  optional quiet hours, and a pause toggle: see ``backfill_status``.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ log = logging.getLogger("marcarr.modules")
 COSTLY = frozenset({"tags"})  # modules that spend AI money
 BACKFILLED = "apps.backfilled"  # kv: modules apps had turned on at the last sync
 PAUSED = "apps.backfill_paused"  # kv: modules whose backfill waits for AI budget
+STOPPED = "apps.backfill_stopped"  # kv: the person paused catch-up
 CACHE_SECONDS = 60.0
 
 
@@ -73,8 +77,11 @@ class Modules:
         return module not in COSTLY or a.auto_approve_costly or app in a.approved.get(module, [])
 
     def _compute(self) -> frozenset[str]:
-        return frozenset(m for m, apps in self.requested().items()
-                         if not self.forced_off(m) and any(self.approved(m, a) for a in apps))
+        return frozenset(
+            m
+            for m, apps in self.requested().items()
+            if not self.forced_off(m) and any(self.approved(m, a) for a in apps)
+        )
 
     def granted(self) -> frozenset[str]:
         """Modules that run because an active, allowed app needs them (cached a minute:
@@ -96,6 +103,53 @@ class Modules:
         limit = self.core.cfg.ai.monthly_limit
         return not limit or self.core.store.month_cost() < limit
 
+    # -- catch-up throttle ----------------------------------------------------------------
+    def backfill_open(self, lane: str | None = None) -> bool:
+        """The backfill lane may start a job: not paused, and inside the quiet-hours
+        window (empty window: any time). Other lanes are always open (the global
+        Activity pause is handled by the worker)."""
+        if lane is not None and lane != "backfill":
+            return True
+        if self.core.store.kv(STOPPED, False):
+            return False
+        from .config import in_daily_window
+
+        cfg = self.core.cfg.apps
+        return in_daily_window(cfg.backfill_window_start, cfg.backfill_window_end)
+
+    def backfill_status(self) -> dict[str, Any]:
+        cfg = self.core.cfg.apps
+
+        def _n(status: str) -> int:
+            row = self.core.db.one(
+                "SELECT COUNT(*) AS n FROM jobs WHERE lane = ? AND status = ?", ("backfill", status)
+            )
+            return int(row["n"]) if row else 0
+
+        queued, running = _n("queued"), _n("running")
+        from .config import in_daily_window
+
+        paused = bool(self.core.store.kv(STOPPED, False))
+        in_window = in_daily_window(cfg.backfill_window_start, cfg.backfill_window_end)
+        return {
+            "paused": paused,
+            "in_window": in_window,
+            "open": (not paused) and in_window,
+            "at_once": cfg.backfill_at_once,
+            "low_priority": cfg.backfill_low_priority,
+            "window_start": cfg.backfill_window_start,
+            "window_end": cfg.backfill_window_end,
+            "queued": queued,
+            "running": running,
+        }
+
+    def set_paused(self, paused: bool) -> dict[str, Any]:
+        self.core.store.set_kv(STOPPED, bool(paused))
+        worker = getattr(self.core, "worker", None)
+        if worker is not None:
+            worker.wake("backfill")
+        return self.backfill_status()
+
     def overview(self) -> list[dict[str, Any]]:
         """One entry per module, for Settings and GET /modules."""
         req = self.requested()
@@ -107,36 +161,53 @@ class Modules:
             apps = req.get(m, [])
             waiting = [a for a in apps if not self.approved(m, a)]
             info: dict[str, Any] = {
-                "module": m, "costly": m in COSTLY, "settings": self.user_on(m),
-                "requested_by": apps, "waiting_for_approval": waiting,
+                "module": m,
+                "costly": m in COSTLY,
+                "settings": self.user_on(m),
+                "requested_by": apps,
+                "waiting_for_approval": waiting,
                 "approved_for": list(self.core.cfg.apps.approved.get(m, [])),
-                "on": False, "state": "off", "detail": "",
+                "on": False,
+                "state": "off",
+                "detail": "",
                 "backfill": "paused" if m in paused else "",
             }
             if self.forced_off(m):
                 info["state"], info["detail"] = "forced_off", "Turned off in Settings"
             elif self.user_on(m) or m in granted:
                 info["on"], info["state"] = True, "on"
-                info["detail"] = "On in Settings" if self.user_on(m) else "On for " + ", ".join(
-                    a for a in apps if self.approved(m, a))
+                info["detail"] = (
+                    "On in Settings"
+                    if self.user_on(m)
+                    else "On for " + ", ".join(a for a in apps if self.approved(m, a))
+                )
                 no = stmod.unsupported(m, self.core.cfg, _with(caps, granted))
                 if no:
                     info["state"], info["detail"] = "unavailable", no[1]
             elif waiting:
                 info["state"] = "needs_approval"
-                info["detail"] = ("Requested by " + ", ".join(waiting)
-                                  + ". It costs AI money: allow it in Settings.")
+                info["detail"] = (
+                    "Requested by " + ", ".join(waiting) + ". It costs AI money: allow it in Settings."
+                )
             if m == "tags" and info["backfill"] == "paused":
-                info["detail"] += (" " if info["detail"] else "") + \
-                    "Backfill paused: this month's AI limit is reached."
+                info["detail"] += (
+                    " " if info["detail"] else ""
+                ) + "Backfill paused: this month's AI limit is reached."
             out.append(info)
         return out
 
     def for_app(self, needs: list[str]) -> dict[str, dict[str, Any]]:
         """The enablement part of a register reply, per module the app needs."""
         by = {i["module"]: i for i in self.overview()}
-        return {m: {"enabled": by[m]["on"] and by[m]["state"] == "on", "state": by[m]["state"],
-                    "detail": by[m]["detail"]} for m in needs if m in by}
+        return {
+            m: {
+                "enabled": by[m]["on"] and by[m]["state"] == "on",
+                "state": by[m]["state"],
+                "detail": by[m]["detail"],
+            }
+            for m in needs
+            if m in by
+        }
 
     # -- the person's choices --------------------------------------------------------------
     def approve(self, module: str, app: str, allow: bool = True) -> dict[str, Any]:
@@ -183,8 +254,7 @@ class Modules:
         if paused - granted:
             store.set_kv(PAUSED, sorted(paused & granted))
         if todo:
-            worker.submit("backfill", "Analyse the library for " + ", ".join(todo),
-                          {"modules": todo})
+            worker.submit("backfill", "Analyse the library for " + ", ".join(todo), {"modules": todo})
             log.info("apps need %s: backfill queued", ", ".join(todo))
         return todo
 
@@ -200,8 +270,9 @@ class Modules:
         core, store = self.core, self.core.store
         self.forget()
         on = self.granted()
-        mods = [m for m in STEPS if m in (payload.get("modules") or []) and
-                (m in on or self.user_on(m))]  # an app that went stale: no new work
+        mods = [
+            m for m in STEPS if m in (payload.get("modules") or []) and (m in on or self.user_on(m))
+        ]  # an app that went stale: no new work
         exclude: set[str] = set()
         paused = set(store.kv(PAUSED, []) or [])
         costly = [m for m in mods if m in COSTLY]
@@ -233,14 +304,17 @@ class Modules:
 
             for m in mods:
                 add(m)
-            if want and core.pipeline.submit(v["id"], [s for s in STEPS if s in want],
-                                             exclude=exclude)["queued"]:
+            if (
+                want
+                and core.pipeline.submit(
+                    v["id"], [s for s in STEPS if s in want], exclude=exclude, backfill=True
+                )["queued"]
+            ):
                 n += 1
         msg = f"{n} videos queued for {', '.join(mods) or 'nothing'}"
         if exclude & set(costly):
             msg += "; tags wait for AI budget (monthly limit reached)"
-        return {"queued": n, "modules": mods, "paused": sorted(exclude & set(costly)),
-                "message": msg}
+        return {"queued": n, "modules": mods, "paused": sorted(exclude & set(costly)), "message": msg}
 
 
 def _with(caps: stmod.Caps, granted: frozenset[str]) -> stmod.Caps:

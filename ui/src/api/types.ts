@@ -394,6 +394,18 @@ export interface RegisteredApp {
 }
 
 // GET /modules: whether each analysis module runs, and why
+export interface BackfillStatus {
+  paused: boolean;
+  in_window: boolean;
+  open: boolean; // not paused and inside the quiet-hours window (or no window)
+  at_once: number;
+  low_priority: boolean;
+  window_start: string;
+  window_end: string;
+  queued: number;
+  running: number;
+}
+
 export interface ModuleInfo {
   module: Step;
   costly: boolean; // spends AI money (tags): an app needs the person's OK
@@ -437,7 +449,14 @@ export interface Settings {
   general: { theme: 'dark' | 'light' | 'system'; language: 'en' | 'es'; clock: '24h' | '12h' };
   analysis: { steps: Record<Step, boolean>; at_once: 1 | 2 | 4; window_start: string; window_end: string; on_new: boolean; transcribe: boolean; shot_pieces: 1 | 2 | 4 | 8; hwaccel: string };
   server: { require_key: boolean; data_dir: string };
-  apps?: { auto_approve_costly: boolean; approved: Record<string, string[]> };
+  apps: {
+    auto_approve_costly: boolean;
+    approved: Record<string, string[]>;
+    backfill_at_once: 1 | 2 | 4;
+    backfill_low_priority: boolean;
+    backfill_window_start: string; // "" = any time
+    backfill_window_end: string;
+  };
 }
 
 export interface PlexLibrary {
