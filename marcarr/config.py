@@ -49,10 +49,15 @@ class ServerCfg(BaseModel):
     host: str = "127.0.0.1"
     port: int = 7470
     data_dir: str = "data"
-    # False: the web UI and anyone on the network may call the API without a key
-    # (a key, when sent, still limits what the caller may do). True: every API
-    # call from outside this machine needs a key.
+    # Before 0.2.0: whether calls from other machines needed a key. Now they always do
+    # (an app key, the admin key or a web session); kept so old files still load.
     require_key: bool = False
+    # Calls from this machine itself (loopback, not through a proxy) need no key once
+    # setup is done. False: they sign in like everyone else. Only config.yaml changes this.
+    trust_localhost: bool = True
+    # Reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the real caller. Also
+    # MARCARR_TRUSTED_PROXIES. Only config.yaml changes this.
+    trusted_proxies: list[str] = Field(default_factory=list)
     public_url: str = ""  # how other apps reach Marcarr, for links in webhooks
     # Host names served besides loopback, private IPs and LAN names (see security.py):
     # the domain of a reverse proxy, a public IP. "*" serves any Host. Also
@@ -158,6 +163,7 @@ class FFmpegCfg(BaseModel):
 
 
 READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "server.allowed_hosts",
+                  "server.trust_localhost", "server.trusted_proxies",
                   "server.outbound_allow",
                   "ffmpeg.binary",
                   "ffmpeg.probe_binary")

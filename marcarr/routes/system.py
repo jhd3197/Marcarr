@@ -24,6 +24,12 @@ router = APIRouter()
 
 
 # -- status ----------------------------------------------------------------------------
+@router.get("/health")
+def health() -> dict[str, Any]:
+    """Is it up? Open to anyone (health checks, the setup screen); says nothing else."""
+    return {"ok": True, "version": __version__}
+
+
 @router.get("/status", dependencies=[READ])
 def status() -> dict[str, Any]:
     c = core()

@@ -38,6 +38,8 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 LOOPBACK_NAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost"})
 LAN_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localdomain", ".localhost")
 ENV_ALLOWED_HOSTS = "MARCARR_ALLOWED_HOSTS"
+ENV_TRUSTED_PROXIES = "MARCARR_TRUSTED_PROXIES"
+FORWARD_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
 
 
 def hostname(host_header: str) -> str:
@@ -214,8 +216,63 @@ def rate_limit(name: str, burst: int, per_seconds: float) -> Callable[..., None]
     return check
 
 
+# -- who is calling ---------------------------------------------------------------
+_trusted: tuple[str, ...] = ()
+
+
+def set_trusted_proxies(proxies: Iterable[str]) -> None:
+    """Reverse proxies (IPs or CIDRs) whose X-Forwarded-For is believed."""
+    global _trusted
+    _trusted = tuple(p.strip() for p in proxies if p and p.strip())
+
+
+def trusted_proxies() -> list[str]:
+    env = [p.strip() for p in os.environ.get(ENV_TRUSTED_PROXIES, "").split(",") if p.strip()]
+    return [*_trusted, *env]
+
+
+def in_networks(addr: str, nets: Iterable[str]) -> bool:
+    ip = _ip(addr)
+    if ip is None:
+        return False
+    for n in nets:
+        try:
+            if ip in ipaddress.ip_network(n, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "?"
+    """The caller's address: the peer, or, when the peer is a trusted proxy, the last
+    address in X-Forwarded-For (or X-Real-IP) that is not a trusted proxy."""
+    peer = request.client.host if request.client else "?"
+    trusted = trusted_proxies()
+    if not trusted or not in_networks(peer, trusted):
+        return peer
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    for h in reversed(hops):
+        if not in_networks(h, trusted):
+            return h
+    real = request.headers.get("x-real-ip", "").strip()
+    return real or (hops[0] if hops else peer)
+
+
+def is_local(request: Request) -> bool:
+    """Does the request come from this machine itself (loopback), not through a proxy?
+
+    A loopback peer that sends forwarding headers is a reverse proxy on this machine,
+    passing on someone else's request: it is not local unless it is a trusted proxy
+    and the address it forwards is loopback."""
+    peer = request.client.host if request.client else ""
+    forwarded = any(request.headers.get(h) for h in FORWARD_HEADERS)
+    if forwarded and not in_networks(peer, trusted_proxies()):
+        return False
+    addr = client_ip(request)
+    if addr == "testclient":  # Starlette's TestClient
+        return True
+    return is_loopback_name(addr)
 
 
 def reset_rate_limits() -> None:

@@ -549,7 +549,7 @@ def person_faces(pid: str, confirmed: bool | None = None) -> dict[str, Any]:
     return {"total": len(rows), "items": [views().face_view(f) for f in rows]}
 
 
-@router.get("/people/{pid}/photo", dependencies=[MEDIA_LIMIT])
+@router.get("/people/{pid}/photo", dependencies=[READ, MEDIA_LIMIT])
 def person_photo(pid: str) -> Response:
     c = core()
     p = c.store.person(pid)
@@ -636,7 +636,7 @@ def bulk_faces(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B00
     return {"changed": n}
 
 
-@router.get("/faces/{fid}/crop.jpg", dependencies=[MEDIA_LIMIT])
+@router.get("/faces/{fid}/crop.jpg", dependencies=[READ, MEDIA_LIMIT])
 def face_crop(fid: str) -> Response:
     f = core().store.face(fid)
     out = cache_path("faces", fid, f["at"], f["box"])
