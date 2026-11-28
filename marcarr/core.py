@@ -13,6 +13,7 @@ import requests
 from . import config as cfgmod
 from .auth import Keys
 from .common.clients.plex import PlexClient
+from .common.redact import set_secrets
 from .common.urlguard import UnsafeURL, check_url
 from .config import Config
 from .db import Database
@@ -27,6 +28,7 @@ log = logging.getLogger("marcarr")
 class Core:
     def __init__(self, cfg: Config, cfg_path: Path | str | None = None, *, start_worker: bool = True):
         self.cfg = cfg
+        set_secrets(cfg.secret_values())
         self.cfg_path = Path(cfg_path) if cfg_path else cfgmod.default_path()
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(cfg.db_path)
@@ -82,6 +84,7 @@ class Core:
         with self._lock:
             cfgmod.save(new, self.cfg_path)
             self.cfg = new
+            set_secrets(new.secret_values())
             self._caps = None
             self._plex = None
 

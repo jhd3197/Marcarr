@@ -7,6 +7,8 @@ import logging.handlers
 import os
 from pathlib import Path
 
+from .redact import RedactFilter
+
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -20,6 +22,7 @@ def level_from_env(var: str, default: int = logging.INFO) -> int:
 def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool = False,
           max_bytes: int = 5_000_000, backups: int = 3) -> None:
     """Console logging, plus <data_dir>/<name>.log (rotating) when data_dir is given.
+    Both scrub registered secrets (see redact.py).
 
     Calling it again adds nothing twice, so tests and re-entrant CLIs are safe."""
     root = logging.getLogger()
@@ -29,6 +32,7 @@ def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool =
     if not any(getattr(h, tag, "") == "console" for h in root.handlers):
         console = logging.StreamHandler()
         console.setFormatter(fmt)
+        console.addFilter(RedactFilter())
         setattr(console, tag, "console")
         root.addHandler(console)
     if data_dir is None or any(getattr(h, tag, "") == "file" for h in root.handlers):
@@ -38,5 +42,6 @@ def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool =
     fh = logging.handlers.RotatingFileHandler(folder / f"{name}.log", maxBytes=max_bytes,
                                               backupCount=backups, encoding="utf-8")
     fh.setFormatter(fmt)
+    fh.addFilter(RedactFilter())
     setattr(fh, tag, "file")
     root.addHandler(fh)

@@ -87,6 +87,11 @@ def test_plex(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     url = str(body.get("url") or c.cfg.plex.url).strip()
     token = str(body.get("token") or "")
     if not token or token == cfgmod.MASK:
+        # The saved token only ever goes to the saved address: testing another
+        # server needs its token typed in, so a test cannot leak the stored one.
+        if url and cfgmod.url_origin(url) != cfgmod.url_origin(c.cfg.plex.url):
+            return {"ok": False, "name": "", "libraries": [],
+                    "error": "Enter the token again to test a different server address"}
         token = c.cfg.plex.token
     if not url or not token:
         return {"ok": False, "name": "", "libraries": [], "error": "Give the server address and a token"}
