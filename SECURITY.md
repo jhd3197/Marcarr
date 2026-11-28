@@ -25,6 +25,8 @@ Marcarr is a self-hosted, single-user app for a trusted network.
   Connected apps if it leaks: every other signed-in browser is signed out.
 - Give each connected app (FansCut, Doblarr, an MCP client) its own API key with only the
   scopes it needs (`read`, `propose`, `review`, `run`), from Settings > Connected apps.
+- `apps:register` lets an app announce itself (`POST /api/v1/apps/register`) and nothing
+  else: not even reading. A key with only that scope is safe to leave in a container's env.
 
 ## Signing in (since 0.2.0)
 
@@ -33,7 +35,7 @@ Who may use Marcarr:
 | Caller | Gets in with |
 |---|---|
 | A browser or script on another machine | the **admin key** (`X-Api-Key` or `Authorization: Bearer`), or a web session made with it |
-| A connected app | its **app key**, held to its scopes (every key may read; settings, keys, webhooks and backups need the admin key) |
+| A connected app | its **app key**, held to its scopes (every data key may read, an `apps:register`-only key may not; settings, keys, webhooks and backups need the admin key) |
 | This machine itself (loopback, not through a proxy) | nothing, unless `server.trust_localhost: false` |
 
 **First run.** Until there is an admin key only this machine gets in. The setup screen makes

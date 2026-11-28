@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 
+from ..auth import DATA_SCOPES, REGISTER
 from ..common.errors import MarcarrError, NotFoundError
 from ..common.security import RateLimited, client_ip, is_local, rate_limit, take
 from ..common.urlguard import check_url
@@ -89,7 +90,8 @@ def scope(name: str | None) -> Callable[[Request], Any]:
 
     Who may do what:
 
-    * an app key (X-Api-Key / Bearer): its scopes (every key may read), never *None*;
+    * an app key (X-Api-Key / Bearer): its scopes (any data scope may read; an
+      ``apps:register``-only key may only register), never *None*;
     * the admin key, or a web session made from it: everything;
     * no key, from this machine itself: everything during setup, and afterwards while
       ``server.trust_localhost`` is on;
@@ -111,7 +113,8 @@ def scope(name: str | None) -> Callable[[Request], Any]:
             if name is None:
                 raise HTTPException(403, "this needs the Marcarr web page (or the admin key), "
                                          "not an app key")
-            if name not in who["scopes"] and name != "read":
+            may_read = bool(DATA_SCOPES & set(who["scopes"]))
+            if name not in who["scopes"] and not (name == "read" and may_read):
                 raise HTTPException(403, f"this key may not {name}")
             request.state.app_name = who["name"]
             return who
@@ -127,6 +130,7 @@ PROPOSE = Depends(scope("propose"))
 REVIEW = Depends(scope("review"))
 RUN = Depends(scope("run"))
 UI = Depends(scope(None))
+REGISTER_APP = Depends(scope(REGISTER))
 
 # Rate limits per client, for calls that start real work, spend money or mint keys.
 KEYS_LIMIT = Depends(rate_limit("keys", 10, 60))

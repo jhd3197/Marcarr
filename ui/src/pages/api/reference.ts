@@ -1,7 +1,7 @@
 // The v1 API as documentation data (from docs/design/api/logic.js). Static on purpose:
 // it documents what other apps call, so it changes only with the API itself.
 
-export type Scope = 'read' | 'propose' | 'review' | 'run';
+export type Scope = 'read' | 'propose' | 'review' | 'run' | 'apps:register';
 
 export interface Endpoint {
   group: string;
@@ -557,6 +557,28 @@ export const ENDPOINTS: Endpoint[] = [
     "response": "{\n  \"place\": {\n    \"id\": \"hogwarts/great-hall\",\n    \"name\": \"Great Hall\",\n    \"inside\": \"hogwarts\",\n    \"implies\": [\n      \"Castle\",\n      \"School\"\n    ]\n  },\n  \"total\": 9,\n  \"items\": [\n    {\n      \"title\": \"movie:tmdb:671\",\n      \"video\": \"7c9e21ab\",\n      \"scene\": 47,\n      \"start\": 2892.0,\n      \"end\": 3147.0\n    }\n  ]\n}"
   },
   {
+    "group": "Apps",
+    "method": "POST",
+    "path": "/apps/register",
+    "title": "Register an app (and its heartbeat)",
+    "scope": "apps:register",
+    "params": [],
+    "example": "/apps/register",
+    "body": "{\n  \"name\": \"doblarr\",\n  \"version\": \"1.4.0\",\n  \"base_url\": \"http://doblarr:8080\",\n  \"webhook_url\": \"http://doblarr:8080/hooks/marcarr\",\n  \"needs\": [\"subtitles\", \"scenes\"]\n}",
+    "response": "{\n  \"app\": {\n    \"name\": \"doblarr\",\n    \"status\": \"active\",\n    \"needs\": [\"subtitles\", \"scenes\"]\n  },\n  \"modules\": {\n    \"subtitles\": { \"status\": \"available\" },\n    \"scenes\": { \"status\": \"available\" }\n  },\n  \"heartbeat_seconds\": 21600\n}"
+  },
+  {
+    "group": "Apps",
+    "method": "GET",
+    "path": "/apps",
+    "title": "Registered apps",
+    "scope": "read",
+    "params": [],
+    "example": "/apps",
+    "body": null,
+    "response": "[\n  {\n    \"name\": \"doblarr\",\n    \"version\": \"1.4.0\",\n    \"source\": \"http\",\n    \"status\": \"active\",\n    \"needs\": [\"subtitles\", \"scenes\"],\n    \"last_seen\": \"2026-11-28T15:00:00\"\n  }\n]"
+  },
+  {
     "group": "System",
     "method": "GET",
     "path": "/status",
@@ -610,6 +632,7 @@ export const USERS: Record<Scope, string[]> = {
   propose: ['FansCut', 'Doblarr', 'MCP clients'],
   review: ['The review pages'],
   run: ['FansCut'],
+  'apps:register': ['FansCut', 'Doblarr'],
 };
 
 export const TOOLS: { name: string; what: string; path: string; scope: Scope }[] = [

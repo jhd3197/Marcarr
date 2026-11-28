@@ -373,11 +373,24 @@ export interface ApiKey {
   id: string;
   name: string; // "FansCut"
   prefix: string; // first characters, the rest is hidden
-  scopes: ('read' | 'propose' | 'review' | 'run')[];
+  scopes: ('read' | 'propose' | 'review' | 'run' | 'apps:register')[];
   created_at: string;
   last_used: string | null;
   key?: string; // only right after creating it
   admin?: boolean; // the admin key (Settings > Connected apps > Admin key)
+}
+
+/** An app that registered with Marcarr (POST /apps/register) or is installed in it. */
+export interface RegisteredApp {
+  name: string; // "fanscut"
+  version: string;
+  needs: string[]; // analysis modules: shots, subtitles, scenes, signals, cast, faces, tags
+  base_url: string;
+  webhook_url: string;
+  source: 'http' | 'entry_point'; // over HTTP, or a Python package installed with Marcarr
+  status: 'active' | 'stale'; // stale: no heartbeat for 7 days (or uninstalled)
+  first_seen: string;
+  last_seen: string;
 }
 
 export interface Webhook {

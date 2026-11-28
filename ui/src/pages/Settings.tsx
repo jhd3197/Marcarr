@@ -14,6 +14,7 @@ import { useToast } from '../lib/toast';
 import AiTest from './settings/AiTest';
 import ModelSelector, { useModels } from './settings/ModelSelector';
 import { Apps } from './settings/Apps';
+import { Registered } from './settings/Registered';
 import { Places, type PlaceSources } from './settings/Places';
 import { Webhooks } from './settings/Webhooks';
 import { copyText, errText } from './settings/util';
@@ -375,7 +376,7 @@ export default function Settings() {
             </section>
           ) : null}
 
-          {sec === 'apps' ? <Apps /> : null}
+          {sec === 'apps' ? <><Apps /><Registered /></> : null}
 
           {sec === 'general' ? (
             <section aria-labelledby="s-gen">
