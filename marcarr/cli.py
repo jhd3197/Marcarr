@@ -55,6 +55,15 @@ def main(argv: list[str] | None = None) -> int:
         mcp_serve(args.url or f"http://127.0.0.1:{cfg.server.port}")
         return 0
 
+    if cmd in ("serve", "analyse"):
+        from .deps import MissingDependencies, require_analysis
+
+        try:
+            require_analysis(f"marcarr {cmd}")
+        except MissingDependencies as exc:
+            print(exc, file=sys.stderr)
+            return 2
+
     cfg = cfgmod.load(cfg_path)
     _logging(cfg.data_dir, args.verbose)
 

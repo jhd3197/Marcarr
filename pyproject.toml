@@ -27,14 +27,20 @@ dependencies = [
     "pydantic>=2",
     "PyYAML>=6.0",
     "requests>=2.31",
+]
+
+[project.optional-dependencies]
+# What the app needs to analyse video and run the web UI: `marcarr serve` and
+# `marcarr analyse` stop with a clear message without it. A plain `pip install marcarr`
+# is enough for marcarr.common, marcarr.client and marcarr.api.
+analysis = [
     "numpy>=1.26",
     "pillow>=10.1",
     "prompture[media,openai]>=1.19.2",
 ]
-
-[project.optional-dependencies]
 faces = ["opencv-python-headless>=4.8"]  # who is on screen: YuNet + SFace
 mcp = ["prompture[mcp]>=1.19.2", "httpx>=0.27"]  # `marcarr mcp`
+all = ["marcarr[analysis,faces,mcp]"]  # the full app: Docker image, Windows bundle
 dev = [
     "pytest>=8",
     "httpx>=0.27",
