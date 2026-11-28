@@ -12,7 +12,19 @@ from ..common.errors import MarcarrError, NotFoundError
 from ..stages import vocab
 from ..store import clean_range, slug
 from ..views import FAMILY_NAMES, SUBJECTIVE, source_kind, tag_family, tag_id
-from .common import PROPOSE, READ, REVIEW, UI, cache_path, core, fetch_image, frame_file, once, views
+from .common import (
+    MEDIA_LIMIT,
+    PROPOSE,
+    READ,
+    REVIEW,
+    UI,
+    cache_path,
+    core,
+    fetch_image,
+    frame_file,
+    once,
+    views,
+)
 
 router = APIRouter()
 
@@ -537,7 +549,7 @@ def person_faces(pid: str, confirmed: bool | None = None) -> dict[str, Any]:
     return {"total": len(rows), "items": [views().face_view(f) for f in rows]}
 
 
-@router.get("/people/{pid}/photo")
+@router.get("/people/{pid}/photo", dependencies=[MEDIA_LIMIT])
 def person_photo(pid: str) -> Response:
     c = core()
     p = c.store.person(pid)
@@ -624,7 +636,7 @@ def bulk_faces(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B00
     return {"changed": n}
 
 
-@router.get("/faces/{fid}/crop.jpg")
+@router.get("/faces/{fid}/crop.jpg", dependencies=[MEDIA_LIMIT])
 def face_crop(fid: str) -> Response:
     f = core().store.face(fid)
     out = cache_path("faces", fid, f["at"], f["box"])

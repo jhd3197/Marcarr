@@ -6,6 +6,8 @@ server:
   port: 7470
   data_dir: data          # database, caches, face models, log
   require_key: false      # true: calls from other machines need an API key
+  allowed_hosts: []       # host names besides localhost, LAN IPs and LAN names, e.g.
+                          # [marcarr.example.com] behind a reverse proxy; or MARCARR_ALLOWED_HOSTS
 
 plex:
   url: http://127.0.0.1:32400

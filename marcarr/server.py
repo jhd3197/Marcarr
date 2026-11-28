@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import __version__
 from .common.errors import ConfigError, MarcarrError, NotFoundError
+from .common.security import GuardMiddleware
 from .core import Core
 from .routes import common, cuts, review, system, titles
 
@@ -34,6 +35,10 @@ def create_app(core: Core, *, start_worker: bool = False) -> FastAPI:
 
     app = FastAPI(title="Marcarr", version=__version__, lifespan=lifespan,
                   docs_url="/api/v1/docs", openapi_url="/api/v1/openapi.json", redoc_url=None)
+
+    # Host check (DNS rebinding), cross-site blocking and security headers on
+    # every request, the UI's files included.
+    app.add_middleware(GuardMiddleware, get_allowed=lambda: core.cfg.server.allowed_hosts)
 
     @app.exception_handler(NotFoundError)
     async def _nf(_r: Request, exc: NotFoundError) -> JSONResponse:

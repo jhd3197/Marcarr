@@ -50,6 +50,9 @@ Or with Compose: download [docker-compose.yml](docker-compose.yml), edit the med
   the container's in Settings > Plex.
 - Secrets can come from the environment: `MARCARR_PLEX_TOKEN`, `MARCARR_AI_API_KEY`,
   `MARCARR_TMDB_API_KEY` (each also as `..._FILE` for Docker secrets).
+- Marcarr answers only to host names that cannot be someone else's domain: `localhost`, LAN IPs,
+  single-word names like `marcarr` and LAN names like `nas.local`. Behind a reverse proxy or on a
+  public IP, list the name in `MARCARR_ALLOWED_HOSTS` (comma-separated), or you get HTTP 421.
 - Images are `linux/amd64` and `linux/arm64`. Tags: `latest`, `0.1.2` and `0.1` for each release.
   To build it yourself: `docker compose up -d --build`.
 
