@@ -156,7 +156,7 @@ def _custom_body(body: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
-@router.post("/tags/mine", dependencies=[UI])
+@router.post("/tags/mine", dependencies=[PROPOSE])
 def add_custom_tag(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     row = core().store.add_custom_tag(body.get("name"), tag_id=body.get("id"), **_custom_body(body))
     return _custom_view(row)

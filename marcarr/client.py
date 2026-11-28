@@ -641,7 +641,7 @@ class MarcarrClient:
     def delete_tag(self, tid: str) -> None:
         self.request("DELETE", f"/tags/{tid}")
 
-    # -- My tags (the person's own list: the admin key or a web session) -----------------
+    # -- My tags (the person's own list) ------------------------------------------------
     def my_tags(self) -> list[CustomTag]:
         """The custom tags ("My tags"), retired ones included. Any key may read them."""
         return [CustomTag.model_validate(x) for x in self._get("/tags").get("mine") or []]
@@ -650,7 +650,8 @@ class MarcarrClient:
                    hint: str = "", see: Sequence[str] = (), hear: Sequence[str] = (),
                    scope: str | None = None) -> CustomTag:
         """Add a tag to "My tags". scope: a movie's or show's title id (None: the whole
-        library). Needs the admin key: an app key gets 403."""
+        library). Needs the admin key or the "propose" scope (PATCH and DELETE stay
+        admin-only: an app key gets 403)."""
         body: dict[str, Any] = {"name": name, "hint": hint, "see": list(see),
                                 "hear": list(hear), "scope": scope}
         if id is not None:

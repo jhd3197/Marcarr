@@ -266,13 +266,39 @@ def test_custom_tags_create_edit_and_scope(client, core, analysed) -> None:
     assert client.post("/api/v1/tags/Stapler%20gag/label", json={"label": True}).json() == {"tag": "running-gag", "label": True}
     assert client.post("/api/v1/collections", json={"name": "Gags", "tags": ["Stapler gag"]}).json()["tags"] == ["running-gag"]
 
-    # a key may read them, only the web page changes them
+    # a key may read them; only propose (or the person) may add; edits stay with the person
     key = client.post("/api/v1/keys", json={"name": "App", "scopes": ["read", "review"]}).json()["key"]
     h = {"X-Api-Key": key}
     assert len(client.get("/api/v1/tags", headers=h).json()["mine"]) == 2
     assert client.post("/api/v1/tags/mine", headers=h, json={"name": "X"}).status_code == 403
     assert client.patch("/api/v1/tags/mine/catchphrase", headers=h, json={"name": "X"}).status_code == 403
     assert client.delete("/api/v1/tags/mine/catchphrase", headers=h).status_code == 403
+
+
+def test_propose_may_add_a_custom_tag_but_not_edit_or_delete(client, core) -> None:
+    """FansCut posts /tags/mine with an app key (propose). Everything else on that
+    family stays with the person (admin key or the web page)."""
+    propose = {"X-Api-Key": core.keys.add("fanscut", ["read", "propose"])["key"]}
+    r = client.post("/api/v1/tags/mine", headers=propose, json={"name": "Stinger", "hint": "after the credits"})
+    assert r.status_code == 200, r.text
+    tag = r.json()
+    assert tag["id"] == "stinger" and tag["name"] == "Stinger" and tag["custom"]
+    listed = client.get("/api/v1/tags", headers=propose).json()["mine"]
+    assert listed[0]["id"] == "stinger"
+    denied = client.patch(f"/api/v1/tags/mine/{tag['id']}", headers=propose, json={"name": "X"})
+    assert denied.status_code == 403
+    denied = client.delete(f"/api/v1/tags/mine/{tag['id']}", headers=propose)
+    assert denied.status_code == 403
+    # the person may still edit and delete what the app added
+    edited = client.patch(f"/api/v1/tags/mine/{tag['id']}", json={"hint": "end credits"})
+    assert edited.json()["hint"] == "end credits"
+    gone = client.delete(f"/api/v1/tags/mine/{tag['id']}")
+    assert gone.json()["deleted"]
+
+    for scopes in (["read"], ["review"], ["run"], ["apps:register"], ["read", "review", "run"]):
+        h = {"X-Api-Key": core.keys.add("app-" + "-".join(scopes), scopes)["key"]}
+        r = client.post("/api/v1/tags/mine", headers=h, json={"name": "Nope"})
+        assert r.status_code == 403, scopes
 
 
 def test_custom_tags_are_validated(client, core) -> None:

@@ -44,6 +44,9 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Changed
 
+- **`POST /tags/mine` accepts the `propose` scope.** FansCut (and any app key with
+  `propose`) can add a custom tag. Editing and deleting "My tags" stay with the person
+  (admin key or the web page); other app scopes still get 403.
 - **Fewer retyped secrets.** Changing only the port or path of the Plex address or the AI base
   URL keeps the saved token or key. A different host, or http↔https, still needs it typed
   again, as in 0.2.0. (`marcarr.common.config.same_server` / `url_server`.)
