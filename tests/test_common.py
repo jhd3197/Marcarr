@@ -361,3 +361,24 @@ def test_old_import_paths_still_work():
     assert P1 is PlexClient and B1 is BaseClient and E1 is MarcarrError
     assert lane_of("analyse") == "heavy" and "compare" in HEAVY and dumps({"a": 1}) == '{"a":1}'
     assert issubclass(MJobStore, JobStore)
+
+
+@responses.activate
+def test_plex_set_labels_adds_and_removes_only_ours():
+    responses.put(f"{PLEX}/library/metadata/42", body="")
+    PlexClient(PLEX, "tok").set_labels("42", 1, ["marcarr:snow", "marcarr:train"], ["marcarr:old"])
+    from urllib.parse import parse_qs, urlsplit
+    q = parse_qs(urlsplit(responses.calls[0].request.url).query)
+    assert q["type"] == ["1"] and q["id"] == ["42"]
+    assert q["label[0].tag.tag"] == ["marcarr:snow"] and q["label[1].tag.tag"] == ["marcarr:train"]
+    assert q["label[].tag.tag-"] == ["marcarr:old"]
+
+
+def test_old_imports_are_the_shared_classes():
+    import marcarr
+    from marcarr.clients.plex import PlexClient as OldPlex
+    from marcarr.common.errors import MarcarrError
+    from marcarr.errors import MarcarrError as OldError
+    assert OldPlex is PlexClient and OldError is MarcarrError
+    from pathlib import Path
+    assert (Path(marcarr.__file__).parent / "py.typed").is_file()

@@ -69,12 +69,12 @@ def list_titles(type: str | None = None, analysed: bool | None = None, q: str = 
                 filter: str = "all", page: int = 1, per_page: int = PER_PAGE,
                 parent: str | None = None, season: int | None = None) -> dict[str, Any]:
     if parent:
-        where, args = "parent_id = ?", [parent]
+        where, args = "parent_id = ?", list[Any]([parent])
         if season is not None:
             where += " AND season = ?"
             args.append(season)
     else:
-        where, args = "type IN ('movie', 'show')", []
+        where, args = "type IN ('movie', 'show')", list[Any]()
     if type in ("movie", "show", "episode"):
         where += " AND type = ?"
         args.append(type)

@@ -97,7 +97,7 @@ class Library:
                     and (not wanted or s["key"] in wanted)]
         seen: set[str] = set()
         new_videos: list[str] = []
-        stats = {"movies": 0, "shows": 0, "episodes": 0, "videos": 0, "unreadable": 0}
+        stats: dict[str, Any] = {"movies": 0, "shows": 0, "episodes": 0, "videos": 0, "unreadable": 0}
         for si, sec in enumerate(sections):
             ctx.check()
             if sec["type"] == "movie":
@@ -241,7 +241,7 @@ class Library:
             ctx.progress(i / max(1, len(titles)), t["name"])
             mine = {prefix + x for x in by_title.get(t["id"], set())}
             try:
-                meta = self.core.plex().metadata(str(t["plex_key"])) if self.core.plex() else {}
+                meta = plex.metadata(str(t["plex_key"]))
             except MarcarrError:
                 continue
             have = {str(lb.get("tag")) for lb in meta.get("Label") or []}
