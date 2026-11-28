@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .common.config import (  # noqa: F401 - re-exported
     MASK,
+    Caller,
     ConfigBase,
     Secret,
     url_origin,  # noqa: F401 - re-exported
@@ -23,6 +24,7 @@ from .common.config import (  # noqa: F401 - re-exported
 from .common.config import dig as _dig  # noqa: F401 - old name
 from .common.config import read_yaml as _read_raw  # noqa: F401 - old name
 from .common.errors import ConfigError  # noqa: F401 - re-exported
+from .common.net import NetworkCfg
 
 ENV_FIELDS = {
     "MARCARR_PLEX_URL": "plex.url",
@@ -30,6 +32,7 @@ ENV_FIELDS = {
     "MARCARR_AI_API_KEY": "ai.api_key",
     "MARCARR_TMDB_API_KEY": "catalogues.tmdb_api_key",
     "MARCARR_DATA_DIR": "server.data_dir",
+    "MARCARR_PROXY": "network.proxy",
 }
 
 STEPS = ("shots", "subtitles", "scenes", "signals", "cast", "faces", "tags")
@@ -162,9 +165,18 @@ class FFmpegCfg(BaseModel):
     probe_binary: str = "ffprobe"
 
 
+# config.yaml layout steps (config_version is their count): each takes the raw file at
+# version N-1 and returns it at version N. Never edit a released step; append one.
+def _m1(raw: dict[str, Any]) -> dict[str, Any]:
+    return raw  # 1: the first numbered layout (files from 0.2.0 and before have none)
+
+
 READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "server.allowed_hosts",
                   "server.trust_localhost", "server.trusted_proxies",
                   "server.outbound_allow",
+                  # Where outbound calls go (and so who sees the Plex token): config.yaml
+                  # or MARCARR_PROXY only.
+                  "network.proxy", "network.proxy_bypass_local",
                   "ffmpeg.binary",
                   "ffmpeg.probe_binary")
 
@@ -176,6 +188,9 @@ class Config(ConfigBase):
     OPAQUE = ("analysis.steps",)
     # A saved secret is only sent to the address it was saved with.
     SECRET_TARGETS = {"plex.url": ("plex.token",), "ai.base_url": ("ai.api_key",)}
+    # Shown by GET /settings, not stored: sent back by the Settings page, then dropped.
+    ECHOED = ("faces.models", "places")
+    CONFIG_MIGRATIONS = (_m1,)
 
     server: ServerCfg = Field(default_factory=ServerCfg)
     plex: PlexCfg = Field(default_factory=PlexCfg)
@@ -188,6 +203,7 @@ class Config(ConfigBase):
     analysis: AnalysisCfg = Field(default_factory=AnalysisCfg)
     catalogues: CataloguesCfg = Field(default_factory=CataloguesCfg)
     ffmpeg: FFmpegCfg = Field(default_factory=FFmpegCfg)
+    network: NetworkCfg = Field(default_factory=NetworkCfg)
     setup_done: bool = False
 
     @property
@@ -237,7 +253,9 @@ def masked(cfg: Config) -> dict[str, Any]:
     return cfg.masked()
 
 
-def merge_update(current: Config, incoming: dict[str, Any]) -> Config:
+def merge_update(current: Config, incoming: dict[str, Any], *, caller: Caller = "http",
+                 view: dict[str, Any] | None = None) -> Config:
     """Apply a settings payload (any subset of sections). A masked secret keeps
-    its stored value; unknown keys and read-only fields are refused."""
-    return current.merge_update(incoming)
+    its stored value; unknown keys and (for caller="http") read-only fields are
+    refused, unless sent back exactly as `view` showed them."""
+    return current.merge_update(incoming, caller=caller, view=view)

@@ -56,7 +56,7 @@ def test_signatures_that_callers_rely_on():
     assert "start_worker" in params(api.Core.__init__)
     assert params(api.create_app)[0] == "core"
     assert params(api.Views.__init__)[:2] == ["self", "core"]
-    assert params(api.merge_update) == ["current", "incoming"]
+    assert params(api.merge_update)[:2] == ["current", "incoming"]  # keyword-only may follow
     for name in ("close", "save_config", "forget_caps"):
         assert callable(getattr(api.Core, name)), name
 

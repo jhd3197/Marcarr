@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 
 from .common.errors import MarcarrError, NotFoundError
+from .common.net import apply_proxy
 from .common.urlguard import UnsafeURL, check_url
 from .db import dumps
 
@@ -148,13 +149,17 @@ class Events:
         try:
             check_url(h["url"], allow=self.core.cfg.server.outbound_allow, resolve_host=True,
                       what="webhook URL")
-            r = requests.post(h["url"], data=raw, timeout=10, allow_redirects=False, headers={
+            headers = {
                 "Content-Type": "application/json", "User-Agent": "Marcarr",
                 "X-Marcarr-Event": event, "X-Marcarr-Delivery": cid,
                 "X-Marcarr-Timestamp": ts,
                 "X-Marcarr-Signature": "sha256=" + hmac.new(key, raw, hashlib.sha256).hexdigest(),
                 "X-Marcarr-Signature-V2": "sha256=" + hmac.new(
-                    key, ts.encode() + b"." + raw, hashlib.sha256).hexdigest()})
+                    key, ts.encode() + b"." + raw, hashlib.sha256).hexdigest()}
+            with requests.Session() as http:  # its own session: the proxy depends on the URL
+                apply_proxy(http, self.core.cfg.network, h["url"])
+                r = http.post(h["url"], data=raw, timeout=10, allow_redirects=False,
+                              headers=headers)
             code = r.status_code
             if 300 <= code < 400:
                 error = "redirects are not followed: " + r.headers.get("Location", "")[:150]

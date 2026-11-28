@@ -14,6 +14,7 @@ import requests
 from . import config as cfgmod
 from .auth import Keys
 from .common.clients.plex import PlexClient
+from .common.net import apply_proxy
 from .common.redact import set_secrets
 from .common.security import set_trusted_proxies
 from .common.urlguard import UnsafeURL, check_url
@@ -42,8 +43,9 @@ class Core:
         vocab.use_custom(self.store.custom_tags)  # tag lookups see "My tags" too
         self.jobs = JobStore(self.db)
         self.keys = Keys(self.db)
-        self.session = requests.Session()
+        self.session = requests.Session()  # internet calls: catalogues, cast photos
         self.session.headers["User-Agent"] = "Marcarr"
+        apply_proxy(self.session, cfg.network)
         self._lock = threading.Lock()
         self._plex: PlexClient | None = None
         self._plex_key: tuple[str, str] | None = None
@@ -92,6 +94,7 @@ class Core:
             self.cfg = new
             set_secrets([*new.secret_values(), Keys.env_admin_key()])
             set_trusted_proxies(new.server.trusted_proxies)
+            apply_proxy(self.session, new.network)
             self._caps = None
             self._plex = None
 
@@ -138,7 +141,8 @@ class Core:
             log.warning("not calling Plex: %s", exc)
             return None
         if self._plex is None or self._plex_key != (url, token):
-            self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout)
+            self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout,
+                                    network=self.cfg.network)
             self._plex_key = (url, token)
         return self._plex
 

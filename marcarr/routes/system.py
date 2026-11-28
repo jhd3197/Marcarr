@@ -69,15 +69,10 @@ def get_settings() -> dict[str, Any]:
 def put_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     c = core()
     body = json.loads(json.dumps(body))
-    faces = body.get("faces")
-    if isinstance(faces, dict):
-        faces.pop("models", None)
-    server = body.get("server")
-    if isinstance(server, dict):
-        server.pop("data_dir", None)
-    body.pop("places", None)  # not stored yet: places come from people for now
     at_once_before = c.cfg.analysis.at_once
-    new = cfgmod.merge_update(c.cfg, body)
+    # The page sends back what GET showed: its extras (faces.models, the resolved
+    # data_dir...) are ignored when unchanged; places are not stored yet (ECHOED).
+    new = cfgmod.merge_update(c.cfg, body, view=_settings_view())
     for url, what in ((new.plex.url, "Plex address"), (new.ai.base_url, "AI address")):
         if url.strip():
             check_url(url, allow=new.server.outbound_allow, what=what)
@@ -105,7 +100,7 @@ def test_plex(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
         check_url(url, allow=c.cfg.server.outbound_allow, resolve_host=True, what="Plex address")
     except UnsafeURL as exc:
         return {"ok": False, "name": "", "libraries": [], "error": str(exc)}
-    plex = PlexClient(url, token, timeout=10)
+    plex = PlexClient(url, token, timeout=10, network=c.cfg.network)
     try:
         ident = plex.identity()
         libs = []

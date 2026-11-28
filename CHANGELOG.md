@@ -3,6 +3,29 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+### Added
+
+- **Outbound proxy.** `network.proxy` in config.yaml (or `MARCARR_PROXY`) sends Marcarr's own
+  HTTP calls (Plex, TMDB, cast photos, webhooks) through a proxy. LAN and loopback servers skip
+  it unless `network.proxy_bypass_local: false`. The proxy is a secret (masked, kept out of
+  logs) and can only be changed in config.yaml, not from Settings. AI providers keep using
+  `HTTPS_PROXY` from the environment. For other apps: `marcarr.common.net` (`NetworkCfg`,
+  `apply_proxy`, `is_local`) and `network=` on every `marcarr.common.clients` client.
+- **Config backups and versions.** Each save keeps the previous config.yaml as a timestamped
+  `.bak` (the last 5, mode 0600). The file now starts with `config_version: 1`; future layout
+  changes migrate it on start and keep the old file as `config.yaml.pre-migrate.bak`.
+- `ConfigBase.merge_update(..., caller="local")` lets in-process code change READ_ONLY fields;
+  `view=` and `ECHOED` let a settings page send back what it was shown.
+- `Database.execute()` returns the number of rows changed.
+- `MarcarrClient(max_retries=...)`.
+
+### Fixed
+
+- `MarcarrClient` no longer passes a per-call timeout to a session that is not a
+  `requests.Session` (Starlette's TestClient warned about it).
+
 ## 0.2.0
 
 ### ⚠️ Breaking changes
