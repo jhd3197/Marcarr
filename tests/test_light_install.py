@@ -37,6 +37,7 @@ LIGHT = [
     "marcarr.clients.plex",
     "marcarr.deps",
     "marcarr.cli",
+    "marcarr.api",
     "marcarr.common",
     "marcarr.common.errors",
     "marcarr.common.db",
