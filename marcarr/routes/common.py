@@ -14,6 +14,7 @@ from fastapi import Depends, HTTPException, Request
 
 from ..common.errors import MarcarrError, NotFoundError
 from ..common.security import RateLimited, client_ip, rate_limit, take
+from ..common.urlguard import check_url
 from ..core import Core
 from ..views import Views
 
@@ -185,8 +186,9 @@ def fetch_image(url: str, kind: str, headers: dict[str, str] | None = None) -> P
     if out.is_file():
         return out
     try:
-        r = core().session.get(url, timeout=20, headers=headers or {})
-    except Exception:  # noqa: BLE001 - no image is not an error
+        check_url(url, allow=core().cfg.server.outbound_allow, resolve_host=True, what="photo address")
+        r = core().session.get(url, timeout=20, headers=headers or {}, allow_redirects=False)
+    except Exception:  # noqa: BLE001 - no image (or an address we won't call) is not an error
         return None
     if r.status_code != 200 or not r.headers.get("Content-Type", "").startswith("image/"):
         return None

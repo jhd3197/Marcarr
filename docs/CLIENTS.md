@@ -58,8 +58,13 @@ POST /api/v1/videos/{id}/run   {"steps": ["shots", "subtitles", "scenes"]}
 ```
 
 Then add a webhook (Settings > Notifications, or `POST /api/v1/webhooks`)
-for `step.finished` / `video.analysed`. Each call is signed:
-`X-Marcarr-Signature: sha256=<HMAC of the body with the webhook's secret>`.
+for `step.finished` / `video.analysed`. The signing secret is shown once, when the
+webhook is made or its secret renewed (`POST /api/v1/webhooks/{id}/secret`). Each call
+carries `X-Marcarr-Timestamp` (Unix seconds) and
+`X-Marcarr-Signature-V2: sha256=<HMAC-SHA256 of "<timestamp>.<body>" with the secret>`;
+refuse old timestamps so a captured call cannot be replayed. The first version,
+`X-Marcarr-Signature: sha256=<HMAC of the body>`, is still sent. Webhook URLs may not
+point at link-local or cloud metadata addresses, and redirects are not followed.
 
 ## 5. Propose tags
 
@@ -186,17 +191,21 @@ client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and
 other calls are not.
 
 **Webhooks.** `m.add_webhook(url, ["video.analysed"])`, `m.webhooks()`,
-`m.edit_webhook(id, enabled=False)`, `m.delete_webhook(id)`. These are web-page
+`m.edit_webhook(id, enabled=False)`, `m.renew_webhook_secret(id).secret`, `m.delete_webhook(id)`. These are web-page
 settings, so they work only without a key (from Marcarr's machine, or when
 `server.require_key` is off); an API key gets 403. On the receiving side, check
 the signature on the raw body before parsing it:
 
 ```python
-from marcarr.client import verify_signature
+from marcarr.client import verify_webhook
 
-if not verify_signature(request.body, secret, request.headers.get("X-Marcarr-Signature")):
+# checks X-Marcarr-Signature-V2 and that X-Marcarr-Timestamp is within 5 minutes
+if not verify_webhook(request.body, secret, request.headers):
     return 401
 ```
+
+(`verify_signature(body, secret, header)` checks the first-version header, without
+replay protection.)
 
 ## Moving each app, step by step
 

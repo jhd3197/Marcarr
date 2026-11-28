@@ -8,7 +8,7 @@ import { useApi } from '../../lib/hooks';
 import { when } from '../../lib/format';
 import { useToast } from '../../lib/toast';
 import { EVENTS } from '../api/reference';
-import { errText } from './util';
+import { copyText, errText } from './util';
 
 const STATE: Record<Webhook['state'], [string, string]> = {
   working: ['Working', 'var(--ok)'],
@@ -26,6 +26,8 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
   const [url, setUrl] = useState('');
   const [events, setEvents] = useState<string[]>(['video.analysed']);
   const [busy, setBusy] = useState('');
+  // The signing secret, shown once: right after adding a webhook or renewing its secret.
+  const [secret, setSecret] = useState<{ id: string; url: string; value: string } | null>(null);
 
   const add = async () => {
     if (!/^https?:\/\//.test(url.trim())) { toast('Give an address that starts with http:// or https://', true); return; }
@@ -33,7 +35,8 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
     setBusy('add');
     try {
       const h = await api.addWebhook(url.trim(), events);
-      hooks.set([...(hooks.data || []), h]);
+      if (h.secret) setSecret({ id: h.id, url: h.url, value: h.secret });
+      hooks.set([...(hooks.data || []), { ...h, secret: undefined }]);
       setUrl('');
       onAdded();
       toast('Webhook added');
@@ -47,6 +50,15 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
       toast(okCode(c.code) ? `Test sent: ${c.code}` : `Test failed: ${c.code ?? c.error}`, !okCode(c.code));
       calls.reload();
       hooks.reload();
+    } catch (e) { toast(errText(e), true); }
+    setBusy('');
+  };
+  const renew = async (h: Webhook) => {
+    if (!window.confirm(`Make a new signing secret for ${h.url}? The app receiving it must be given the new one.`)) return;
+    setBusy('s' + h.id);
+    try {
+      const n = await api.renewWebhookSecret(h.id);
+      if (n.secret) setSecret({ id: h.id, url: h.url, value: n.secret });
     } catch (e) { toast(errText(e), true); }
     setBusy('');
   };
@@ -89,6 +101,18 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
         </div>
       ) : null}
 
+      {secret ? (
+        <div className="fr" role="status" style={{ flexWrap: 'wrap' }}>
+          <span style={{ flex: '1 1 100%', fontSize: 13 }}>
+            Signing secret for <span className="mono">{secret.url}</span>. Copy it into the receiving app now: it is not shown again.
+            Calls carry <span className="mono">X-Marcarr-Timestamp</span> and <span className="mono">X-Marcarr-Signature-V2</span> (HMAC-SHA256 of timestamp.body).
+          </span>
+          <input className="inp mono" readOnly aria-label="Webhook signing secret" value={secret.value} style={{ flex: '1 1 280px', width: 'auto' }} onFocus={(e) => e.currentTarget.select()} />
+          <button type="button" className="btn sm" onClick={async () => toast((await copyText(secret.value)) ? 'Secret copied' : 'Could not copy', false)}>Copy</button>
+          <button type="button" className="btn sm ghost" onClick={() => setSecret(null)}>Done</button>
+        </div>
+      ) : null}
+
       {hooks.loading && !hooks.data ? <Loading /> : hooks.error ? <ErrorBox error={hooks.error} retry={hooks.reload} /> : null}
       {hooks.data && !hooks.data.length && !adding ? <div style={{ paddingTop: 12 }}><Empty>No webhooks yet. Add one to tell another app when something changes here.</Empty></div> : null}
       {(hooks.data || []).map((h) => {
@@ -101,6 +125,7 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
             </span>
             <span style={css(`flex:0 0 ${stateW}px;font-size:12.5px;font-weight:600;color:${color}`)}>{h.enabled ? st : 'Off'}</span>
             <button type="button" className="btn sm" disabled={busy === 't' + h.id} onClick={() => test(h)}>Send a test</button>
+            <button type="button" className="btn sm ghost" disabled={busy === 's' + h.id} onClick={() => renew(h)} title="Make a new signing secret">New secret</button>
             <button type="button" className="btn sm ghost" onClick={() => remove(h)}>Remove</button>
           </div>
         );

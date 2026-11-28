@@ -184,6 +184,7 @@ export const api = {
   addWebhook: (url: string, events: string[]) => post<Webhook>('/webhooks', { url, events }),
   editWebhook: (id: string, body: { url?: string; events?: string[]; enabled?: boolean }) => patch<Webhook>(`/webhooks/${id}`, body),
   deleteWebhook: (id: string) => del<void>(`/webhooks/${id}`),
+  renewWebhookSecret: (id: string) => post<Webhook>(`/webhooks/${id}/secret`),
   testWebhook: (id: string) => post<WebhookCall>(`/webhooks/${id}/test`),
   webhookCalls: () => get<WebhookCall[]>('/webhooks/calls'),
   resendCall: (id: string) => post<WebhookCall>(`/webhooks/calls/${id}/resend`),

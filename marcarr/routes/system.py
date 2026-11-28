@@ -15,6 +15,7 @@ from .. import config as cfgmod
 from .. import states as stmod
 from ..common.clients.plex import PlexClient
 from ..common.errors import MarcarrError
+from ..common.urlguard import UnsafeURL, check_url
 from ..events import EVENTS
 from ..store import STEPS, now
 from .common import AI_TEST_LIMIT, KEYS_LIMIT, READ, RUN, TEST_LIMIT, UI, core, views
@@ -70,7 +71,11 @@ def put_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B
         server.pop("data_dir", None)
     body.pop("places", None)  # not stored yet: places come from people for now
     at_once_before = c.cfg.analysis.at_once
-    c.save_config(cfgmod.merge_update(c.cfg, body))
+    new = cfgmod.merge_update(c.cfg, body)
+    for url, what in ((new.plex.url, "Plex address"), (new.ai.base_url, "AI address")):
+        if url.strip():
+            check_url(url, allow=new.server.outbound_allow, what=what)
+    c.save_config(new)
     if c.cfg.analysis.at_once != at_once_before:
         c.worker.set_heavy(int(c.cfg.analysis.at_once))
     return _settings_view()
@@ -85,6 +90,10 @@ def test_plex(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
         token = c.cfg.plex.token
     if not url or not token:
         return {"ok": False, "name": "", "libraries": [], "error": "Give the server address and a token"}
+    try:
+        check_url(url, allow=c.cfg.server.outbound_allow, resolve_host=True, what="Plex address")
+    except UnsafeURL as exc:
+        return {"ok": False, "name": "", "libraries": [], "error": str(exc)}
     plex = PlexClient(url, token, timeout=10)
     try:
         ident = plex.identity()
@@ -337,13 +346,22 @@ def webhooks() -> list[dict[str, Any]]:
 @router.post("/webhooks", dependencies=[UI])
 def add_webhook(body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     ev = core().events
-    return ev.public(ev.add_hook(str(body.get("url") or ""), list(body.get("events") or [])))
+    h = ev.add_hook(str(body.get("url") or ""), list(body.get("events") or []))
+    # The signing secret is shown once, here and when it is renewed.
+    return {**ev.public(h), "secret": h["secret"]}
 
 
 @router.patch("/webhooks/{hid}", dependencies=[UI])
 def edit_webhook(hid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     ev = core().events
     return ev.public(ev.edit_hook(hid, body.get("url"), body.get("events"), body.get("enabled")))
+
+
+@router.post("/webhooks/{hid}/secret", dependencies=[UI])
+def renew_webhook_secret(hid: str) -> dict[str, Any]:
+    """A new signing secret for a webhook, shown once; the old one stops working."""
+    ev = core().events
+    return {**ev.public(ev.hook(hid)), "secret": ev.renew_secret(hid)}
 
 
 @router.delete("/webhooks/{hid}", status_code=204, dependencies=[UI])

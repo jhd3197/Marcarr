@@ -160,6 +160,7 @@ class Webhook(Model):
     events: list[str] = Field(default_factory=list)
     enabled: bool = True
     state: str = ""
+    secret: str | None = None  # the signing secret: only when made or renewed
 
 
 class RunResult(Model):
@@ -248,6 +249,28 @@ def verify_signature(body: bytes, secret: str, header: str | None) -> bool:
         return False
     want = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(want, header.removeprefix("sha256="))
+
+
+def verify_webhook(body: bytes, secret: str, headers: Any, *, tolerance: float = 300,
+                   now: float | None = None) -> bool:
+    """True when a webhook call is Marcarr's and fresh: ``X-Marcarr-Signature-V2``
+    (``sha256=<hmac(secret, "<timestamp>.<body>")>``) matches the raw body and
+    ``X-Marcarr-Timestamp`` is within ``tolerance`` seconds, so a captured call cannot
+    be replayed later. ``headers`` is any mapping (case-insensitive ones included)."""
+    def get(name: str) -> str:
+        for k in (name, name.lower()):
+            v = headers.get(k) if hasattr(headers, "get") else None
+            if v:
+                return str(v)
+        return ""
+
+    ts, sig = get("X-Marcarr-Timestamp"), get("X-Marcarr-Signature-V2")
+    if not secret or not ts.isdigit() or not sig.startswith("sha256="):
+        return False
+    if abs((time.time() if now is None else now) - int(ts)) > tolerance:
+        return False
+    want = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, sig.removeprefix("sha256="))
 
 
 # -- the client -------------------------------------------------------------------------
@@ -436,6 +459,10 @@ class MarcarrClient:
                                   "enabled": enabled}.items() if v is not None}
         return Webhook.model_validate(self.request("PATCH", f"/webhooks/{hid}", json=body))
 
+    def renew_webhook_secret(self, hid: str) -> Webhook:
+        """A new signing secret (in ``.secret``, shown only now); the old one stops working."""
+        return Webhook.model_validate(self.request("POST", f"/webhooks/{hid}/secret"))
+
     def delete_webhook(self, hid: str) -> None:
         self.request("DELETE", f"/webhooks/{hid}")
 
@@ -447,5 +474,5 @@ __all__ = [
     "ANALYSIS_FORMAT", "APIError", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
     "AnalysisTitle", "AnalysisVideo", "Evidence", "EvidenceAt", "Face", "Line", "MarcarrClient",
     "Page", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleSummary",
-    "Webhook", "verify_signature",
+    "Webhook", "verify_signature", "verify_webhook",
 ]
