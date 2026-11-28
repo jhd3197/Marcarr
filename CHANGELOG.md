@@ -3,7 +3,18 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.0
+
+Apps get a registry (FansCut, Doblarr tell Marcarr which analysis modules they need, and hear
+when that changes), catch-up analysis for them is throttled, and `marcarr.common` is complete
+enough to be another app's core dependency (HTTP clients with typed errors, file writes,
+logging, config). No breaking changes: upgrade with `pip install -U "marcarr[all]"` or pull
+the new image. The database gains two migrations (apps registry), applied on start.
+
+- `ClientError` from `marcarr.common.clients` is now raised as a typed subclass; code that
+  catches `ClientError` is unaffected. A 403 is a `ForbiddenError` ("the credentials were
+  accepted but may not do this") rather than a bad-credentials error.
+- `__version__` is `0.3.0`.
 
 ### Added
 
@@ -27,7 +38,6 @@ before 1.0 a minor version (0.x.0) may break things.
   trying); refusals (`400`, `401`, `403`, `409`) are raised at once unless listed in
   `retry_statuses`. New `timeout=` for every call, `AppHandle.last_heartbeat` and an
   `on_reply` callback called with each reply.
-- `__version__` on dev is `0.3.0.dev0`.
 - APPS.md explains why a wrong key from Marcarr's own machine gets `401`.
 - **`ConfigBase` for other apps.** `ON_BAD_FILE = "reset"` (or `load(..., on_bad_file="reset")`)
   keeps an unreadable config as `<name>.corrupt-<stamp>.bak`, drops invalid values one by one
