@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from typing import Any, Generic, Literal, TypeVar
@@ -34,6 +36,7 @@ ANALYSIS_FORMAT = "marcarr-analysis/1"
 DEFAULT_URL = "http://127.0.0.1:7470"
 
 T = TypeVar("T")
+_log = logging.getLogger("marcarr.client")
 
 
 class Model(BaseModel):
@@ -268,6 +271,51 @@ class TitleCuts(Model):
 
 
 # the analysis document
+class RegisteredApp(Model):
+    name: str
+    version: str = ""
+    needs: list[str] = Field(default_factory=list)
+    base_url: str = ""
+    webhook_url: str = ""
+    source: str = "http"  # or "entry_point"
+    status: str = "active"  # or "stale"
+    first_seen: str | None = None
+    last_seen: str | None = None
+
+
+class ModuleStatus(Model):
+    """One module an app needs, in the register reply."""
+
+    status: str  # available, missing_extra, unknown
+    extras: list[str] = Field(default_factory=list)
+    install: str = ""
+    enabled: bool = False  # it will run for this app now
+    state: str = ""  # on, needs_approval, forced_off, unavailable, off
+    detail: str = ""
+
+
+class Registration(Model):
+    app: RegisteredApp
+    modules: dict[str, ModuleStatus] = Field(default_factory=dict)
+    heartbeat_seconds: int = 21600
+    stale_after_seconds: int = 604800
+
+
+class ModuleInfo(Model):
+    """GET /modules: whether a module runs, and why."""
+
+    module: str
+    costly: bool = False
+    settings: bool = False
+    on: bool = False
+    state: str = "off"
+    detail: str = ""
+    requested_by: list[str] = Field(default_factory=list)
+    waiting_for_approval: list[str] = Field(default_factory=list)
+    approved_for: list[str] = Field(default_factory=list)
+    backfill: str = ""
+
+
 class AnalysisTitle(Model):
     id: str
     name: str
@@ -620,6 +668,22 @@ class MarcarrClient:
         """Removes a tag no scene has; one that scenes have is retired instead."""
         return CustomTagDeleted.model_validate(self.request("DELETE", f"/tags/mine/{tag}"))
 
+    # -- apps ---------------------------------------------------------------------------
+    def register_app(self, name: str, needs: Sequence[str] = (), *, version: str = "",
+                     base_url: str = "", webhook_url: str = "") -> Registration:
+        """Tell Marcarr who this app is and which modules it needs (key scope
+        "apps:register"). Idempotent: send it again as the heartbeat. See
+        :func:`register_app` for a heartbeat thread."""
+        body = {"name": name, "version": version, "needs": list(needs), "base_url": base_url,
+                "webhook_url": webhook_url}
+        return Registration.model_validate(self.request("POST", "/apps/register", json=body))
+
+    def apps(self) -> list[RegisteredApp]:
+        return [RegisteredApp.model_validate(x) for x in self._get("/apps")]
+
+    def modules(self) -> list[ModuleInfo]:
+        return [ModuleInfo.model_validate(x) for x in self._get("/modules")]
+
     # -- jobs ---------------------------------------------------------------------------
     def jobs(self, *, status: str | None = None, limit: int = 50) -> list[Job]:
         """Newest first. status: queued, running, done, failed or cancelled. limit: up to 500."""
@@ -706,10 +770,82 @@ class MarcarrClient:
         return dict(self.request("POST", f"/webhooks/{hid}/test"))
 
 
+class AppHandle:
+    """What :func:`register_app` returns: the first reply, and the heartbeat thread."""
+
+    def __init__(self, client: MarcarrClient, manifest: dict[str, Any], reply: Registration,
+                 interval: float | None):
+        self.client = client
+        self.manifest = manifest
+        self.reply = reply
+        self.last_error: Exception | None = None
+        self._stop = threading.Event()
+        self.thread: threading.Thread | None = None
+        if interval is not None:
+            self.thread = threading.Thread(target=self._beat, args=(interval,), daemon=True,
+                                           name=f"marcarr-heartbeat-{reply.app.name}")
+            self.thread.start()
+
+    def beat(self) -> Registration:
+        """Send the heartbeat now."""
+        self.reply = self.client.register_app(**self.manifest)
+        self.last_error = None
+        return self.reply
+
+    def _beat(self, interval: float) -> None:
+        wait = interval
+        while not self._stop.wait(wait):
+            try:
+                self.beat()
+                wait = interval
+            except Exception as exc:  # noqa: BLE001 - keep beating; Marcarr may be restarting
+                self.last_error = exc
+                wait = min(interval, 300.0)
+                _log.warning("marcarr heartbeat failed (retrying in %.0fs): %s", wait, exc)
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self.thread is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=5)
+
+    def __enter__(self) -> AppHandle:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+
+def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL,
+                 api_key: str | None = None, client: MarcarrClient | None = None,
+                 version: str = "", base_url: str = "", webhook_url: str = "",
+                 heartbeat: bool = False, interval: float | None = None) -> AppHandle:
+    """Register an app with Marcarr (docs/APPS.md) and, with ``heartbeat=True``, keep
+    it registered from a daemon thread: every ``interval`` seconds, by default what
+    Marcarr asks for (6 hours). A failed heartbeat is logged and retried within 5
+    minutes; the first registration raises ``APIError``.
+
+        app = register_app("doblarr", ["subtitles", "scenes"], url=..., api_key=...,
+                           version=__version__, heartbeat=True)
+        app.reply.modules["scenes"].enabled
+        ...
+        app.stop()
+    """
+    c = client or MarcarrClient(url, api_key)
+    manifest: dict[str, Any] = {"name": name, "needs": list(needs), "version": version,
+                                "base_url": base_url, "webhook_url": webhook_url}
+    reply = c.register_app(**manifest)
+    every = None
+    if heartbeat:
+        every = float(interval if interval is not None else reply.heartbeat_seconds)
+        if every <= 0:
+            raise ValueError("interval must be more than 0 seconds")
+    return AppHandle(c, manifest, reply, every)
+
+
 __all__ = [
-    "ANALYSIS_FORMAT", "APIError", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
+    "ANALYSIS_FORMAT", "APIError", "AppHandle", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
     "AnalysisTitle", "AnalysisVideo", "CustomTag", "CustomTagDeleted", "CustomTagScope",
     "CutRange", "CutVersion", "Evidence", "EvidenceAt", "Face", "Job", "Line", "MarcarrClient",
-    "Page", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
-    "TitleSummary", "Webhook", "verify_signature", "verify_webhook",
+    "ModuleInfo", "ModuleStatus", "Page", "RegisteredApp", "Registration", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
+    "TitleSummary", "Webhook", "register_app", "verify_signature", "verify_webhook",
 ]

@@ -39,6 +39,8 @@ class Caps:
     ai_reason: str
     faces: bool
     faces_reason: str
+    # modules turned on by registered apps (docs/APPS.md), on top of Settings
+    granted: frozenset[str] = frozenset()
 
 
 def caps(cfg: Config) -> Caps:
@@ -67,11 +69,13 @@ def models_present(data_dir: Path) -> list[dict[str, Any]]:
 def unsupported(step: str, cfg: Config, c: Caps) -> tuple[str, str] | None:
     """(state, detail) when a step cannot run now, else None."""
     if not cfg.analysis.steps.get(step, True):
-        return "off", "Turned off in Settings"
+        return "off", "Turned off in Settings"  # wins over any app
     if step == "tags" and not c.ai:
+        if "tags" in c.granted and cfg.ai.model.strip():
+            return None  # an app asked for tags and the person allowed it
         return "off", c.ai_reason
     if step == "faces":
-        if not cfg.faces.enabled:
+        if not cfg.faces.enabled and "faces" not in c.granted:
             return "off", "Turned off in Settings"
         if not c.faces:
             return "none", c.faces_reason
@@ -99,6 +103,8 @@ def step_info(rows: dict[str, dict[str, Any]], cfg: Config, c: Caps) -> dict[str
                         stale = True
                 if stale:
                     info["state"] = "rerun"
+        if info["state"] in ("off", "none") and r is not None and not r.get("finished_at"):
+            info["state"] = "notrun"  # it was skipped, never ran: what holds now decides
         if info["state"] in ("notrun",):
             no = unsupported(s, cfg, c)
             if no:

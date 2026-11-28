@@ -565,7 +565,7 @@ export const ENDPOINTS: Endpoint[] = [
     "params": [],
     "example": "/apps/register",
     "body": "{\n  \"name\": \"doblarr\",\n  \"version\": \"1.4.0\",\n  \"base_url\": \"http://doblarr:8080\",\n  \"webhook_url\": \"http://doblarr:8080/hooks/marcarr\",\n  \"needs\": [\"subtitles\", \"scenes\"]\n}",
-    "response": "{\n  \"app\": {\n    \"name\": \"doblarr\",\n    \"status\": \"active\",\n    \"needs\": [\"subtitles\", \"scenes\"]\n  },\n  \"modules\": {\n    \"subtitles\": { \"status\": \"available\" },\n    \"scenes\": { \"status\": \"available\" }\n  },\n  \"heartbeat_seconds\": 21600\n}"
+    "response": "{\n  \"app\": {\n    \"name\": \"doblarr\",\n    \"status\": \"active\",\n    \"needs\": [\"subtitles\", \"tags\"]\n  },\n  \"modules\": {\n    \"subtitles\": { \"status\": \"available\", \"enabled\": true, \"state\": \"on\" },\n    \"tags\": { \"status\": \"available\", \"enabled\": false, \"state\": \"needs_approval\",\n              \"detail\": \"Requested by doblarr. It costs AI money: allow it in Settings.\" }\n  },\n  \"heartbeat_seconds\": 21600\n}"
   },
   {
     "group": "Apps",
@@ -577,6 +577,17 @@ export const ENDPOINTS: Endpoint[] = [
     "example": "/apps",
     "body": null,
     "response": "[\n  {\n    \"name\": \"doblarr\",\n    \"version\": \"1.4.0\",\n    \"source\": \"http\",\n    \"status\": \"active\",\n    \"needs\": [\"subtitles\", \"scenes\"],\n    \"last_seen\": \"2026-11-28T15:00:00\"\n  }\n]"
+  },
+  {
+    "group": "Apps",
+    "method": "GET",
+    "path": "/modules",
+    "title": "Which modules run, and why",
+    "scope": "read",
+    "params": [],
+    "example": "/modules",
+    "body": null,
+    "response": "[\n  {\n    \"module\": \"tags\",\n    \"costly\": true,\n    \"settings\": false,\n    \"on\": false,\n    \"state\": \"needs_approval\",\n    \"detail\": \"Requested by fanscut. It costs AI money: allow it in Settings.\",\n    \"requested_by\": [\"fanscut\"],\n    \"waiting_for_approval\": [\"fanscut\"],\n    \"approved_for\": [],\n    \"backfill\": \"\"\n  }\n]"
   },
   {
     "group": "System",

@@ -13,6 +13,7 @@ import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -107,9 +108,11 @@ class Pipeline:
         return sorted((r for r in rows if r["n"] > after), key=lambda r: r["n"])
 
     # -- submitting --------------------------------------------------------------------
-    def submit(self, vid: str, steps: list[str] | None = None, *, only_needed: bool = False) -> dict[str, Any]:
+    def submit(self, vid: str, steps: list[str] | None = None, *, only_needed: bool = False,
+               exclude: Collection[str] = ()) -> dict[str, Any]:
         """Queue an analysis of one video. With no steps: every step that is not done
-        (only_needed) or all seven."""
+        (only_needed) or all seven. `exclude`: steps never added as a dependent (a
+        backfill leaves tags out while the AI limit is reached)."""
         v = self.store.video(vid)
         t = self.store.title(v["title_id"])
         info = stmod.step_info(self.store.step_rows(vid), self.core.cfg, self.core.caps())
@@ -125,7 +128,7 @@ class Pipeline:
         # steps that read a rerun step's output run again too, and so do the ones
         # that never ran because it failed (STEPS is in dependency order)
         for s in STEPS:
-            if (s not in want and any(d in want for d in stmod.DEPS[s])
+            if (s not in want and s not in exclude and any(d in want for d in stmod.DEPS[s])
                     and info[s]["state"] in ("done", "rerun", "notrun", "failed")):
                 want.append(s)
         want = [s for s in STEPS if s in want]
@@ -513,6 +516,7 @@ class Pipeline:
         cfg = self.core.cfg
         spent = self.store.month_cost()
         if cfg.ai.monthly_limit and spent >= cfg.ai.monthly_limit:
+            self.core.modules.budget_hit()
             raise MarcarrError(f"This month's AI limit is reached (${spent:.2f} of "
                                f"${cfg.ai.monthly_limit:.2f}). Raise it in Settings.")
         return run_tagging(self.core, vid, progress, ctx)

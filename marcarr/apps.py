@@ -167,6 +167,7 @@ class Apps:
         now = _now().isoformat()
         with self.db.transaction():
             old = self.db.one("SELECT * FROM apps WHERE name = ?", (m.name,))
+            was = [] if old is None or self._status(old) != "active" else json.loads(old["needs"])
             if old is not None and source == "http" and not admin:
                 if old["source"] == "entry_point" and old["status"] == "active":
                     raise AppConflict(f"{m.name} is installed inside Marcarr; it cannot be "
@@ -188,7 +189,12 @@ class Apps:
                     (m.version, json.dumps(known), m.base_url, m.webhook_url, source, key_id,
                      now, m.name))
         app = self.get(m.name)
-        return {"app": app, "modules": module_status(m.needs),
+        mods = self.core.modules
+        mods.changed(fresh=[n for n in known if n not in was])  # a new need: backfill it
+        status = module_status(m.needs)
+        for name, on in mods.for_app(known).items():
+            status[name].update(on)
+        return {"app": app, "modules": status,
                 "heartbeat_seconds": HEARTBEAT_SECONDS,
                 "stale_after_seconds": int(STALE_AFTER.total_seconds())}
 
@@ -222,6 +228,7 @@ class Apps:
         for r in gone:
             if r["name"] not in found:
                 self.db.execute("UPDATE apps SET status = 'stale' WHERE name = ?", (r["name"],))
+        self.core.modules.forget()
         if found:
             log.info("apps installed in this Marcarr: %s", ", ".join(found))
         return found

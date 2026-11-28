@@ -33,6 +33,14 @@ before 1.0 a minor version (0.x.0) may break things.
   with the `pip install` to run, or `unknown`). `GET /api/v1/apps` lists them; Settings >
   Connected apps shows them read-only. An app not heard from for 7 days is stale. See
   [docs/APPS.md](docs/APPS.md).
+- **Apps turn modules on.** What runs is Settings plus what the active apps need. Free modules
+  turn on at once and the current videos that lack them are queued (a backfill, no restart).
+  Tags cost AI money: they wait for one click in Settings > Connected apps ("Allow for
+  <app>"), unless `apps.auto_approve_costly: true` (default false). Backfills keep to the AI
+  monthly limit and pause at it. A step switched off in Settings > Analysis stays off whatever
+  an app needs. A stale app stops new work; its results stay. `GET /api/v1/modules`.
+- `marcarr.client.register_app()` registers an app and, with `heartbeat=True`, keeps it
+  registered from a daemon thread. `MarcarrClient.register_app()`, `.apps()`, `.modules()`.
 
 ### Changed
 
@@ -41,6 +49,9 @@ before 1.0 a minor version (0.x.0) may break things.
   again, as in 0.2.0. (`marcarr.common.config.same_server` / `url_server`.)
 
 ### Fixed
+
+- A step skipped because it was off (or could not run) is looked at again when that changes,
+  instead of staying "off" until it was run by hand.
 
 - `MarcarrClient` no longer passes a per-call timeout to a session that is not a
   `requests.Session` (Starlette's TestClient warned about it).
