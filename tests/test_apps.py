@@ -30,7 +30,9 @@ def test_register_is_an_idempotent_upsert(client, core) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["app"]["name"] == "doblarr" and body["app"]["status"] == "active"
-    assert body["modules"] == {"subtitles": {"status": "available"}, "scenes": {"status": "available"}}
+    assert {m: v["status"] for m, v in body["modules"].items()} == {"subtitles": "available",
+                                                                     "scenes": "available"}
+    assert body["modules"]["scenes"]["enabled"] is True and body["modules"]["scenes"]["state"] == "on"
     assert body["heartbeat_seconds"] < body["stale_after_seconds"]
     first = body["app"]["first_seen"]
     core.db.execute("UPDATE apps SET last_seen = '2020-01-01T00:00:00'")

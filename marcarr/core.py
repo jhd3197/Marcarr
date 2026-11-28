@@ -3,6 +3,7 @@ CLI and the MCP server all go through one Core."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import secrets
 import threading
@@ -51,10 +52,11 @@ class Core:
         self._plex_key: tuple[str, str] | None = None
         self._caps: Caps | None = None
 
-        from . import apps, cuts, events, library, pipeline, research
+        from . import apps, cuts, events, library, modules, pipeline, research
 
         self.events = events.Events(self)
         self.apps = apps.Apps(self)
+        self.modules = modules.Modules(self)
         self.pipeline = pipeline.Pipeline(self)
         self.library = library.Library(self)
         self.cuts = cuts.Cuts(self)
@@ -66,6 +68,7 @@ class Core:
             "face_models": self.pipeline.job_face_models,
             "compare": self.cuts.job_compare,
             "research": self.research.job_research,
+            "backfill": self.modules.job_backfill,
         }
         self.worker = Worker(self.jobs, handlers, on_finish=self._finished,
                              heavy_threads=int(cfg.analysis.at_once))
@@ -74,6 +77,10 @@ class Core:
             self.apps.scan_entry_points()  # apps installed in this Python (marcarr.apps)
         except Exception:  # noqa: BLE001 - never stops Marcarr from starting
             log.exception("could not read the installed apps")
+        try:
+            self.modules.sync()  # a backfill an app asked for, or one waiting for budget
+        except Exception:  # noqa: BLE001
+            log.exception("could not check what the apps need")
         if self.store.kv("paused", False):
             self.worker.pause()
         if start_worker:
@@ -102,6 +109,11 @@ class Core:
             apply_proxy(self.session, new.network)
             self._caps = None
             self._plex = None
+        if hasattr(self, "modules"):
+            try:
+                self.modules.changed()  # a module turned on or off, a new limit...
+            except Exception:  # noqa: BLE001 - the settings are saved either way
+                log.exception("could not check what the apps need")
 
     # -- signing in ----------------------------------------------------------------------
     def log_auth(self, what: str) -> None:
@@ -126,6 +138,9 @@ class Core:
     def caps(self) -> Caps:
         if self._caps is None:
             self._caps = caps(self.cfg)
+        granted = self.modules.granted()
+        if granted != self._caps.granted:
+            self._caps = dataclasses.replace(self._caps, granted=granted)
         return self._caps
 
     def forget_caps(self) -> None:

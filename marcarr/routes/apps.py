@@ -1,4 +1,5 @@
-"""Apps that use Marcarr: registration (and heartbeat), and the list Settings shows."""
+"""Apps that use Marcarr: registration (and heartbeat), the list Settings shows, and
+the modules they turn on (with the person's say on the ones that cost money)."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from ..apps import AppConflict
 from ..common.security import rate_limit
-from .common import READ, REGISTER_APP, core
+from .common import READ, REGISTER_APP, UI, core
 
 router = APIRouter()
 
@@ -33,3 +34,22 @@ def apps() -> list[dict[str, Any]]:
 @router.get("/apps/{name}", dependencies=[READ])
 def app(name: str) -> dict[str, Any]:
     return core().apps.get(name)
+
+
+@router.get("/modules", dependencies=[READ])
+def modules() -> list[dict[str, Any]]:
+    """Per module: on or off, and why (Settings, which apps need it, waiting for the
+    person to allow a costly one)."""
+    return core().modules.overview()
+
+
+@router.post("/modules/{module}/approve", dependencies=[UI])
+def approve(module: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """Let one app turn on a module that costs AI money. The person only (admin key or
+    a signed-in browser): an app cannot approve its own spending."""
+    return core().modules.approve(module, str(body.get("app") or ""), True)
+
+
+@router.post("/modules/{module}/revoke", dependencies=[UI])
+def revoke(module: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    return core().modules.approve(module, str(body.get("app") or ""), False)

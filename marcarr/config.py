@@ -158,6 +158,28 @@ class AnalysisCfg(BaseModel):
         return {s: bool(v.get(s, True)) for s in STEPS}
 
 
+class AppsCfg(BaseModel):
+    """What apps that registered (docs/APPS.md) may turn on. A module an app needs runs
+    when it is free (local work); one that costs AI money (tags) runs only for the apps
+    allowed here, or for every app with auto_approve_costly. analysis.steps set to false
+    still turns a module off for everyone."""
+
+    auto_approve_costly: bool = False
+    approved: dict[str, list[str]] = Field(default_factory=dict)  # module -> app names
+
+    @field_validator("approved")
+    @classmethod
+    def _approved(cls, v: dict[str, list[str]]) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for mod, names in (v or {}).items():
+            if mod not in STEPS:
+                raise ValueError(f"unknown module {mod!r}")
+            keep = sorted({str(n).strip().lower() for n in names or [] if str(n).strip()})
+            if keep:
+                out[mod] = keep
+        return out
+
+
 class CataloguesCfg(BaseModel):
     tmdb_api_key: str = Secret()
 
@@ -187,7 +209,7 @@ class Config(ConfigBase):
     ENV_FIELDS = ENV_FIELDS
     READ_ONLY = READ_ONLY_HTTP
     SECRET_MAPS = ("ai.keys",)
-    OPAQUE = ("analysis.steps",)
+    OPAQUE = ("analysis.steps", "apps.approved")
     # A saved secret is only sent to the address it was saved with.
     SECRET_TARGETS = {"plex.url": ("plex.token",), "ai.base_url": ("ai.api_key",)}
     # Shown by GET /settings, not stored: sent back by the Settings page, then dropped.
@@ -206,6 +228,7 @@ class Config(ConfigBase):
     catalogues: CataloguesCfg = Field(default_factory=CataloguesCfg)
     ffmpeg: FFmpegCfg = Field(default_factory=FFmpegCfg)
     network: NetworkCfg = Field(default_factory=NetworkCfg)
+    apps: AppsCfg = Field(default_factory=AppsCfg)
     setup_done: bool = False
 
     @property

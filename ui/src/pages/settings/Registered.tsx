@@ -1,17 +1,80 @@
 // Settings > Connected apps > Registered apps: what each app told Marcarr about itself
 // (POST /apps/register, or a package installed with Marcarr). Read-only: an app keeps
-// it current with its heartbeat.
+// it current with its heartbeat. Below it, the modules apps need: a costly one (tags)
+// waits for one click here, unless "Allow without asking" is on.
+import { useState } from 'react';
 import { api } from '../../api/client';
-import type { RegisteredApp } from '../../api/types';
-import { css, Empty, ErrorBox, Loading } from '../../components/kit';
+import type { ModuleInfo, RegisteredApp } from '../../api/types';
+import { css, Empty, ErrorBox, Loading, Switch } from '../../components/kit';
 import { useApi } from '../../lib/hooks';
-import { ago } from './util';
+import { useToast } from '../../lib/toast';
+import { ago, errText } from './util';
 
 const pill = 'font-size:11px;padding:2px 7px;border-radius:10px;border:1px solid var(--border);color:var(--dim)';
 
 function where(a: RegisteredApp): string {
   if (a.source === 'entry_point') return 'Installed with Marcarr';
   return a.base_url ? a.base_url : 'Over HTTP';
+}
+
+const STATE: Record<ModuleInfo['state'], string> = {
+  on: 'On', off: 'Off', forced_off: 'Off in Settings', needs_approval: 'Needs your OK', unavailable: 'Cannot run',
+};
+
+function Modules({ reloadApps }: { reloadApps: () => void }) {
+  const toast = useToast();
+  const mods = useApi(() => api.modules(), []);
+  const settings = useApi(() => api.settings(), []);
+  const [busy, setBusy] = useState('');
+  const asked = (mods.data || []).filter((m) => m.requested_by.length || m.approved_for.length);
+  const auto = !!settings.data?.apps?.auto_approve_costly;
+
+  const allow = async (m: ModuleInfo, app: string, on: boolean) => {
+    if (on && !window.confirm(`Let ${app} turn on ${m.module}? It uses your AI model and costs money, up to the monthly limit in Settings > AI.`)) return;
+    setBusy(m.module + app);
+    try { await api.approveModule(m.module, app, on); mods.reload(); reloadApps(); } catch (e) { toast(errText(e), true); }
+    setBusy('');
+  };
+  const setAuto = async (on: boolean) => {
+    if (on && !window.confirm('Let every app turn on modules that cost AI money, without asking? The monthly AI limit still applies.')) return;
+    setBusy('auto');
+    try {
+      await api.saveSettings({ apps: { auto_approve_costly: on, approved: settings.data?.apps?.approved || {} } });
+      settings.reload(); mods.reload();
+    } catch (e) { toast(errText(e), true); }
+    setBusy('');
+  };
+
+  if (mods.error) return <ErrorBox error={mods.error} retry={mods.reload} />;
+  if (!mods.data) return null;
+  return (
+    <div style={{ marginTop: 16 }}>
+      <h3 style={{ fontSize: 13, margin: '0 0 6px', color: 'var(--dim)', fontWeight: 600 }}>What apps turn on</h3>
+      {!asked.length ? <p style={{ color: 'var(--faint)', fontSize: 12.5, margin: '0 0 8px' }}>No app needs a module yet.</p> : null}
+      {asked.map((m) => (
+        <div key={m.module} className="fr">
+          <span className="fl mono">{m.module}</span>
+          <div className="fc">
+            <span style={css(pill + (m.state === 'on' ? ';color:var(--ok)' : m.state === 'needs_approval' || m.state === 'unavailable' ? ';color:var(--warn)' : ''))}>{STATE[m.state]}</span>
+            <span style={{ flex: '1 1 200px', fontSize: 12.5, color: 'var(--dim)' }}>{m.detail || (m.requested_by.length ? 'Needed by ' + m.requested_by.join(', ') : '')}</span>
+            {m.waiting_for_approval.map((a) => (
+              <button key={a} type="button" className="btn sm" disabled={busy === m.module + a} onClick={() => allow(m, a, true)}>Allow for {a}</button>
+            ))}
+            {m.approved_for.map((a) => (
+              <button key={a} type="button" className="btn sm" disabled={busy === m.module + a} onClick={() => allow(m, a, false)}>Stop for {a}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="fr">
+        <span className="fl">Allow without asking</span>
+        <div className="fc">
+          <Switch on={auto} label="Let apps turn on modules that cost AI money without asking" onChange={(v) => { if (busy !== 'auto') setAuto(v); }} />
+          <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>Modules that cost AI money (tags) turn on for any app. Off: each app waits for your OK. Free modules always turn on; turning a step off in Settings &gt; Analysis wins over every app.</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function Registered() {
@@ -40,6 +103,7 @@ export function Registered() {
           </div>
         </div>
       ))}
+      {apps.data && apps.data.length ? <Modules reloadApps={apps.reload} /> : null}
     </section>
   );
 }
