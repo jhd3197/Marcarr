@@ -37,7 +37,16 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[all,dev]"
       - run: ruff check .
+      # Types are the same on every runner, so one entry checks them.
+      - if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: mypy
       - run: pytest -q
+      # Known vulnerabilities in the installed Python packages, once per run (not per matrix entry).
+      - name: pip-audit
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m pip install pip-audit
+          pip-audit --skip-editable --progress-spinner off
 
   ui:
     name: web UI (typecheck, tests, build)
@@ -51,6 +60,9 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --no-audit --no-fund
+        working-directory: ui
+      # Known vulnerabilities in the UI's packages (high and critical fail the run).
+      - run: npm audit --audit-level=high
         working-directory: ui
       - run: npm run typecheck
         working-directory: ui

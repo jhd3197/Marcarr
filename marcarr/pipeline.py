@@ -73,7 +73,7 @@ def apply_edits(scenes: list[dict[str, Any]], edits: list[dict[str, Any]]) -> li
                 bounds.append(round(at, 3))
                 bounds.sort()
             manual.add(round(at, 3))
-    out = []
+    out: list[dict[str, Any]] = []
     for a, b in zip(bounds, bounds[1:], strict=False):
         out.append({"id": f"s{len(out) + 1:04d}", "start": a, "end": b,
                     "shots": shots_of.get((a, b), 0), "manual": a in manual or b in manual})
@@ -208,7 +208,7 @@ class Pipeline:
         started = time.monotonic()
         self.store.set_step(vid, step, state="run", progress=0.0, started_at=now(), detail="")
         last = [0.0]
-        logged = [-1.0, ""]
+        logged: list[Any] = [-1.0, ""]
         self.log(vid, step, f"starting {step}", 0.0)
 
         def progress(p: float, msg: str = "") -> None:
@@ -270,7 +270,7 @@ class Pipeline:
         an = self.core.cfg.analysis
         try:
             shots = detect_shots(v["path"], cancel=ctx.cancel, progress=seen, threshold=idx.CUT_THRESHOLD,
-                                 workers=an.shot_pieces, hwaccel=an.hwaccel or None)
+                                 workers=an.shot_pieces, hwaccel=an.hwaccel or None)  # type: ignore[call-arg]
         except TypeError:  # Prompture before pieces, hardware decoding and the scaled timeout
             shots = detect_shots(v["path"], cancel=ctx.cancel, progress=seen, threshold=idx.CUT_THRESHOLD)
         ctx.check()

@@ -231,7 +231,8 @@ def activity(filter: str = "all") -> dict[str, Any]:
         if running is None and line["kind"] == "run":
             step = next(s for s in STEPS if info[s]["state"] == "run")
             p = info[step]["progress"]
-            eta = avg.get(step) * (1 - (p or 0)) if avg.get(step) else None
+            per = avg.get(step)
+            eta = per * (1 - (p or 0)) if per else None
             running = {"video": vid["id"], "title_name": name, "step": step,
                        "step_index": STEPS.index(step) + 1, "progress": p, "eta_seconds": eta}
     kinds = {"all": lambda r: True, "running": lambda r: r["state"]["kind"] == "run",
