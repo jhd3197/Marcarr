@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from ..errors import MarcarrError
+from ..common.errors import MarcarrError
 
 ZOO = "https://github.com/opencv/opencv_zoo/raw/main/models"
 DETECT = ("face_detection_yunet_2023mar.onnx", f"{ZOO}/face_detection_yunet")

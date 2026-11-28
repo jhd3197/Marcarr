@@ -12,7 +12,7 @@ import requests
 
 from . import config as cfgmod
 from .auth import Keys
-from .clients.plex import PlexClient
+from .common.clients.plex import PlexClient
 from .config import Config
 from .db import Database
 from .jobs import JobStore, Worker

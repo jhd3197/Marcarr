@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import identity
-from .errors import MarcarrError
+from .common.errors import MarcarrError
 
 if TYPE_CHECKING:
     from .core import Core

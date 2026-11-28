@@ -48,7 +48,7 @@ def film(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(autouse=True)
 def _fresh_rate_limits() -> None:
-    from marcarr.security import reset_rate_limits
+    from marcarr.common.security import reset_rate_limits
 
     reset_rate_limits()
 

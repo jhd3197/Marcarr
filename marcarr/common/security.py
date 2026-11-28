@@ -1,7 +1,7 @@
 """Request guards: Host check, cross-site blocking, security headers, rate limits.
 
-Ported from FansCut's ``fanscut/security.py`` and kept free of Marcarr's heavy
-imports, so it can move into ``marcarr.common`` as is.
+Ported from FansCut's ``fanscut/security.py``; shared, so FansCut and Doblarr can
+use the same guard. Needs only FastAPI (no numpy, Pillow or Prompture).
 
 - **Host check (DNS rebinding).** A web page can point its own domain at
   127.0.0.1 and then call this API "same-origin". Only Host names that cannot be

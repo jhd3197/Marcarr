@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from marcarr import security
+from marcarr.common import security
 from marcarr.core import Core
 from marcarr.server import create_app
 
