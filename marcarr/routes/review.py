@@ -145,7 +145,7 @@ def _custom_view(t: dict[str, Any], counts: dict[str, int] | None = None, labels
 
 def _custom_body(body: dict[str, Any]) -> dict[str, Any]:
     """The fields of a create or edit body the store takes (scope: a title id, or null)."""
-    fields = {k: body[k] for k in ("family", "hint", "see", "hear") if k in body}
+    fields: dict[str, Any] = {k: body[k] for k in ("family", "hint", "see", "hear") if k in body}
     if "scope" in body:
         scope = body["scope"]
         if isinstance(scope, dict):
@@ -645,7 +645,8 @@ def face_crop(fid: str) -> Response:
         from PIL import Image
 
         src = frame_file(f["video_id"], f["at"], 720)
-        with Image.open(src) as img:
+        with Image.open(src) as opened:
+            img: Image.Image = opened
             w, h = img.size
             if f["box"]:
                 x, y, bw, bh = f["box"]

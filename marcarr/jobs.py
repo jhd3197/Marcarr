@@ -7,6 +7,7 @@ second may need the first's results (faces need scenes), and both write the same
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from .common.db import Database
@@ -34,7 +35,7 @@ class JobStore(_JobStore):
 
 
 class Worker(_Worker):
-    def __init__(self, store: _JobStore, handlers: dict[str, Handler],
+    def __init__(self, store: _JobStore, handlers: Mapping[str, Handler],
                  on_finish: Finished | None = None, heavy_threads: int = 1, **kw: Any):
         kw.setdefault("name", "marcarr-worker")
         super().__init__(store, handlers, on_finish, heavy_threads, **kw)

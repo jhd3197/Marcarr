@@ -186,7 +186,7 @@ Finished = Callable[[dict[str, Any]], None]
 
 
 class Worker:
-    def __init__(self, store: JobStore, handlers: dict[str, Handler],
+    def __init__(self, store: JobStore, handlers: Mapping[str, Handler],
                  on_finish: Finished | None = None, heavy_threads: int = 1,
                  threads: Mapping[str, int] | None = None,
                  pausable: Iterable[str] = ("heavy",), name: str = "worker"):
@@ -198,7 +198,7 @@ class Worker:
         self.paused = threading.Event()
         self._pick = threading.Lock()  # two threads of a lane must not take the same job
         self.store = store
-        self.handlers = handlers
+        self.handlers = dict(handlers)
         self.on_finish = on_finish  # called with the job once it is done or failed
         self._wakes = {lane: threading.Event() for lane in self.threads}
         self._stop = threading.Event()

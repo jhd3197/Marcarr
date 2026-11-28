@@ -13,6 +13,7 @@ Every tag it adds is a proposal: a person keeps or drops it on the Review page.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -275,7 +276,7 @@ def time_in_version(video: str, seconds: float, other: str) -> str:
     return f"{_clock(seconds)} on {video} is {_clock(d['at'])} on {other}"
 
 
-TOOLS = [list_titles, find_scenes, list_collections, whats_at, get_scene, who_is_with, read_dialogue, look,
+TOOLS: list[Callable[..., Any]] = [list_titles, find_scenes, list_collections, whats_at, get_scene, who_is_with, read_dialogue, look,
          list_tags, propose_tag, film_cuts, time_in_version]
 
 
