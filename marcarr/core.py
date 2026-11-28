@@ -14,6 +14,7 @@ from . import config as cfgmod
 from .auth import Keys
 from .common.clients.plex import PlexClient
 from .common.redact import set_secrets
+from .common.urlguard import UnsafeURL, check_url
 from .config import Config
 from .db import Database
 from .jobs import JobStore, Worker
@@ -103,6 +104,11 @@ class Core:
     def plex(self) -> PlexClient | None:
         url, token = self.cfg.plex.url.strip(), self.cfg.plex.token.strip()
         if not url or not token:
+            return None
+        try:
+            check_url(url, allow=self.cfg.server.outbound_allow, what="Plex address")
+        except UnsafeURL as exc:
+            log.warning("not calling Plex: %s", exc)
             return None
         if self._plex is None or self._plex_key != (url, token):
             self._plex = PlexClient(url, token, timeout=self.cfg.plex.timeout)

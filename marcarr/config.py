@@ -58,6 +58,10 @@ class ServerCfg(BaseModel):
     # the domain of a reverse proxy, a public IP. "*" serves any Host. Also
     # MARCARR_ALLOWED_HOSTS (comma-separated). Only config.yaml changes this.
     allowed_hosts: list[str] = Field(default_factory=list)
+    # Outgoing calls (webhooks, Plex, the AI endpoint, photos) never go to link-local
+    # or cloud metadata addresses; host names, IPs or CIDRs listed here are exempt.
+    # Also MARCARR_OUTBOUND_ALLOW. Only config.yaml changes this.
+    outbound_allow: list[str] = Field(default_factory=list)
 
 
 class PlexCfg(BaseModel):
@@ -154,6 +158,7 @@ class FFmpegCfg(BaseModel):
 
 
 READ_ONLY_HTTP = ("server.data_dir", "server.host", "server.port", "server.allowed_hosts",
+                  "server.outbound_allow",
                   "ffmpeg.binary",
                   "ffmpeg.probe_binary")
 

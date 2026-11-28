@@ -385,6 +385,7 @@ export interface Webhook {
   events: string[];
   enabled: boolean;
   state: 'working' | 'failing' | 'unused';
+  secret?: string; // the signing secret: only right after making it or renewing it
 }
 
 export interface WebhookCall {
