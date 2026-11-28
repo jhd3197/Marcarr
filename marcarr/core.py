@@ -4,6 +4,7 @@ CLI and the MCP server all go through one Core."""
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from . import config as cfgmod
 from .auth import Keys
 from .common.clients.plex import PlexClient
 from .common.redact import set_secrets
+from .common.security import set_trusted_proxies
 from .common.urlguard import UnsafeURL, check_url
 from .config import Config
 from .db import Database
@@ -29,6 +31,10 @@ class Core:
     def __init__(self, cfg: Config, cfg_path: Path | str | None = None, *, start_worker: bool = True):
         self.cfg = cfg
         set_secrets(cfg.secret_values())
+        set_trusted_proxies(cfg.server.trusted_proxies)
+        # Lets another machine finish setup while there is no admin key; printed in the
+        # log at start, new on every start.
+        self.setup_code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
         self.cfg_path = Path(cfg_path) if cfg_path else cfgmod.default_path()
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(cfg.db_path)
@@ -85,8 +91,29 @@ class Core:
             cfgmod.save(new, self.cfg_path)
             self.cfg = new
             set_secrets(new.secret_values())
+            set_trusted_proxies(new.server.trusted_proxies)
             self._caps = None
             self._plex = None
+
+    # -- signing in ----------------------------------------------------------------------
+    def log_auth(self, what: str) -> None:
+        log.warning("security: %s", what)
+
+    def auth_notice(self, host: str, port: int) -> list[str]:
+        """What to tell the person at start when there is no admin key yet (else [])."""
+        if self.keys.admin_exists():
+            return []
+        lines = [
+            "Marcarr has no admin key yet, so only this machine can open it until setup is done.",
+            f"  * On this machine: open http://localhost:{port} and make the admin key there.",
+            f"  * From another machine: open Marcarr and enter this setup code: {self.setup_code}",
+            "  * Or set MARCARR_ADMIN_KEY (or MARCARR_ADMIN_KEY_FILE) and restart,",
+            "  * or run `marcarr admin-key` (Docker: docker exec -it <container> marcarr admin-key).",
+        ]
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            lines.insert(1, "  Since 0.2.0 other machines need the admin key (or an app key): "
+                            "see SECURITY.md.")
+        return lines
 
     def caps(self) -> Caps:
         if self._caps is None:

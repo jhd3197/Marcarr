@@ -375,7 +375,7 @@ export default function Settings() {
             </section>
           ) : null}
 
-          {sec === 'apps' ? <Apps requireKey={draft.server.require_key} setRequireKey={(v) => set('server', { require_key: v })} /> : null}
+          {sec === 'apps' ? <Apps /> : null}
 
           {sec === 'general' ? (
             <section aria-labelledby="s-gen">

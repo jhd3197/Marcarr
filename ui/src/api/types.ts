@@ -377,6 +377,7 @@ export interface ApiKey {
   created_at: string;
   last_used: string | null;
   key?: string; // only right after creating it
+  admin?: boolean; // the admin key (Settings > Connected apps > Admin key)
 }
 
 export interface Webhook {

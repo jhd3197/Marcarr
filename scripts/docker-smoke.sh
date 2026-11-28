@@ -13,11 +13,20 @@ docker run -d --name "$name" -p 127.0.0.1::7470 -v "$cfg:/config" "$image" >/dev
 port="$(docker port "$name" 7470/tcp | head -n1 | sed 's/.*://')"
 
 for _ in $(seq 1 60); do
-  if curl -fsS "http://127.0.0.1:$port/api/v1/status" >/tmp/marcarr-status.json 2>/dev/null; then break; fi
+  if curl -fsS "http://127.0.0.1:$port/api/v1/health" >/tmp/marcarr-status.json 2>/dev/null; then break; fi
   sleep 1
 done
 grep -q '"version"' /tmp/marcarr-status.json || { echo "the API did not come up" >&2; exit 1; }
 curl -fsS "http://127.0.0.1:$port/" | grep -qi "<div id=\"root\"" || { echo "the web UI is not served" >&2; exit 1; }
+# Not this machine (the container sees the Docker bridge) and no admin key yet: the API
+# must refuse, and the log must say how to finish setup.
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/v1/status")"
+[ "$code" = "401" ] || { echo "the API answered $code without a key, not 401" >&2; exit 1; }
+docker logs "$name" 2>&1 | grep -q "setup code" || { echo "no setup code in the log" >&2; exit 1; }
+# The admin key from the CLI opens it.
+key="$(docker exec "$name" marcarr --config /config/config.yaml admin-key 2>/dev/null | head -n1)"
+curl -fsS -H "X-Api-Key: $key" "http://127.0.0.1:$port/api/v1/status" | grep -q '"version"' \
+  || { echo "the admin key from 'marcarr admin-key' did not open the API" >&2; exit 1; }
 docker exec "$name" ffmpeg -version >/dev/null
 docker exec "$name" ffprobe -version >/dev/null
 test -f "$cfg/config.yaml" || { echo "config.yaml was not created in /config" >&2; exit 1; }
