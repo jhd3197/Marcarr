@@ -122,6 +122,30 @@ def url_origin(url: Any) -> str:
     return f"{u.scheme}://{(u.hostname or '').lower()}:{port}"
 
 
+def url_server(url: Any) -> str:
+    """scheme://host of a URL, lower case ("" for none): the server a saved secret
+    belongs to. The port and path are left out: Plex moved to another port, or an AI
+    endpoint's path changed, is still the same machine. A URL that does not parse is
+    returned whole, so it only matches itself."""
+    s = str(url or "").strip()
+    if not s:
+        return ""
+    try:
+        u = urlsplit(s if "://" in s else "http://" + s)
+        u.port  # noqa: B018 - raises ValueError for a bad port
+    except ValueError:
+        return s.lower()
+    host = (u.hostname or "").lower().rstrip(".")
+    if not host:
+        return s.lower()
+    return f"{u.scheme.lower()}://{host}"
+
+
+def same_server(a: Any, b: Any) -> bool:
+    """Do two URLs reach the same server (scheme and host; any port and path)?"""
+    return url_server(a) == url_server(b)
+
+
 def read_yaml(p: Path) -> dict[str, Any]:
     """A YAML mapping from a file ({} when the file is missing or empty)."""
     if not p.is_file():
@@ -142,9 +166,10 @@ class ConfigBase(BaseModel):
     READ_ONLY: ClassVar[tuple[str, ...]] = ()
     SECRET_MAPS: ClassVar[tuple[str, ...]] = ()
     OPAQUE: ClassVar[tuple[str, ...]] = ()
-    # URL field -> the secrets sent to it. Pointing the URL at another server while
-    # keeping a stored secret (sent back masked) is refused: the secret must be typed
-    # again, so a settings change cannot ship a saved token to a new host.
+    # URL field -> the secrets sent to it. Pointing the URL at another server (another
+    # scheme or host) while keeping a stored secret (sent back masked) is refused: the
+    # secret must be typed again, so a settings change cannot ship a saved token to a
+    # new host. A new port or path on the same scheme and host keeps it.
     SECRET_TARGETS: ClassVar[dict[str, tuple[str, ...]]] = {}
     # Dotted paths the settings API adds to what it shows (counts, computed values):
     # a PUT that sends them back has them dropped instead of refused.
@@ -370,8 +395,8 @@ class ConfigBase(BaseModel):
         current = self.dump()
         for url_path, secrets in self.SECRET_TARGETS.items():
             before, after = lookup(current, url_path), lookup(merged, url_path)
-            if not before or url_origin(before) == url_origin(after):
-                continue
+            if not before or same_server(before, after):
+                continue  # same scheme and host: a new port or path keeps the secret
             for sp in secrets:
                 sent = lookup(incoming, sp)
                 if lookup(current, sp) and (sent is None or sent == MASK):

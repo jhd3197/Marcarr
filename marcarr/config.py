@@ -19,7 +19,9 @@ from .common.config import (  # noqa: F401 - re-exported
     Caller,
     ConfigBase,
     Secret,
+    same_server,  # noqa: F401 - re-exported
     url_origin,  # noqa: F401 - re-exported
+    url_server,  # noqa: F401 - re-exported
 )
 from .common.config import dig as _dig  # noqa: F401 - old name
 from .common.config import read_yaml as _read_raw  # noqa: F401 - old name
