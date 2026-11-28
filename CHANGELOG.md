@@ -20,6 +20,11 @@ before 1.0 a minor version (0.x.0) may break things.
   `view=` and `ECHOED` let a settings page send back what it was shown.
 - `Database.execute()` returns the number of rows changed.
 - `MarcarrClient(max_retries=...)`.
+- `marcarr.client`: typed methods for reviewing tags (`accept_tag`, `reject_tag`, `reset_tag`,
+  `set_tag_status`, `bulk_tags`, `edit_tag`, `delete_tag`), My tags (`my_tags`, `add_my_tag`,
+  `edit_my_tag`, `delete_my_tag`), jobs (`jobs`, `job`, `cancel_job`) and cuts (`cuts`,
+  `add_cut`, `edit_cut`, `accept_cut`, `reject_cut`, `accept_cuts`, `delete_cut`,
+  `compare_cuts`, `research_cuts`), with `Job`, `CustomTag`, `CutRange` and `TitleCuts` models.
 
 ### Fixed
 

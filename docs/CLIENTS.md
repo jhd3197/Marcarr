@@ -187,8 +187,29 @@ except APIError as exc:
 ```
 
 Every reply is a pydantic model that keeps fields it does not know, so an older
-client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and 5xx;
-other calls are not.
+client keeps working with a newer Marcarr. GETs are retried on timeouts, 429 and 5xx
+(`MarcarrClient(..., max_retries=0)` turns that off); other calls are not.
+
+**Reviewing tags** (scope `review`): `m.accept_tag(id)` (keep, sends `tag.kept`),
+`m.reject_tag(id)` (drop, sends `tag.dropped`), `m.reset_tag(id)` (back to proposed),
+`m.set_tag_status(id, "accepted")`, `m.bulk_tags(ids, "keep")`,
+`m.edit_tag(id, start=..., end=..., tag=..., people=[...], summary=...)` and `m.delete_tag(id)`.
+
+**My tags**: `m.my_tags()` lists the custom tags (any key). Adding, editing and
+removing them changes the person's own list, so `m.add_my_tag("Stinger", hint=...,
+scope="movie:tmdb:1")`, `m.edit_my_tag(id, retired=False)` and `m.delete_my_tag(id)` need
+the admin key (an app key gets 403). `delete_my_tag` retires a tag that scenes have
+instead of removing it (`.retired`).
+
+**Jobs**: `m.jobs(status="running", limit=50)` gives `Job` models (`.active` for
+queued or running), `m.job(id)` finds one, and `m.cancel_job(id)` (scope `run`) cancels it.
+
+**Cuts** (section 6): `m.cuts(title_id)` gives a `TitleCuts` (`versions`, `ranges`,
+`compare`, `research`). `m.add_cut(title_id, edition="Extended", base="Theatrical",
+video=vid, start=100, end=160)` (scope `propose`; an app's mark waits for review),
+`m.accept_cut(id)` / `m.reject_cut(id)` / `m.edit_cut(id, note=...)` and
+`m.accept_cuts(title_id, source="compare")` (scope `review`), `m.delete_cut(id)`, and
+`m.compare_cuts(title_id)` / `m.research_cuts(title_id)` (scope `run`; research costs AI).
 
 **Webhooks.** `m.add_webhook(url, ["video.analysed"])`, `m.webhooks()`,
 `m.edit_webhook(id, enabled=False)`, `m.renew_webhook_secret(id).secret`, `m.delete_webhook(id)`. These are web-page
