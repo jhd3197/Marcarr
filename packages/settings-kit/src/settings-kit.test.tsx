@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { Field, Segmented } from './Field.js';
-import { SecretField, TextField, ToggleField, ToggleSwitch, UrlField } from './fields.js';
-import { sectionFromSearch, searchWithSection, useDraft } from './hooks.js';
-import { MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Field, Segmented, SettingsSection } from './Field.js';
+import { SecretField, TextAreaField, TextField, ToggleField, ToggleSwitch, UrlField, prettyJson } from './fields.js';
+import { sectionFromSearch, searchWithSection, useDraft, useUnsavedGuard } from './hooks.js';
+import { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 import { SettingsShell } from './SettingsShell.js';
+import { SECRET_MASK } from './types.js';
 
 afterEach(() => cleanup());
 
@@ -230,5 +231,235 @@ describe('MarcarrConnectionPanel', () => {
     expect(section.textContent).toContain('Register toggle');
     expect(section.textContent).toContain('App address and timeout');
     expect(screen.getByLabelText('URL')).toBeTruthy();
+  });
+});
+
+
+describe('useDraft identity', () => {
+  function Probe({
+    loaded,
+    version,
+  }: {
+    loaded: { general: { theme: string }; plex: { url: string } } | null;
+    version?: unknown;
+  }) {
+    const opts = version !== undefined ? { version } : undefined;
+    const { draft, set, dirty } = useDraft(loaded, opts);
+    if (!draft) return <div>empty</div>;
+    return (
+      <div>
+        <span data-testid="theme">{draft.general.theme}</span>
+        <span data-testid="dirty">{String(dirty)}</span>
+        <button type="button" onClick={() => set('general', { theme: 'dark' })}>dark</button>
+      </div>
+    );
+  }
+
+  it('does not reset when loaded is a new object with the same values', () => {
+    const first = { general: { theme: 'system' }, plex: { url: 'http://x' } };
+    const { rerender } = render(<Probe loaded={first} />);
+    fireEvent.click(screen.getByText('dark'));
+    expect(screen.getByTestId('theme').textContent).toBe('dark');
+    expect(screen.getByTestId('dirty').textContent).toBe('true');
+    rerender(<Probe loaded={{ general: { theme: 'system' }, plex: { url: 'http://x' } }} />);
+    expect(screen.getByTestId('theme').textContent).toBe('dark');
+    expect(screen.getByTestId('dirty').textContent).toBe('true');
+  });
+
+  it('resets when loaded values actually change', () => {
+    const { rerender } = render(<Probe loaded={{ general: { theme: 'system' }, plex: { url: 'http://x' } }} />);
+    fireEvent.click(screen.getByText('dark'));
+    rerender(<Probe loaded={{ general: { theme: 'light' }, plex: { url: 'http://x' } }} />);
+    expect(screen.getByTestId('theme').textContent).toBe('light');
+    expect(screen.getByTestId('dirty').textContent).toBe('false');
+  });
+
+  it('replaces the draft only when the version key changes', () => {
+    const v1 = { general: { theme: 'system' }, plex: { url: 'http://x' } };
+    const { rerender } = render(<Probe loaded={v1} version={1} />);
+    fireEvent.click(screen.getByText('dark'));
+    rerender(<Probe loaded={{ general: { theme: 'light' }, plex: { url: 'http://y' } }} version={1} />);
+    expect(screen.getByTestId('theme').textContent).toBe('dark');
+    rerender(<Probe loaded={{ general: { theme: 'light' }, plex: { url: 'http://y' } }} version={2} />);
+    expect(screen.getByTestId('theme').textContent).toBe('light');
+    expect(screen.getByTestId('dirty').textContent).toBe('false');
+  });
+});
+
+describe('useUnsavedGuard', () => {
+  it('adds a beforeunload listener while when is true, and calls onBlock when the blocker trips', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const onBlock = vi.fn();
+    function Guard({ when, state }: { when: boolean; state: 'unblocked' | 'blocked' }) {
+      const blocker = {
+        state,
+        proceed: () => {},
+        reset: () => {},
+      };
+      useUnsavedGuard({ when, blocker, onBlock });
+      return <div>g</div>;
+    }
+    const { rerender, unmount } = render(<Guard when={false} state="unblocked" />);
+    const before = add.mock.calls.filter((c) => c[0] === 'beforeunload').length;
+    rerender(<Guard when state="unblocked" />);
+    expect(add.mock.calls.filter((c) => c[0] === 'beforeunload').length).toBeGreaterThan(before);
+    rerender(<Guard when state="blocked" />);
+    expect(onBlock).toHaveBeenCalledTimes(1);
+    expect(onBlock.mock.calls[0][0]).toEqual(expect.objectContaining({ proceed: expect.any(Function), reset: expect.any(Function) }));
+    unmount();
+    expect(remove.mock.calls.some((c) => c[0] === 'beforeunload')).toBe(true);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+});
+
+describe('SecretField clear and dirty', () => {
+  function SecretProbe({ initial = SECRET_MASK }: { initial?: string }) {
+    const [v, setV] = useState(initial);
+    const [changes, setChanges] = useState<string[]>([]);
+    return (
+      <>
+        <SecretField label="API key" value={v} onChange={(next) => { setChanges((xs) => [...xs, next]); setV(next); }} />
+        <span data-testid="value">{v}</span>
+        <span data-testid="changes">{JSON.stringify(changes)}</span>
+        <span data-testid="dirty">{String(v !== initial)}</span>
+      </>
+    );
+  }
+
+  it('does not mark dirty when Change is clicked, only when a value is typed', () => {
+    render(<SecretProbe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByTestId('value').textContent).toBe(SECRET_MASK);
+    expect(screen.getByTestId('dirty').textContent).toBe('false');
+    expect(screen.getByTestId('changes').textContent).toBe('[]');
+    const box = screen.getByLabelText('API key') as HTMLInputElement;
+    expect(box.value).toBe('');
+    fireEvent.change(box, { target: { value: 'sk-new' } });
+    expect(screen.getByTestId('value').textContent).toBe('sk-new');
+    expect(screen.getByTestId('dirty').textContent).toBe('true');
+  });
+
+  it('Clear sets an empty value (explicit clear, not the mask)', () => {
+    render(<SecretProbe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByTestId('value').textContent).toBe('');
+    expect(screen.getByTestId('changes').textContent).toBe('[""]');
+    expect(screen.getByText('Not set')).toBeTruthy();
+  });
+
+  it('Clear after Change sends empty rather than restoring the mask', () => {
+    render(<SecretProbe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByTestId('value').textContent).toBe('');
+    expect(screen.getByText('Not set')).toBeTruthy();
+  });
+});
+
+describe('UrlField onTest hook', () => {
+  it('runs an app-supplied async test and shows ok/message without a result prop', async () => {
+    const onTest = vi.fn(async (url: string) => ({ ok: true, message: `Reached ${url}` }));
+    render(<UrlField label="Server" value="http://arr.local:8989" onChange={() => {}} onTest={onTest} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByText('Reached http://arr.local:8989')).toBeTruthy();
+    expect(onTest).toHaveBeenCalledWith('http://arr.local:8989');
+  });
+});
+
+describe('TextAreaField', () => {
+  it('edits multiline text', () => {
+    function Probe() {
+      const [v, setV] = useState('one');
+      return <TextAreaField label="Notes" value={v} onChange={setV} />;
+    }
+    render(<Probe />);
+    const box = screen.getByLabelText('Notes') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'one\ntwo' } });
+    expect(box.value).toBe('one\ntwo');
+  });
+
+  it('validates JSON, shows an error, and pretty-formats', () => {
+    function Probe() {
+      const [v, setV] = useState('{"a":1}');
+      return <TextAreaField label="Scene rules" value={v} onChange={setV} json />;
+    }
+    const { rerender } = render(<Probe />);
+    expect(screen.getByRole('button', { name: 'Format' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Format' }));
+    expect(prettyJson('{"a":1}')).toBe(JSON.stringify({ a: 1 }, null, 2));
+    expect((screen.getByLabelText('Scene rules') as HTMLTextAreaElement).value).toBe(JSON.stringify({ a: 1 }, null, 2));
+
+    function Bad() {
+      const [v, setV] = useState('{not json');
+      return <TextAreaField label="Scene rules" value={v} onChange={setV} json />;
+    }
+    rerender(<Bad />);
+    expect((screen.getByRole('button', { name: 'Format' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('.msk-field-error')?.textContent).toMatch(/JSON|Unexpected|position|token/i);
+  });
+});
+
+describe('SettingsShell error slot', () => {
+  it('renders a load or save error in the alert slot', () => {
+    render(
+      <SettingsShell
+        sections={[{ id: 'general', label: 'General' }]}
+        active="general"
+        onSelect={() => {}}
+        dirty
+        onSave={() => {}}
+        onDiscard={() => {}}
+        error="Could not save: connection refused"
+      >
+        body
+      </SettingsShell>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Could not save: connection refused');
+  });
+});
+
+describe('AuthPanel slots and ReactNode labels', () => {
+  it('renders children, extra, and hint slots inside Access', () => {
+    render(
+      <AuthPanel description="Who can use the API." hint="Keys are shown once." adminHint="Keep this safe." extra={<span>Extra row</span>}>
+        <span>Child row</span>
+      </AuthPanel>,
+    );
+    const section = screen.getByRole('region', { name: 'Access' });
+    expect(section.textContent).toContain('Who can use the API.');
+    expect(section.textContent).toContain('Keys are shown once.');
+    expect(section.textContent).toContain('Keep this safe.');
+    expect(section.textContent).toContain('Extra row');
+    expect(section.textContent).toContain('Child row');
+  });
+
+  it('accepts a ReactNode label on SecretField and ToggleField', () => {
+    render(
+      <>
+        <SecretField label={<span>Plex <em>token</em></span>} aria-label="Plex token" value="" onChange={() => {}} />
+        <ToggleField label={<span>Write labels</span>} aria-label="Write labels" on={false} onChange={() => {}} />
+      </>,
+    );
+    expect(screen.getByText('token').tagName).toBe('EM');
+    expect(screen.getByRole('switch', { name: 'Write labels' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set' })).toBeTruthy();
+  });
+});
+
+describe('stacked SettingsSections', () => {
+  it('renders consecutive sections that the stylesheet spaces apart', () => {
+    render(
+      <>
+        <SettingsSection id="backup" title="Backup"><p>export</p></SettingsSection>
+        <SettingsSection id="about" title="About"><p>version</p></SettingsSection>
+      </>,
+    );
+    const backup = screen.getByRole('region', { name: 'Backup' });
+    const about = screen.getByRole('region', { name: 'About' });
+    expect(backup.nextElementSibling).toBe(about);
+    expect(backup.className).toContain('msk-section');
   });
 });
