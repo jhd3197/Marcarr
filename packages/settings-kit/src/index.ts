@@ -6,9 +6,9 @@ export type {
   SettingsSectionDef,
   SettingsShellProps,
   TestConnectionResult,
-} from './types';
-export { SettingsShell } from './SettingsShell';
-export { Field, SettingsSection, SettingsCard, Segmented, RestartBadge } from './Field';
+} from './types.js';
+export { SettingsShell } from './SettingsShell.js';
+export { Field, SettingsSection, SettingsCard, Segmented, RestartBadge } from './Field.js';
 export {
   TextField,
   SecretField,
@@ -17,6 +17,6 @@ export {
   SelectField,
   PathField,
   UrlField,
-} from './fields';
-export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels';
-export { useDraft, sectionFromSearch, searchWithSection } from './hooks';
+} from './fields.js';
+export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
+export { useDraft, sectionFromSearch, searchWithSection } from './hooks.js';

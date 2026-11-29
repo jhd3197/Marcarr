@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { Field, SettingsCard, SettingsSection } from './Field';
-import { SecretField, UrlField } from './fields';
-import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnectionResult } from './types';
+import { Field, SettingsCard, SettingsSection } from './Field.js';
+import { SecretField, UrlField } from './fields.js';
+import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnectionResult } from './types.js';
 
 const PILL: Record<ModuleRunStatus, string> = {
   effective: 'msk-pill msk-pill-effective',

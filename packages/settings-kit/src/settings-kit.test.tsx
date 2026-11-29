@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Field, Segmented } from './Field';
-import { SecretField, UrlField } from './fields';
-import { sectionFromSearch, searchWithSection, useDraft } from './hooks';
-import { ModuleStatusRow } from './panels';
-import { SettingsShell } from './SettingsShell';
+import { Field, Segmented } from './Field.js';
+import { SecretField, UrlField } from './fields.js';
+import { sectionFromSearch, searchWithSection, useDraft } from './hooks.js';
+import { ModuleStatusRow } from './panels.js';
+import { SettingsShell } from './SettingsShell.js';
 
 afterEach(() => cleanup());
 

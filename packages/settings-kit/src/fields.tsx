@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { Field } from './Field';
-import type { TestConnectionResult } from './types';
+import { Field } from './Field.js';
+import type { TestConnectionResult } from './types.js';
 
 const MASK = /^•+$/;
 

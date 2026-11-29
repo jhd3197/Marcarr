@@ -1,5 +1,5 @@
-import { RestartBadge } from './Field';
-import type { SettingsShellProps } from './types';
+import { RestartBadge } from './Field.js';
+import type { SettingsShellProps } from './types.js';
 
 export function SettingsShell({
   title = 'Settings',
