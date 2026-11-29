@@ -25,6 +25,11 @@ def is_transient(exc: ClientError) -> bool:
     return exc.status is None or exc.status == 429 or exc.status >= 500
 
 
+def _one_line(text: object) -> str:
+    """For a log line: no line breaks, so a value cannot forge another entry."""
+    return str(text).replace("\r", " ").replace("\n", " ")
+
+
 def _file_positions(files: Any) -> list[tuple[Any, int]]:
     """The file objects in a `files=` argument (a dict or a list of pairs, whose values are
     a file, bytes or a (name, file, type...) tuple) with where each one is now."""
@@ -196,8 +201,9 @@ class BaseClient:
                     delay = max(delay, float(exc.retry_after))
                 delay = min(delay, self.max_wait)
                 if self.log_retries:
-                    log.warning("%s %s %s failed (%s); retry %d of %d in %.1fs", self.service,
-                                method, path, exc, attempt + 1, tries - 1, delay)
+                    log.warning("%s %s %s failed (%s); retry %d of %d in %.1fs",
+                                _one_line(self.service), method, _one_line(path),
+                                _one_line(exc), attempt + 1, tries - 1, delay)
                 if self.on_retry is not None:
                     try:
                         self.on_retry(exc, attempt + 1, delay)
