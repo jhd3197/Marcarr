@@ -261,7 +261,10 @@ handle's heartbeat uses the same event, and `app.stop()` sets it, so one event s
 everything. `on_attempt_failed(attempt, error, next_delay)` is called after each failed call
 (`attempt` from 1; `next_delay` is the wait before the next one, `0.0` for the fallback
 below, `None` when it gives up and raises), so the app can show "HTTP 401, trying again in
-8 s". An exception in it is logged and ignored.
+8 s". The same callback is used for failed heartbeats (`next_delay` is the wait before the
+next automatic beat, or `None` when you called `beat()` yourself); `beat()` also sets
+`app.last_error` (and clears it when a beat succeeds). An exception in the callback is
+logged and ignored.
 
 ```python
 stop = threading.Event()

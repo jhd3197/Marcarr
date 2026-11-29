@@ -3,6 +3,7 @@ retry on transient errors, typed errors (AuthError, ForbiddenError, ...)."""
 
 from __future__ import annotations
 
+import inspect
 import logging
 import time
 from collections.abc import Callable
@@ -58,19 +59,46 @@ def read_capped(resp: requests.Response, limit: int) -> bytes | None:
     return bytes(buf)
 
 
+
+def _call_on_retry(hook: Callable[..., Any], exc: ClientError, attempt: int, delay: float,
+                   method: str, path: str) -> None:
+    """Call on_retry(error, attempt, delay) or, when the callback takes them, also
+    (method, path). A three-argument callback is unchanged."""
+    extra = False
+    try:
+        params = list(inspect.signature(hook).parameters.values())
+        positional = [p for p in params
+                      if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        extra = (len(positional) >= 5
+                 or any(p.kind == p.VAR_POSITIONAL for p in params)
+                 or any(p.name in {"method", "path"} and p.kind == p.KEYWORD_ONLY
+                        for p in params))
+    except (TypeError, ValueError):
+        extra = False
+    if extra:
+        hook(exc, attempt, delay, method, path)
+    else:
+        hook(exc, attempt, delay)
+
+
 class BaseClient:
     service = "service"
     max_retries = 2
     backoff = 0.5
     max_wait = 30.0
     log_retries = True  # one WARNING line per retry (service, call, error, wait; no query)
-    # called as on_retry(error, attempt, delay) before each retry sleep
-    on_retry: Callable[[ClientError, int, float], Any] | None = None
+    # called as on_retry(error, attempt, delay[, method, path]) before each retry sleep
+    on_retry: Callable[..., Any] | None = None
+    retry_post = False  # when True, POST is retried like an idempotent verb unless retry=False
+    strict_json = False  # when True, an empty body with expect="json" raises instead of {}
 
     def __init__(self, base_url: str, timeout: float = 30, headers: dict[str, str] | None = None,
-                 *, network: Any = None):
+                 *, network: Any = None, retry_post: bool | None = None,
+                 strict_json: bool | None = None):
         """`network`: a proxy URL or a NetworkCfg-like object (see marcarr.common.net);
-        a local server skips the proxy unless proxy_bypass_local is off."""
+        a local server skips the proxy unless proxy_bypass_local is off.
+
+        retry_post/strict_json override the class attributes for this instance."""
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
@@ -78,6 +106,10 @@ class BaseClient:
             self.session.headers.update(headers)
         if network is not None:
             apply_proxy(self.session, network, self.base_url)
+        if retry_post is not None:
+            self.retry_post = retry_post
+        if strict_json is not None:
+            self.strict_json = strict_json
 
     def get_image(self, path: str, params: dict[str, Any] | None = None) -> bytes | None:
         """An image's bytes, or None when the server has none (no retries: art is optional).
@@ -90,13 +122,13 @@ class BaseClient:
         except requests.Timeout as exc:
             err: ClientError = ClientTimeoutError(
                 f"{self.service} unreachable: {exc.__class__.__name__}")
-            raise self.map_error(err, None, "GET", path) from exc
+            raise self._mapped(err, None, "GET", path) from exc
         except requests.RequestException as exc:
             err = ClientConnectError(f"{self.service} unreachable: {exc.__class__.__name__}")
-            raise self.map_error(err, None, "GET", path) from exc
+            raise self._mapped(err, None, "GET", path) from exc
         with resp:
             if resp.status_code == 429 or resp.status_code >= 500:
-                raise self.map_error(self._error(resp, "GET"), resp, "GET", path)
+                raise self._mapped(self._error(resp, "GET"), resp, "GET", path)
             ctype = resp.headers.get("Content-Type", "")
             if resp.status_code != 200 or not ctype.startswith("image/"):
                 return None
@@ -111,6 +143,18 @@ class BaseClient:
         status and retry_after, which retrying reads). The default returns `exc`."""
         return exc
 
+    def _mapped(self, err: ClientError, resp: requests.Response | None, method: str,
+                path: str) -> ClientError:
+        mapped = self.map_error(err, resp, method, path)
+        if mapped is err:
+            return err
+        if not isinstance(mapped, ClientError):
+            raise TypeError(
+                f"{type(self).__name__}.map_error must return a ClientError, "
+                f"not {type(mapped).__name__}"
+            ) from err
+        return mapped
+
     def _error(self, resp: requests.Response, method: str) -> ClientError:
         status = resp.status_code
         if status == 401:
@@ -124,7 +168,8 @@ class BaseClient:
 
     def _send(self, method: str, path: str, *, params: Any = None, json: Any = None,
               data: Any = None, files: Any = None, headers: dict[str, str] | None = None,
-              timeout: float | None = None, expect: Expect = "json") -> Any:
+              timeout: float | None = None, expect: Expect = "json",
+              strict: bool = False) -> Any:
         url = f"{self.base_url}{path}"
         wait = self.timeout if timeout is None else timeout
         resp: requests.Response | None = None
@@ -150,6 +195,8 @@ class BaseClient:
             if expect == "text":
                 return resp.text
             if not resp.content:
+                if strict:
+                    raise ClientError(f"{self.service} sent an empty reply", resp.status_code)
                 return {}
             try:
                 return resp.json()
@@ -157,7 +204,7 @@ class BaseClient:
                 raise ClientError(f"{self.service} sent a non-JSON reply",
                                   resp.status_code) from exc
         except ClientError as err:
-            mapped = self.map_error(err, resp, method, path)
+            mapped = self._mapped(err, resp, method, path)
             if mapped is err:
                 raise
             raise mapped from err.__cause__
@@ -165,17 +212,18 @@ class BaseClient:
     def request(self, method: str, path: str, *, params: Any = None, json: Any = None,
                 data: Any = None, files: Any = None, headers: dict[str, str] | None = None,
                 timeout: float | None = None, expect: Expect = "json",
-                retry: bool | None = None) -> Any:
+                retry: bool | None = None, strict_json: bool | None = None) -> Any:
         """One call to the service; `path` is relative to base_url.
 
         expect: "json" (the parsed body; an empty body is {}), "bytes", "text",
-        "response" (the requests.Response) or "none". timeout: seconds for this call
+        "response" (the requests.Response) or "none". An empty JSON body is {} unless
+        strict_json is set on the client or this call. timeout: seconds for this call
         (default: the client's). Transient failures (unreachable, timeout, 429, 5xx) are
         retried with backoff, honouring Retry-After up to max_wait; by default only for
         idempotent verbs (GET, HEAD, PUT, DELETE, OPTIONS), so a POST is never sent twice
-        unless retry=True. Raises the typed ClientError subclasses (AuthError on 401,
-        ForbiddenError on 403, RemoteNotFoundError, RateLimitedError, ServerError,
-        ClientConnectError, ClientTimeoutError).
+        unless retry=True (or the client has retry_post=True). Raises the typed ClientError
+        subclasses (AuthError on 401, ForbiddenError on 403, RemoteNotFoundError,
+        RateLimitedError, ServerError, ClientConnectError, ClientTimeoutError).
 
         files: a multipart upload, as for requests (``{"file": fh}``, ``{"file": (name, fh,
         content_type)}`` or a list of such pairs; `data` carries the other form fields).
@@ -186,13 +234,15 @@ class BaseClient:
         and each retry is logged at WARNING (log_retries) and passed to on_retry."""
         method = method.upper()
         if retry is None:
-            retry = method in IDEMPOTENT
+            retry = method in IDEMPOTENT or (method == "POST" and self.retry_post)
+        strict = self.strict_json if strict_json is None else strict_json
         tries = self.max_retries + 1 if retry else 1
         start = _file_positions(files) if files and tries > 1 else []
         for attempt in range(tries):
             try:
                 return self._send(method, path, params=params, json=json, data=data,
-                                  files=files, headers=headers, timeout=timeout, expect=expect)
+                                  files=files, headers=headers, timeout=timeout,
+                                  expect=expect, strict=strict)
             except ClientError as exc:
                 if not is_transient(exc) or attempt == tries - 1:
                     raise
@@ -206,7 +256,7 @@ class BaseClient:
                                 _one_line(exc), attempt + 1, tries - 1, delay)
                 if self.on_retry is not None:
                     try:
-                        self.on_retry(exc, attempt + 1, delay)
+                        _call_on_retry(self.on_retry, exc, attempt + 1, delay, method, path)
                     except Exception:  # noqa: BLE001 - a hook must not break the call
                         log.exception("on_retry hook failed")
                 for f, pos in start:
@@ -249,8 +299,9 @@ class ArrClient(BaseClient):
 
     service = "arr"
 
-    def __init__(self, base_url: str, api_key: str, timeout: float = 30, *, network: Any = None):
-        super().__init__(base_url, timeout, {"X-Api-Key": api_key}, network=network)
+    def __init__(self, base_url: str, api_key: str, timeout: float = 30, *, network: Any = None,
+                 **kw: Any):
+        super().__init__(base_url, timeout, {"X-Api-Key": api_key}, network=network, **kw)
 
     def system_status(self) -> dict[str, Any]:
         return self._get("/api/v3/system/status")

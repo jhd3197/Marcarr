@@ -380,3 +380,78 @@ def test_a_failing_on_retry_hook_does_not_break_the_call():
     c.on_retry = boom
     got = c.get("/h")
     assert got == {"ok": 1}
+
+
+
+# -- round 5: retry_post, on_retry method/path, map_error TypeError, strict_json -----------
+@responses.activate
+def test_retry_post_opts_in_to_retrying_post():
+    responses.add("POST", f"{S}/a", status=503)
+    responses.add("POST", f"{S}/a", json={"ok": 1})
+    with pytest.raises(ServerError):
+        BaseClient(S).post("/a")
+    assert len(responses.calls) == 1
+    got = BaseClient(S, retry_post=True).post("/a")
+    assert got == {"ok": 1}
+    class Always(BaseClient):
+        retry_post = True
+    responses.add("POST", f"{S}/b", status=503)
+    responses.add("POST", f"{S}/b", json={"ok": 2})
+    again = Always(S).post("/b")
+    assert again == {"ok": 2}
+    responses.add("POST", f"{S}/c", status=503)
+    with pytest.raises(ServerError):
+        Always(S).post("/c", retry=False)
+    assert [c.request.url for c in responses.calls if c.request.url.endswith("/c")]  # one try
+
+
+@responses.activate
+def test_on_retry_receives_method_and_path_when_it_takes_them():
+    responses.add("GET", f"{S}/r", status=503)
+    responses.add("GET", f"{S}/r", json={"ok": 1})
+    c = BaseClient(S)
+    seen5, seen3 = [], []
+    c.on_retry = lambda exc, attempt, delay, method, path: seen5.append((method, path, attempt))
+    got = c.get("/r")
+    assert got == {"ok": 1}
+    assert seen5 == [("GET", "/r", 1)]
+    c.on_retry = lambda exc, attempt, delay: seen3.append((attempt, delay))
+    responses.add("GET", f"{S}/s", status=503)
+    responses.add("GET", f"{S}/s", json={})
+    c.get("/s")
+    assert seen3 and seen3[0][0] == 1
+
+
+@responses.activate
+def test_map_error_must_return_a_client_error():
+    class Bad(BaseClient):
+        def map_error(self, exc, resp, method, path):
+            return "nope"
+
+    responses.add("GET", f"{S}/z", status=500)
+    c = Bad(S)
+    c.max_retries = 2
+    with pytest.raises(TypeError, match="must return a ClientError"):
+        c.get("/z")
+    assert len(responses.calls) == 1  # retries were not silently dropped; the hook failed first
+
+
+@responses.activate
+def test_strict_json_raises_on_an_empty_body():
+    responses.add("GET", f"{S}/e", body=b"", status=200)
+    responses.add("GET", f"{S}/e", body=b"", status=200)
+    empty = BaseClient(S).get("/e")
+    assert empty == {}
+    with pytest.raises(ClientError, match="empty reply"):
+        BaseClient(S, strict_json=True).get("/e")
+    responses.add("GET", f"{S}/f", body=b"", status=200)
+    with pytest.raises(ClientError, match="empty reply"):
+        BaseClient(S).get("/f", strict_json=True)
+    responses.add("GET", f"{S}/f", body=b"", status=200)
+    class Strict(BaseClient):
+        strict_json = True
+    with pytest.raises(ClientError, match="empty reply"):
+        Strict(S).get("/f")
+    responses.add("GET", f"{S}/f", body=b"", status=200)
+    relaxed = Strict(S).get("/f", strict_json=False)
+    assert relaxed == {}

@@ -837,7 +837,7 @@ class MarcarrClient:
 
 
 ReplyHook = Callable[..., Any]  # (reply) or (reply, handle)
-AttemptHook = Callable[[int, APIError, "float | None"], Any]
+AttemptHook = Callable[[int, BaseException, "float | None"], Any]
 
 
 def _wants_handle(hook: Callable[..., Any]) -> bool:
@@ -866,6 +866,7 @@ class AppHandle:
 
     def __init__(self, client: MarcarrClient, manifest: dict[str, Any], reply: Registration,
                  interval: float | None, *, on_reply: ReplyHook | None = None,
+                 on_attempt_failed: AttemptHook | None = None,
                  stop: threading.Event | None = None, fallback: str = "",
                  dropped: Sequence[str] = ()):
         self.client = client
@@ -874,6 +875,8 @@ class AppHandle:
         self.last_error: Exception | None = None
         self.last_heartbeat: _dt.datetime = _dt.datetime.now(_dt.UTC)
         self.on_reply = on_reply
+        self.on_attempt_failed = on_attempt_failed
+        self._heartbeat_failures = 0
         self.fallback = fallback
         self.dropped: tuple[str, ...] = tuple(dropped)
         self._stop = stop if stop is not None else threading.Event()
@@ -896,24 +899,47 @@ class AppHandle:
         except Exception:  # noqa: BLE001 - the app's callback must not stop the heartbeat
             _log.exception("marcarr on_reply callback failed")
 
-    def beat(self) -> Registration:
-        """Send the heartbeat now."""
+    def _tell_failed(self, exc: BaseException, delay: float | None) -> None:
+        hook = self.on_attempt_failed
+        if hook is None:
+            return
+        try:
+            hook(self._heartbeat_failures, exc, delay)
+        except Exception:  # noqa: BLE001 - the app's callback must not stop the heartbeat
+            _log.exception("marcarr on_attempt_failed callback failed")
+
+    def _commit_beat(self) -> Registration:
         self.reply = self.client.register_app(**self.manifest)
         self.last_error = None
+        self._heartbeat_failures = 0
         self.last_heartbeat = _dt.datetime.now(_dt.UTC)
         self._tell(self.reply)
         return self.reply
+
+    def beat(self) -> Registration:
+        """Send the heartbeat now. On failure, ``last_error`` is set and then the
+        error is re-raised; ``on_attempt_failed`` is called with next_delay None
+        (this call is not automatically retried)."""
+        try:
+            return self._commit_beat()
+        except Exception as exc:  # noqa: BLE001 - recorded, then re-raised
+            self.last_error = exc
+            self._heartbeat_failures += 1
+            self._tell_failed(exc, None)
+            raise
 
     def _beat(self, interval: float) -> None:
         wait = interval
         while not self._stop.wait(wait):
             try:
-                self.beat()
+                self._commit_beat()
                 wait = interval
             except Exception as exc:  # noqa: BLE001 - keep beating; Marcarr may be restarting
                 self.last_error = exc
+                self._heartbeat_failures += 1
                 wait = min(interval, 300.0)
                 _log.warning("marcarr heartbeat failed (retrying in %.0fs): %s", wait, exc)
+                self._tell_failed(exc, wait)
 
     @property
     def stopped(self) -> bool:
@@ -981,6 +1007,8 @@ def _first_register(c: MarcarrClient, manifest: dict[str, Any], retries: int | N
                 _log.warning("marcarr: %s", reason)
                 dropped = parts
                 manifest = {**manifest, **{k: "" for k in parts}}
+                if "base_url" in parts:
+                    manifest.pop("port", None)  # port only exists to go with base_url="auto"
                 tell(exc, 0.0)
                 continue
             again = st is None or st == 429 or st >= 500 or st in retry_statuses
@@ -1035,7 +1063,10 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
 
     ``on_attempt_failed(attempt, error, next_delay)`` is called after each failed call
     (attempt counts from 1; next_delay is the wait before the next one, 0.0 for the
-    fallback below, None when it gives up and raises).
+    fallback below, None when it gives up and raises). The same callback is also used
+    for failed heartbeats (attempt counts from 1 after a successful beat, or after
+    construction; next_delay is the wait before the next automatic beat, or None when
+    you called ``beat()`` yourself).
 
     ``on_reply(reply)`` is called with each reply, the first once the handle is whole;
     a callback taking a second parameter is called ``(reply, handle)``.
@@ -1074,7 +1105,8 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
         every = float(interval if interval is not None else reply.heartbeat_seconds)
         if every <= 0:
             raise ValueError("interval must be more than 0 seconds")
-    return AppHandle(c, manifest, reply, every, on_reply=on_reply, stop=stop, fallback=reason,
+    return AppHandle(c, manifest, reply, every, on_reply=on_reply,
+                     on_attempt_failed=on_attempt_failed, stop=stop, fallback=reason,
                      dropped=dropped)
 
 
