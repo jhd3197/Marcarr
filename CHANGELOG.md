@@ -3,6 +3,12 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+`__version__` on dev is `0.3.3.dev0`. This is not a minor bump to 0.4: the shared settings kit
+is a separately versioned npm package, and the Python API is unchanged. The next release is
+0.3.3.
+
 ## 0.3.2
 
 A real bug is fixed: writing a file no longer briefly sets the process umask to 0, which
