@@ -164,7 +164,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ${{ inputs.ui_path }}/package-lock.json
+          cache-dependency-path: |
+            ${{ inputs.ui_path }}/package-lock.json
+            packages/settings-kit/package-lock.json
 
       - name: Build the web UI into the package
         if: inputs.ui_path != ''
@@ -173,12 +175,10 @@ jobs:
           MODULE: ${{ inputs.python_module }}
         run: |
           set -euo pipefail
-          cd "$UI"
-          npm ci --no-audit --no-fund
-          npm run build
-          mkdir -p "../$MODULE/ui"
-          cp -r dist/. "../$MODULE/ui/"
-          test -f "../$MODULE/ui/index.html"
+          bash scripts/build-ui.sh "$UI"
+          mkdir -p "$MODULE/ui"
+          cp -r "$UI/dist/." "$MODULE/ui/"
+          test -f "$MODULE/ui/index.html"
 
       - uses: actions/setup-python@v5
         with:

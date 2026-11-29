@@ -104,7 +104,7 @@ the path in `$MARCARR_CONFIG`.
 
 ```
 python -m venv .venv && .venv/Scripts/pip install -e ".[all,dev]"   # or bin/pip
-cd ui && npm install && npm run build && cd ..
+bash scripts/build-ui.sh
 marcarr serve                      # http://127.0.0.1:7470
 ```
 
@@ -127,7 +127,7 @@ then `marcarr --config demo/config.yaml serve`, and `npm run dev` in `ui/`
 
 Connecting FansCut and Doblarr: [docs/CLIENTS.md](docs/CLIENTS.md). Building on Marcarr:
 [docs/API.md](docs/API.md) (embedding) and [docs/COMMON.md](docs/COMMON.md) (shared infrastructure).
-The plan: [docs/PLAN.md](docs/PLAN.md). Cutting a release: [docs/RELEASING.md](docs/RELEASING.md).
+The plan: [docs/PLAN.md](docs/PLAN.md). Cutting a release: [docs/RELEASING.md](docs/RELEASING.md). Shared settings pages: [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md).
 
 ## Releases
 

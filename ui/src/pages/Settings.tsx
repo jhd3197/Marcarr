@@ -3,6 +3,17 @@
 // and are sent back unchanged unless a new one was typed.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import {
+  Field as Row,
+  SecretField,
+  SettingsSection,
+  SettingsShell,
+  UrlField,
+  searchWithSection,
+  sectionFromSearch,
+  type SettingsSectionDef,
+} from '@marcarr/settings-kit';
+import '@marcarr/settings-kit/settings.css';
 import { api, urls } from '../api/client';
 import type { PlexLibrary, Settings as S, Step } from '../api/types';
 import { STEPS } from '../api/types';
@@ -24,10 +35,22 @@ import './Settings.css';
 type Draft = S & { places?: PlaceSources };
 type Section = keyof Draft;
 
-const SECS: [string, string][] = [
-  ['general', 'General'], ['plex', 'Plex'], ['labels', 'Plex labels'], ['analysis', 'Analysis'], ['ai', 'AI'], ['tags', 'Tags'],
-  ['faces', 'Faces'], ['places', 'Named places'], ['apps', 'Connected apps'], ['notify', 'Notifications'], ['backup', 'Backup and About'],
+const SECS: SettingsSectionDef[] = [
+  { id: 'general', label: 'General' },
+  { id: 'plex', label: 'Plex' },
+  { id: 'plex-labels', label: 'Plex labels' },
+  { id: 'analysis', label: 'Analysis' },
+  { id: 'ai', label: 'AI' },
+  { id: 'tags', label: 'Tags' },
+  { id: 'faces', label: 'Faces' },
+  { id: 'places', label: 'Named places' },
+  { id: 'apps', label: 'Connected apps' },
+  { id: 'notify', label: 'Notifications' },
+  { id: 'backup', label: 'Backup and About' },
 ];
+const SECTION_IDS = SECS.map((s) => s.id);
+/** Older bookmarks used ?tab=labels. */
+const SECTION_ALIASES: Record<string, string> = { labels: 'plex-labels', plexlabels: 'plex-labels' };
 const WHAT: Record<Step, string> = {
   shots: 'Camera cuts', subtitles: 'Dialogue lines', scenes: 'Shots grouped into scenes', signals: 'Dark, silence, loud and the rest',
   cast: 'Actors and characters', faces: 'Who is on screen', tags: 'What each scene is',
@@ -39,15 +62,6 @@ const parseMoney = (s: string) => {
   const n = parseFloat(s.replace(/[$,\s]/g, ''));
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
-
-function Row({ label, htmlFor, children, top }: { label: ReactNode; htmlFor?: string; children: ReactNode; top?: boolean }) {
-  return (
-    <div className="fr" style={top ? { alignItems: 'flex-start' } : undefined}>
-      {htmlFor ? <label className="fl" htmlFor={htmlFor}>{label}</label> : <span className="fl" style={top ? { paddingTop: 5 } : undefined}>{label}</span>}
-      <div className="fc">{children}</div>
-    </div>
-  );
-}
 
 /** A masked secret: dots and Change, or a password box once Change is pressed. */
 function Secret({ id, value, onChange, label, reset }: { id: string; value: string; onChange: (v: string) => void; label: string; reset: number }) {
@@ -69,8 +83,12 @@ export default function Settings() {
   const toast = useToast();
   const { status, setTheme, refreshStatus } = useApp();
   const [params, setParams] = useSearchParams();
-  const sec = SECS.some(([k]) => k === params.get('tab')) ? (params.get('tab') as string) : 'general';
-  const pick = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); return n; }, { replace: true });
+  const raw = sectionFromSearch(params.toString(), [...SECTION_IDS, ...Object.keys(SECTION_ALIASES)], 'general');
+  const sec = SECTION_ALIASES[raw] || raw;
+  const pick = (k: string) => {
+    const next = new URLSearchParams(searchWithSection(params.toString(), k).replace(/^\?/, ''));
+    setParams(next, { replace: true });
+  };
 
   const loaded = useApi(() => api.settings(), []);
   const vocab = useApi(() => api.vocab(), []);
@@ -205,32 +223,29 @@ export default function Settings() {
   };
 
   return (
-    <div className="pg-settings" style={{ display: 'contents' }}>
-      <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px 12px' }}>
-        <h1 className="h1" style={{ flex: '1 1 200px' }}>Settings</h1>
-        {dirty ? <><span style={{ fontSize: 13, color: 'var(--warn)', fontWeight: 600 }}>Unsaved changes</span><button type="button" className="btn" onClick={discard}>Discard</button></> : null}
-        <button type="button" className={dirty ? 'btn pri' : 'btn'} onClick={save} disabled={saving}>{saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
-      </header>
-
-      <div role="tablist" className="secs" aria-label="Settings">
-        {SECS.map(([k, name]) => <button key={k} type="button" role="tab" aria-selected={sec === k} onClick={() => pick(k)}>{name}</button>)}
-      </div>
-
-      <div>
-        <div className="forms" role="tabpanel">
+    <SettingsShell
+      className="pg-settings"
+      sections={SECS}
+      active={sec}
+      onSelect={pick}
+      dirty={dirty}
+      saving={saving}
+      onSave={() => void save()}
+      onDiscard={discard}
+    >
           {sec === 'plex' ? (
-            <section aria-labelledby="s-plex">
-              <h2 id="s-plex" className="sh">Plex</h2>
-              <Row label="Server">
-                <input type="text" className="inp mono" value={draft.plex.url} aria-label="Server" placeholder="http://127.0.0.1:32400" onChange={(e) => { set('plex', { url: e.target.value }); setPlexTest(null); }} style={{ flex: '1 1 240px', width: 'auto' }} />
-                <button type="button" className="btn sm" disabled={testing} onClick={testPlex}>{testing ? 'Testing…' : 'Test'}</button>
-                {plexState ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, color: plexState.ok ? undefined : 'var(--bad)' }}>
-                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: plexState.ok ? 'var(--ok)' : 'var(--bad)' }} />{plexState.text}
-                  </span>
-                ) : null}
-              </Row>
-              <Row label="Token"><Secret id="s-token" label="Plex token" value={draft.plex.token} reset={reset} onChange={(v) => { set('plex', { token: v }); setPlexTest(null); }} /></Row>
+            <SettingsSection id="plex" title="Plex">
+              <UrlField
+                label="Server"
+                id="s-plex-url"
+                value={draft.plex.url}
+                placeholder="http://127.0.0.1:32400"
+                onChange={(v) => { set('plex', { url: v }); setPlexTest(null); }}
+                onTest={() => void testPlex()}
+                testing={testing}
+                result={plexState}
+              />
+              <SecretField id="s-token" label="Plex token" value={draft.plex.token} reset={reset} onChange={(v) => { set('plex', { token: v }); setPlexTest(null); }} />
               {(libs.data || []).length === 0 ? (
                 <Row label="Libraries"><span style={{ color: 'var(--dim)' }}>{libs.loading ? 'Loading…' : 'No libraries yet. Test the connection to list them.'}</span></Row>
               ) : (libs.data || []).map((l, i) => {
@@ -258,12 +273,11 @@ export default function Settings() {
                   </span>
                 </Row>
               ) : null}
-            </section>
+            </SettingsSection>
           ) : null}
 
-          {sec === 'labels' ? (
-            <section aria-labelledby="s-labels">
-              <h2 id="s-labels" className="sh">Plex labels</h2>
+          {sec === 'plex-labels' ? (
+            <SettingsSection id="plex-labels" title="Plex labels">
               <Row label="Write labels">
                 <Switch on={draft.labels.write} label="Write labels to Plex" onChange={(v) => set('labels', { write: v })} />
                 {saved.labels.write ? <button type="button" className="btn sm" onClick={writeLabels}>Write now</button> : null}
@@ -289,12 +303,11 @@ export default function Settings() {
                   <button type="button" className="pill" style={{ borderStyle: 'dashed', height: 28 }} onClick={() => setLabelPick(true)}>Add a tag</button>
                 )}
               </Row>
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'ai' ? (
-            <section aria-labelledby="s-ai">
-              <h2 id="s-ai" className="sh">AI</h2>
+            <SettingsSection id="ai" title="AI">
               <Row label="Use AI"><Switch on={draft.ai.enabled} label="Use AI" onChange={(v) => set('ai', { enabled: v })} /></Row>
               {draft.ai.enabled ? (
                 <>
@@ -341,15 +354,11 @@ export default function Settings() {
               ) : (
                 <div style={{ marginTop: 12, padding: '16px 18px', border: '1px dashed var(--border)', borderRadius: 10, fontSize: 14, color: 'var(--dim)' }}>Shots, scenes, signals and cast still work. Tags and named places need AI.</div>
               )}
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'tags' ? (
-            <section aria-labelledby="s-tags">
-              <div className="sh" style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-                <h2 id="s-tags" style={{ flex: 1, margin: 0, font: 'inherit' }}>Tags the AI looks for</h2>
-                <Link to="/tags" style={{ font: "500 12.5px 'DM Sans', sans-serif" }}>All {allTags.length || ''} tags</Link>
-              </div>
+            <SettingsSection id="tags" title="Tags the AI looks for" actions={<Link to="/tags" style={{ font: "500 12.5px 'DM Sans', sans-serif" }}>All {allTags.length || ''} tags</Link>}>
               {vocab.loading && !vocab.data ? <Loading /> : vocab.error ? <ErrorBox error={vocab.error} retry={vocab.reload} /> : null}
               {families.map((f) => {
                 const on = !draft.tags.families_off.includes(f.family);
@@ -361,12 +370,11 @@ export default function Settings() {
                   </Row>
                 );
               })}
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'faces' ? (
-            <section aria-labelledby="s-faces">
-              <h2 id="s-faces" className="sh">Faces</h2>
+            <SettingsSection id="faces" title="Faces">
               {draft.faces.models.map((m) => (
                 <Row key={m.name} label={m.name}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: m.present ? 'var(--ok)' : 'var(--warn)' }}>{m.present ? 'Downloaded' : downloading ? 'Downloading…' : 'Not downloaded'}</span>
@@ -374,14 +382,13 @@ export default function Settings() {
                 </Row>
               ))}
               {modelsMissing ? <div style={{ paddingTop: 10, fontSize: 13, color: 'var(--warn)' }}>The faces step is skipped until both models are downloaded.</div> : null}
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'apps' ? <><Apps /><Registered /></> : null}
 
           {sec === 'general' ? (
-            <section aria-labelledby="s-gen">
-              <h2 id="s-gen" className="sh">General</h2>
+            <SettingsSection id="general" title="General">
               <Row label="Theme"><Seg label="Theme" value={draft.general.theme} options={[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']]} onChange={(v) => set('general', { theme: v })} /></Row>
               <Row label="Language" htmlFor="s-lang">
                 <select id="s-lang" className="sel" value={draft.general.language} onChange={(e) => set('general', { language: e.target.value as S['general']['language'] })}>
@@ -389,12 +396,11 @@ export default function Settings() {
                 </select>
               </Row>
               <Row label="Clock"><Seg label="Clock" value={draft.general.clock} options={[['24h', '24-hour'], ['12h', '12-hour']]} onChange={(v) => set('general', { clock: v })} /></Row>
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'analysis' ? (
-            <section aria-labelledby="s-an">
-              <h2 id="s-an" className="sh">Analysis</h2>
+            <SettingsSection id="analysis" title="Analysis">
               {STEPS.map((n) => {
                 const note = n === 'tags' && !draft.ai.enabled ? 'Needs AI' : n === 'faces' && modelsMissing ? 'Needs the face models' : '';
                 return (
@@ -457,31 +463,28 @@ export default function Settings() {
                 ) : null}
               </Row>
               <Row label="New videos"><Switch on={draft.analysis.on_new} label="Analyse new videos" onChange={(v) => set('analysis', { on_new: v })} /><span>Analyse when Plex adds them</span></Row>
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'places' ? <Places sources={sources} setSources={(s) => setDraft((d) => (d ? { ...d, places: s } : d))} /> : null}
 
           {sec === 'notify' ? (
-            <section aria-labelledby="s-no">
-              <div className="sh" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <h2 id="s-no" style={{ flex: 1, margin: 0, font: 'inherit' }}>Notifications</h2>
-                <Link to="/api?tab=events" className="btn sm">Events</Link>
-                <button type="button" className="btn sm" onClick={() => setAddingHook(true)}>Add a webhook</button>
-              </div>
+            <SettingsSection id="notify" title="Notifications" actions={<>
+              <Link to="/api?tab=events" className="btn sm">Events</Link>
+              <button type="button" className="btn sm" onClick={() => setAddingHook(true)}>Add a webhook</button>
+            </>}>
               <Webhooks adding={addingHook} onAdded={() => setAddingHook(false)} />
-            </section>
+            </SettingsSection>
           ) : null}
 
           {sec === 'backup' ? (
-            <section aria-labelledby="s-bk">
-              <h2 id="s-bk" className="sh">Backup</h2>
+            <SettingsSection id="backup" title="Backup">
               <Row label="Export"><span>Kept and dropped tags, confirmed faces, named places</span><a href={urls.backup()} className="btn sm" download>Export</a></Row>
               <Row label="Import">
                 <button type="button" className="btn sm" onClick={() => fileRef.current?.click()}>Choose a file</button>
                 <input ref={fileRef} type="file" accept="application/json,.json" className="sr" aria-label="Backup file" onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); }} />
               </Row>
-              <h2 className="sh" style={{ marginTop: 34 }}>About</h2>
+              <h2 className="msk-sh" style={{ marginTop: 34 }}>About</h2>
               <Row label="Version"><span className="mono">{status?.version || '…'}</span><a href="https://github.com/jhd3197/marcarr/releases" target="_blank" rel="noreferrer" className="btn sm">Check for updates</a></Row>
               <Row label="Logs"><a href={urls.logs()} target="_blank" rel="noreferrer" className="btn sm">Open logs</a><a href={urls.logs()} download="marcarr.log" className="btn sm">Download</a></Row>
               <Row label="Data folder">
@@ -489,10 +492,8 @@ export default function Settings() {
                 <button type="button" className="btn sm" onClick={async () => toast((await copyText(draft.server.data_dir)) ? 'Path copied' : 'Could not copy', false)}>Copy path</button>
               </Row>
               <Row label="Source"><span className="mono">github.com/jhd3197/marcarr</span><span style={{ color: 'var(--dim)' }}>MIT</span></Row>
-            </section>
+            </SettingsSection>
           ) : null}
-        </div>
-      </div>
-    </div>
+    </SettingsShell>
   );
 }

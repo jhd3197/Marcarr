@@ -58,7 +58,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            packages/settings-kit/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: packages/settings-kit
+      - run: npm run typecheck && npm test && npm run build
+        working-directory: packages/settings-kit
       - run: npm ci --no-audit --no-fund
         working-directory: ui
       # Known vulnerabilities in the UI's packages (high and critical fail the run).

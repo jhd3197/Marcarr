@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react';
+
+/** One entry in the settings sidebar. `id` is also the `?section=` query value. */
+export type SettingsSectionDef = {
+  id: string;
+  label: string;
+};
+
+export type TestConnectionResult = {
+  ok: boolean;
+  text: string;
+};
+
+/** How a module currently runs, as the host should describe it. */
+export type ModuleRunStatus = 'effective' | 'on' | 'blocked' | 'degraded' | 'off';
+
+export type ModuleRow = {
+  name: string;
+  label?: string;
+  status: ModuleRunStatus;
+  /** Short explanation, especially for blocked or degraded. */
+  reason?: string;
+};
+
+export type ApiKeyRow = {
+  id: string;
+  name: string;
+  scopes?: string[];
+  created?: string;
+  lastUsed?: string;
+};
+
+export type ScopeOption = {
+  id: string;
+  label: string;
+};
+
+export type SettingsShellProps = {
+  title?: string;
+  sections: SettingsSectionDef[];
+  active: string;
+  onSelect: (id: string) => void;
+  dirty: boolean;
+  saving?: boolean;
+  onSave: () => void;
+  onDiscard: () => void;
+  /** Shown in the header when a saved change needs a process restart. */
+  restartRequired?: boolean;
+  restartLabel?: string;
+  children: ReactNode;
+  className?: string;
+};
