@@ -3,14 +3,25 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.2
+
+A real bug is fixed: writing a file no longer briefly sets the process umask to 0, which
+could leave a file another thread creates in that moment world-writable. Registration
+heartbeats report failures through the same callback as the first try, POST can opt in to
+retries, and logging accepts more level names and a configurable redaction mask. No breaking
+changes: upgrade with `pip install -U "marcarr[all]"` or pull the new image. No database
+migration.
+
+- File writes and `default_mode()` read the umask without changing it (from `/proc/self/status`
+  on Linux, or by creating a throwaway file with mode 0o666 so the kernel applies it).
+- `__version__` is `0.3.2`.
 
 ### Fixed
 
 - **fileio:** `default_mode()` and `atomic_write` no longer call `os.umask` (which briefly
   set it to 0 and could leave a file another thread creates in that moment world-writable).
   The umask is read from `/proc/self/status` on Linux, or by creating a throwaway / temp
-  file with mode 0o666 and letting the kernel apply it. `__version__` on dev is `0.3.2.dev0`.
+  file with mode 0o666 and letting the kernel apply it.
 - **register_app:** `beat()` sets `last_error` (and clears it on success); `on_attempt_failed`
   also covers heartbeat failures. A fallback of `base_url="auto"` no longer re-sends `port`.
 
