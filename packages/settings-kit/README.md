@@ -9,7 +9,7 @@ See [docs/SETTINGS-SPEC.md](../../docs/SETTINGS-SPEC.md) for the section order a
 This package is not on the public npm registry. Install a tagged tarball (no extra credentials):
 
 ```sh
-npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.1/marcarr-settings-kit-0.1.1.tgz
+npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.2/marcarr-settings-kit-0.1.2.tgz
 ```
 
 Pin the tag you want. In the Marcarr repo itself, the UI depends on the local folder:
@@ -41,7 +41,10 @@ Peer dependencies: `react` and `react-dom` >= 18.
 2. After it merges, tag the merge commit: `git tag -a settings-kit-vX.Y.Z -m "Settings kit X.Y.Z" && git push origin settings-kit-vX.Y.Z`.
 3. `.github/workflows/settings-kit-release.yml` checks the tag matches `package.json`, runs typecheck, tests, build and an ESM import check, then attaches `marcarr-settings-kit-X.Y.Z.tgz` and its `.sha256` to the `settings-kit-vX.Y.Z` GitHub release (never marked Latest, never touches PyPI or GHCR).
 
+The `settings-kit-v0.1.2` tarball is published when that tag is pushed (part of the Marcarr 0.3.3 release). Until then, depend on this folder or stay on 0.1.1.
+
 ## Changes
 
+- 0.1.2: `MarcarrConnectionPanel` accepts `children` and `extra` for app-specific fields; every field supports `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline` variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill. Backward compatible with 0.1.1.
 - 0.1.1: relative imports carry `.js` extensions so the built package loads under Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).
 - 0.1.0: first version.

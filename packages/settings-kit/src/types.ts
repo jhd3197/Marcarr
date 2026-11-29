@@ -12,7 +12,8 @@ export type TestConnectionResult = {
 };
 
 /** How a module currently runs, as the host should describe it. */
-export type ModuleRunStatus = 'effective' | 'on' | 'blocked' | 'degraded' | 'off';
+/** `effective` is a 0.1.1 alias of `on` and still renders as Effective. */
+export type ModuleRunStatus = 'effective' | 'on' | 'pending' | 'blocked' | 'degraded' | 'off';
 
 export type ModuleRow = {
   name: string;

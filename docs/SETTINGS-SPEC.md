@@ -38,13 +38,13 @@ Use the kit field components, not a one-off row layout:
 | Kind | Component | Notes |
 | --- | --- | --- |
 | Label + control row | `Field` | 190px label, control on the right |
-| Text | `TextField` | |
-| Secret | `SecretField` | Masked as `••••` until Change / Set; a reload or Discard closes the editor |
-| Number | `NumberField` | |
-| Toggle | `ToggleField` | |
-| Select | `SelectField` | |
-| Path | `PathField` | Monospace; optional Copy path |
-| URL + test | `UrlField` | Test button and a green/red status |
+| Text | `TextField` | `disabled` and `readOnly` mute the control (token colour, default cursor) |
+| Secret | `SecretField` | Masked as `••••` until Change / Set; a reload or Discard closes the editor. `disabled` / `readOnly` disable Change and Set |
+| Number | `NumberField` | `disabled` and `readOnly` as on Text |
+| Toggle | `ToggleField` | Pass `inline` for a switch with no label column (uses `label` as `aria-label`). `ToggleSwitch` is the same bare switch, and requires `aria-label` when no `label` is passed |
+| Select | `SelectField` | `disabled` and `readOnly` (read-only uses `disabled` on the native `<select>`) |
+| Path | `PathField` | Monospace; optional Copy path. `disabled` also disables Copy path. Omitting `onChange` is still display-only, as in 0.1.1 |
+| URL + test | `UrlField` | Test button and a green/red status. `disabled` also disables Test |
 | Two- or three-way choice | `Segmented` | |
 | Section heading | `SettingsSection` | |
 | Card | `SettingsCard` | |
@@ -80,16 +80,21 @@ unless the user typed a new value.
 ## Module status
 
 Rows for a module (what Marcarr reports, or what an app needs from Marcarr)
-use `ModuleStatusRow` with one of:
+use `ModuleStatusRow` with one of this pill set:
 
 | Status | Pill | When |
 | --- | --- | --- |
-| `effective` / `on` | green **Effective** / **On** | The module is running as configured |
+| `on` | green **On** | The module is running as configured |
+| `pending` | blue **Pending** | Requested, waiting on approval (for example an AI cost gate) |
 | `blocked` | red **Blocked** | It cannot run (missing dependency, forced off) |
 | `degraded` | amber **Degraded** | It runs, but not fully (for example a missing model) |
 | `off` | muted **Off** | Turned off on purpose |
 
-A short reason sits next to the pill (“Needs AI”, “Models missing”).
+`effective` is still accepted as an alias of `on` and renders as a green **Effective**
+pill, so 0.1.1 callers keep working. Prefer `on` in new code.
+
+A short reason sits next to the pill (“Needs AI”, “Models missing”,
+“Waiting for approval in Marcarr”).
 
 ## Section order and ids
 
@@ -129,10 +134,19 @@ The `AuthPanel` and `MarcarrConnectionPanel` components implement the Access
 and Marcarr sections. Put Marcarr’s own API keys in Connected apps (`apps`),
 which already exists; an `access` section is optional there.
 
+`MarcarrConnectionPanel` covers URL, API key, optional register key, Test,
+status, and module rows. Pass app-specific fields such as a register toggle,
+the app address, and a timeout as `children` or `extra`; they render inside
+the same section, after the module rows. Do not put those fields in a second
+card below the panel.
+
 ## Adoption (FansCut and Doblarr)
 
 1. Depend on a tagged kit:  
-   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.1/marcarr-settings-kit-0.1.1.tgz`
+   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.2/marcarr-settings-kit-0.1.2.tgz`  
+   (The `settings-kit-v0.1.2` tag is cut as part of the Marcarr 0.3.3 release.
+   Until then, 0.1.1 remains the last published tarball; this repo’s UI uses
+   the local `packages/settings-kit` folder.)
 2. Import `tokens.css` (or confirm the host already uses the same variables)
    and `settings.css`.
 3. Wrap the settings page in `SettingsShell`. Switch `?tab=` / hash
@@ -142,7 +156,8 @@ which already exists; an `access` section is optional there.
 5. Rename section labels and ids to match the table above, and reorder the
    sidebar so shared sections come first (General, Access, Marcarr,
    Connections/Sources/Plex, …, Notifications, Backup and About).
-6. Render Marcarr’s module list with `ModuleStatusRow` (`effective` /
-   `blocked` / `degraded` / `off`), not a free-text status.
+6. Render Marcarr’s module list with `ModuleStatusRow` (`on` / `pending` /
+   `blocked` / `degraded` / `off`), not a free-text status. `effective` still
+   works as an alias of `on`.
 7. Keep app-specific fields and copy; only the chrome, tokens, field
    controls, and section names have to match.
