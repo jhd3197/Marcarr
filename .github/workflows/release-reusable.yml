@@ -163,6 +163,8 @@ jobs:
       ui_dir: ${{ steps.meta.outputs.ui_dir }}
       project_dir: ${{ steps.meta.outputs.project_dir }}
       check_ui: ${{ steps.meta.outputs.check_ui }}
+      platforms: ${{ steps.meta.outputs.platforms }}
+      platforms_all: ${{ steps.meta.outputs.platforms_all }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -261,6 +263,7 @@ jobs:
           UI_PATH: ${{ inputs.ui_path }}
           PUBLISH_DEV_IMAGES: ${{ inputs.publish_dev_images }}
           DEV_BRANCH: ${{ inputs.dev_branch }}
+          PLATFORMS_IN: ${{ inputs.platforms }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
@@ -318,6 +321,15 @@ jobs:
           dev_image_tag="${base}.dev${RUN_NUMBER}"
           previous_tag=$(gh release list --repo "$REPO" --limit 40 --json tagName,isDraft,isPrerelease \
             --jq '[.[] | select((.isDraft | not) and (.isPrerelease | not) and (.tagName | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))) | .tagName][0]' || true)
+          # Comma-wrapped, no spaces, so jobs can use contains() (no replace()).
+          platforms=$(printf '%s' "$PLATFORMS_IN" | tr -d '[:space:]')
+          if [ -z "$platforms" ] || [ "$platforms" = "all" ]; then
+            platforms_all=true
+            platforms=",all,"
+          else
+            platforms_all=false
+            platforms=",${platforms},"
+          fi
           {
             echo "version=$version"
             echo "asset_branch=$asset_branch"
@@ -330,6 +342,8 @@ jobs:
             echo "ui_dir=$ui_dir"
             echo "project_dir=$project_dir"
             echo "check_ui=$check_ui"
+            echo "platforms=$platforms"
+            echo "platforms_all=$platforms_all"
           } >> "$GITHUB_OUTPUT"
 
       - name: Resolve npm cache paths
@@ -438,7 +452,7 @@ jobs:
   standalone:
     name: ${{ matrix.platform }}
     needs: prepare
-    if: ${{ inputs.platforms == 'all' || inputs.platforms == '' || contains(format(',{0},', replace(inputs.platforms, ' ', '')), format(',{0},', matrix.platform)) }}
+    if: ${{ needs.prepare.outputs.platforms_all == 'true' || contains(needs.prepare.outputs.platforms, format(',{0},', matrix.platform)) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     permissions:
@@ -547,7 +561,7 @@ jobs:
   windows:
     name: win-x64
     needs: prepare
-    if: ${{ inputs.platforms == 'all' || inputs.platforms == '' || contains(format(',{0},', replace(inputs.platforms, ' ', '')), ',win-x64,') }}
+    if: ${{ needs.prepare.outputs.platforms_all == 'true' || contains(needs.prepare.outputs.platforms, ',win-x64,') }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
