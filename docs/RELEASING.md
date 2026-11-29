@@ -47,6 +47,18 @@ you select, and uploads the artifacts (`standalone-all`, including `SHA256SUMS`)
 It does not create a tag, a GitHub release, or a PyPI / GHCR publish. Use this
 to prove a new platform or a tooling bump before cutting a tag.
 
+From the CLI: `gh workflow run release.yml --ref dev -f dry_run=true`. Any
+branch works; the branch part of asset names is sanitized to `[A-Za-z0-9._-]`
+(so `fix/foo` becomes `Marcarr.fix-foo.0.3.3.dev0.linux-x64.tar.gz`). The
+whole matrix takes about 20 minutes, almost all of it the two musl legs
+compiling OpenCV.
+
+Reference dry run (dev at 3b49b77, 0.3.3.dev0, all legs green):
+https://github.com/jhd3197/marcarr/actions/runs/46306970183. Artifact sizes
+(zipped artifact, from the equivalent branch run): win-x64 zip + installer 438 MB together, linux-x64 327 MB,
+linux-arm64 276 MB, linux-musl-x64 234 MB, linux-musl-arm64 209 MB,
+osx-arm64 tar + `.app` 275 MB, osx-x64 tar + `.app` 337 MB.
+
 The heavy matrix does **not** run on pull requests. Everyday CI stays the
 existing unit tests, UI checks, Docker smoke, and the single Windows portable
 bundle.
@@ -202,6 +214,10 @@ jobs:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 ```
 
+Until Marcarr 0.3.3 is tagged, `@v0.3.3` does not exist: pin `uses:` and
+`pipeline_ref` to a dev commit SHA instead (for example the dev SHA a
+round report gives you), and switch to the tag once it ships.
+
 Also copy, once:
 
 - `.github/release.yml` (note categories)
@@ -217,6 +233,36 @@ defaults to `Marcarr.bat`; override it in a copied `build-installer.ps1` /
 
 Alternatively, copy `.github/workflows/release-reusable.yml` into the app and
 point the thin caller at `./.github/workflows/release-reusable.yml`.
+
+## Required secrets and inputs
+
+| Name | Kind | Needed for |
+| --- | --- | --- |
+| `PYPI_TOKEN` | secret, in a `pypi` environment | `publish_pypi: true` only |
+| `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | secrets | optional Docker Hub push; GHCR uses `GITHUB_TOKEN` |
+| `app_name`, `package_name`, `python_module` | inputs | asset names, wheel to install, `python -m <module>` |
+| `version_path` | input | file holding `__version__` (default `<module>/__init__.py`) |
+| `extras` | input | pip extras for the standalone builds (`all` for Marcarr) |
+| `image_name`, `image_title`, `image_description` | inputs | GHCR image and OCI labels |
+| `dockerfile`, `docker_platforms` | inputs | image build (defaults `Dockerfile`, `linux/amd64,linux/arm64`) |
+| `publish_pypi`, `publish_ghcr`, `dry_run` | inputs | what a tag push publishes; a dry run publishes nothing |
+| `asset_branch` | input | branch segment of asset names (`main` for tag pushes) |
+| `health_path` | input | URL the smoke tests poll after starting the app |
+| `ui_path` | input | web UI folder built into the wheel (empty to skip) |
+| `pipeline_ref` | input | Marcarr ref to borrow `scripts/standalone` and `scripts/windows` from |
+| `main_branch`, `require_verified_commit` | inputs | tag checks (defaults `main`, `true`) |
+| `pypi_environment` | input | GitHub environment holding `PYPI_TOKEN` (default `pypi`) |
+
+The calling workflow must grant `contents: write` and `packages: write`.
+Nothing else (no npm token, no Apple certificate) is needed.
+
+## Side tags
+
+Tags that are not `vX.Y.Z` (for example `settings-kit-v0.1.1`) do not trigger
+this workflow and are ignored when picking the previous release for the Full
+Changelog link. The settings kit has its own tag workflow
+(`.github/workflows/settings-kit-release.yml`); see
+`packages/settings-kit/README.md`.
 
 ## Changelog format
 
