@@ -3,6 +3,15 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+### Fixed
+
+- **fileio:** `default_mode()` and `atomic_write` no longer call `os.umask` (which briefly
+  set it to 0 and could leave a file another thread creates in that moment world-writable).
+  The umask is read from `/proc/self/status` on Linux, or by creating a throwaway / temp
+  file with mode 0o666 and letting the kernel apply it. `__version__` on dev is `0.3.2.dev0`.
+
 ## 0.3.1
 
 The shared code and app registry pick up what Doblarr needed after adopting 0.3.0:
