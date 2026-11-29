@@ -11,6 +11,13 @@ export type TestConnectionResult = {
   text: string;
 };
 
+/** What an `onTest` hook may return (either `text` or `message` is shown). */
+export type UrlTestResult = {
+  ok: boolean;
+  text?: string;
+  message?: string;
+};
+
 /** How a module currently runs, as the host should describe it. */
 /** `effective` is a 0.1.1 alias of `on` and still renders as Effective. */
 export type ModuleRunStatus = 'effective' | 'on' | 'pending' | 'blocked' | 'degraded' | 'off';
@@ -48,6 +55,11 @@ export type SettingsShellProps = {
   /** Shown in the header when a saved change needs a process restart. */
   restartRequired?: boolean;
   restartLabel?: string;
+  /** Load or save error, shown in the shell (keeps the draft as it is). */
+  error?: ReactNode;
   children: ReactNode;
   className?: string;
 };
+
+/** The mask Marcarr's settings API uses for an unchanged stored secret. */
+export const SECRET_MASK = '••••';

@@ -30,7 +30,7 @@ is a separately versioned npm package, and the Python API is unchanged. The next
   unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
   and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
   the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
-- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.2) in
+- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.3) in
   `packages/settings-kit`. Marcarr's settings page uses it (sidebar, sticky
   save bar, shared fields). See [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md)
   for the section order and names FansCut and Doblarr must follow.
@@ -39,8 +39,16 @@ is a separately versioned npm package, and the Python API is unchanged. The next
   every field supports `disabled` and `readOnly` (URL Test is disabled too);
   `ToggleField` has an `inline` variant and `ToggleSwitch` is exported;
   `ModuleStatusRow` has a `pending` pill (awaiting approval). Backward
-  compatible with 0.1.1. The `settings-kit-v0.1.2` tag is cut as part of
-  the 0.3.3 release, not from this PR.
+  compatible with 0.1.1.
+- **settings kit 0.1.3:** `SecretField` Clear (send `""` to clear, `••••` to
+  keep); `UrlField` `onTest` may return ok/message; `TextAreaField` with
+  optional JSON mode; `SettingsShell` `error` slot; `AuthPanel` children,
+  extra and hints; ReactNode labels; `useUnsavedGuard` for in-app navigation;
+  spacing between sections; Change no longer dirties a secret until a value
+  is typed; `.msk-page` uses theme colours; `useDraft` ignores identity-only
+  reloads. Backward compatible with 0.1.1 and 0.1.2. The
+  `settings-kit-v0.1.3` tag is cut as part of the 0.3.3 release, not from
+  this PR.
 
 ### Fixed
 

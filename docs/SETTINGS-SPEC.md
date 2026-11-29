@@ -16,7 +16,12 @@ Every settings page is a `SettingsShell`:
 - **Main column** (max width 860px) with one section at a time.
 - **Sticky save bar** at the bottom: “Unsaved changes” / Discard / Save
   changes when the draft is dirty; “All changes saved” / Saved when it is
-  not. Warn before unload if there are unsaved changes.
+  not. Warn before unload if there are unsaved changes. Also block in-app
+  navigation (a link to another page in the app) with `useUnsavedGuard` and
+  your router’s blocker; see the kit README for a react-router `useBlocker`
+  adapter. Do not block moving between `?section=` values on the settings page.
+- **Error slot:** pass load or save errors to `SettingsShell`’s `error` prop
+  so they appear in the shell. A failed save keeps the draft dirty.
 
 Do not invent a second tab style, a different save button, or a different
 dirty-state label.
@@ -39,18 +44,29 @@ Use the kit field components, not a one-off row layout:
 | --- | --- | --- |
 | Label + control row | `Field` | 190px label, control on the right |
 | Text | `TextField` | `disabled` and `readOnly` mute the control (token colour, default cursor) |
-| Secret | `SecretField` | Masked as `••••` until Change / Set; a reload or Discard closes the editor. `disabled` / `readOnly` disable Change and Set |
+| Secret | `SecretField` | Masked as `••••` until Change / Set; Clear sets `""`. Clicking Change does not mark the draft dirty until a value is typed. A reload or Discard closes the editor. `disabled` / `readOnly` disable Change, Set and Clear. Labels accept a `ReactNode` (pass `aria-label` when the label is not a string) |
 | Number | `NumberField` | `disabled` and `readOnly` as on Text |
-| Toggle | `ToggleField` | Pass `inline` for a switch with no label column (uses `label` as `aria-label`). `ToggleSwitch` is the same bare switch, and requires `aria-label` when no `label` is passed |
+| Toggle | `ToggleField` | Pass `inline` for a switch with no label column (uses `label` / `aria-label`). `ToggleSwitch` is the same bare switch, and requires `aria-label` when no `label` is passed. Labels accept a `ReactNode` |
 | Select | `SelectField` | `disabled` and `readOnly` (read-only uses `disabled` on the native `<select>`) |
 | Path | `PathField` | Monospace; optional Copy path. `disabled` also disables Copy path. Omitting `onChange` is still display-only, as in 0.1.1 |
-| URL + test | `UrlField` | Test button and a green/red status. `disabled` also disables Test |
-| Two- or three-way choice | `Segmented` | |
+| URL + test | `UrlField` | Test button and a green/red status. `onTest` is an app-supplied hook (not only Marcarr’s test endpoint) and may return `{ ok, text }` or `{ ok, message }`. `disabled` also disables Test |
+| Two- or three-way choice | `Segmented` | Use this for **2–3** options |
+| Four or more choices | `SelectField` | Use a dropdown, not a segmented control, when there are **4 or more** options |
+| Multi-line / JSON | `TextAreaField` | Optional `json` mode validates, shows a parse error, and pretty-formats |
 | Section heading | `SettingsSection` | |
 | Card | `SettingsCard` | |
 
-Secrets that come back from the API as `••••` must be sent back unchanged
-unless the user typed a new value.
+Secrets that come back from the API as `••••` (`SECRET_MASK`) must be sent
+back unchanged unless the user typed a new value or pressed Clear.
+
+The server distinguishes an unchanged secret from a cleared one:
+
+- **`••••`** — leave the stored secret as it is. Marcarr’s
+  `ConfigBase.merge_update` keeps the stored value when it receives the mask.
+- **`""`** — clear it. Only send this after Clear (an emptied Change box is
+  not a clear). A `Secret()` field is stored empty; in a SECRET_MAPS dict
+  such as `ai.keys`, that entry is removed.
+- **Any other string** — the new secret.
 
 ## Save and restart semantics
 
@@ -60,14 +76,17 @@ unless the user typed a new value.
   `PUT /api/v1/settings` with `{ "plex": {...} }` in Marcarr). The server
   merges it into the stored config and returns the effective settings; the
   page replaces both the draft and the saved copy with that response.
-- **Secrets:** a value that comes back as `••••` (or an emptied secret box)
-  means "keep the stored one". Send it unchanged, never an empty string, unless
-  the field has an explicit Clear action.
+- **Secrets:** `••••` means "keep the stored one". Send `""` only after
+  Clear. An emptied Change box is not a clear (Change does not dirty the
+  draft until a value is typed).
 - **Discard** resets the draft to the last saved copy and closes any open
   secret editors. Leaving the page with a dirty draft triggers the browser's
-  unload warning.
-- **Errors:** a failed save keeps the draft dirty and shows the server's
-  message; nothing is half-applied on the page.
+  unload warning and should be blocked for in-app navigation
+  (`useUnsavedGuard`).
+- **Errors:** pass load and save errors to `SettingsShell`’s `error` slot. A
+  failed save keeps the draft dirty and shows the server's message; nothing
+  is half-applied on the page. `useDraft` does not reset when the loaded
+  object is only a new identity with the same values (or pass `{ version }`).
 - **Restart required:** settings apply live by default. If the server says a
   saved change only takes effect after a restart (listen host/port, data
   folder, worker count, and similar), pass `restartRequired` to
@@ -75,7 +94,10 @@ unless the user typed a new value.
   process restarts. Marcarr currently applies every field live and never shows
   the badge.
 - **Test connection** buttons (`UrlField`) test the draft value without
-  saving it, falling back to the stored secret when the secret box is empty.
+  saving it. Pass your own `onTest` hook (a Radarr/Sonarr/Plex check, not
+  only Marcarr’s). Fall back to the stored secret when the draft is still
+  `••••`; if the user pressed Clear, test with an empty secret (do not put
+  the stored one back).
 
 ## Module status
 
@@ -108,16 +130,18 @@ section (for example do not call General “Preferences”, or Marcarr
 | 1 | `general` | General | All three (theme, language, clock, and app-wide defaults) |
 | 2 | `access` | Access | Apps that expose an admin key or API keys on the settings page |
 | 3 | `marcarr` | Marcarr | FansCut and Doblarr: URL, API key, test, module status |
-| 4 | `connections` | Connections | Doblarr: Radarr, Sonarr, Plex, speech services |
-| 5 | `sources` | Sources | FansCut: Plex (and other libraries) |
-| 6 | `plex` | Plex | Marcarr’s own Plex server and libraries |
+| 4 | `connections` | Connections | An app’s **own** Plex, Radarr, Sonarr (and similar) servers. Doblarr keeps its Plex/Radarr/Sonarr and speech services here. This is not Marcarr’s Plex. |
+| 5 | `sources` | Sources | FansCut: Plex (and other libraries) that FansCut reads, not Marcarr’s own server |
+| 6 | `plex` | Plex | **Marcarr’s own Plex server and libraries only.** An app’s Plex connection does not go here; it belongs under Connections (or Sources, for FansCut). |
 | 7 | `plex-labels` | Plex labels | Marcarr and Doblarr (`plexlabels` is accepted as a legacy id; new code uses `plex-labels`) |
 | 8 | `analysis` | Analysis | Marcarr |
 | 9 | `ai` | AI | Marcarr and FansCut |
 | 10 | `tags` | Tags | Marcarr and FansCut |
-| 11 | *app feature sections* | (see below) | Keep each app’s own ids; place them here, after the shared ones above and before Notifications |
-| 12 | `notify` | Notifications | Webhooks and similar |
-| 13 | `backup` | Backup and About | Export/import, version, logs, data folder; always last |
+| 11 | *app feature sections* | (see below) | Keep each app’s own ids; place them here, after the shared ones above and before Advanced |
+| 12 | `advanced` | Advanced | Defined slot **just before** Notifications / Backup / About. Doblarr’s Advanced section lives here (not at the end of the page). Omit the section if the app has no advanced settings. |
+| 13 | `notify` | Notifications | Webhooks and similar |
+| 14 | `backup` | Backup | Export/import, where the app has it. Immediately before About. |
+| 15 | `about` | About | **Every app, always last.** Version, links, update status, and a support / star prompt. Logs and the data folder may sit here too. |
 
 App-specific feature sections stay in a stable order inside slot 11:
 
@@ -128,10 +152,13 @@ App-specific feature sections stay in a stable order inside slot 11:
 - **Doblarr:** `research` (Research), `discovery` (Discovery), `speech` (Transcript),
   `translate` (Translation), `voices` (Voices), `audio` (Timing & mix),
   `adaptive` (Envelopes), `hardware` (Hardware), `decisions` (Decisions),
-  `output` (Output), `queue` (Queue & storage), `advanced` (Advanced).
+  `output` (Output), `queue` (Queue & storage). `advanced` is not a feature
+  slot: it uses the shared Advanced slot (12) just before Notifications /
+  Backup / About.
 
 The `AuthPanel` and `MarcarrConnectionPanel` components implement the Access
-and Marcarr sections. Put Marcarr’s own API keys in Connected apps (`apps`),
+and Marcarr sections. `AuthPanel` also accepts `children`, `extra`, `hint`
+and `adminHint`. Put Marcarr’s own API keys in Connected apps (`apps`),
 which already exists; an `access` section is optional there.
 
 `MarcarrConnectionPanel` covers URL, API key, optional register key, Test,
@@ -140,13 +167,30 @@ the app address, and a timeout as `children` or `extra`; they render inside
 the same section, after the module rows. Do not put those fields in a second
 card below the panel.
 
+**Connections vs Plex.** An app’s own Plex, Radarr or Sonarr server is a
+Connections row (or a Sources row in FansCut). The shared `plex` section is
+only Marcarr’s own Plex server. Naming a Doblarr or FansCut Plex URL
+section “Plex” would collide with that meaning.
+
+**About and Backup.** Every app ends with **About** (`about`): the running
+version, links (source, docs, releases), update status (a “Check for
+updates” control is enough), and a short support / star prompt (for example
+a “Star on GitHub” link). If the app can export or import a backup, a
+**Backup** (`backup`) section sits immediately before About. Do not fold
+About into Backup, and do not end the sidebar on Advanced.
+
+**Choices.** Use `Segmented` when a field has two or three options (theme,
+clock, language when there are only a few, a 1 / 2 / 4 concurrency
+control). Use `SelectField` (a dropdown) when there are four or more.
+
 ## Adoption (FansCut and Doblarr)
 
 1. Depend on a tagged kit:  
-   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.2/marcarr-settings-kit-0.1.2.tgz`  
-   (The `settings-kit-v0.1.2` tag is cut as part of the Marcarr 0.3.3 release.
-   Until then, 0.1.1 remains the last published tarball; this repo’s UI uses
-   the local `packages/settings-kit` folder.)
+   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.3/marcarr-settings-kit-0.1.3.tgz`  
+   (The `settings-kit-v0.1.3` tag is cut as part of the Marcarr 0.3.3 release.
+   Until then, 0.1.1 / 0.1.2 remain the last published tarballs; this repo’s
+   UI uses the local `packages/settings-kit` folder. 0.1.3 is backward
+   compatible with both.)
 2. Import `tokens.css` (or confirm the host already uses the same variables)
    and `settings.css`.
 3. Wrap the settings page in `SettingsShell`. Switch `?tab=` / hash
@@ -155,7 +199,9 @@ card below the panel.
    secrets and Test connection.
 5. Rename section labels and ids to match the table above, and reorder the
    sidebar so shared sections come first (General, Access, Marcarr,
-   Connections/Sources/Plex, …, Notifications, Backup and About).
+   Connections/Sources/Plex, …, Advanced, Notifications, Backup, About).
+   Every app must have About last. Put the app’s own Plex/Radarr/Sonarr
+   under Connections, not under `plex`.
 6. Render Marcarr’s module list with `ModuleStatusRow` (`on` / `pending` /
    `blocked` / `degraded` / `off`), not a free-text status. `effective` still
    works as an alias of `on`.
