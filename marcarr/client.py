@@ -931,6 +931,10 @@ class AppHandle:
         self.stop()
 
 
+def _one_line(text: object) -> str:
+    return " ".join(str(text).split())[:300]
+
+
 def _callback_parts(manifest: dict[str, Any]) -> list[str]:
     """What a refused registration can be retried without: an "auto" base_url and the
     webhook_url (an explicit base_url is kept)."""
@@ -972,7 +976,7 @@ def _first_register(c: MarcarrClient, manifest: dict[str, Any], retries: int | N
             parts = _callback_parts(manifest)
             if fallback and st in (400, 422) and parts:
                 reason = (f"Marcarr refused the registration with {', '.join(parts)} "
-                          f"({exc.detail or exc}); registered without "
+                          f"({_one_line(exc.detail or exc)}); registered without "
                           f"{'it' if len(parts) == 1 else 'them'}")
                 _log.warning("marcarr: %s", reason)
                 dropped = parts
