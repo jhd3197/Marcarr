@@ -195,10 +195,19 @@ twice.
 Prefer calling the reusable workflow so fixes land once. You do **not** need
 to copy `scripts/standalone/*`, `scripts/windows/*`, or `scripts/build-ui.sh`.
 Every job checks out `jhd3197/marcarr` at the reusable workflow's own commit
-(`github.job_workflow_sha`, or `github.workflow_sha` when the caller is this
-repo) into `.marcarr-pipeline` and runs the scripts from there, while
-building *your* repository. Scripts always come from that SHA, never from a
-different `pipeline_ref`.
+into `.marcarr-pipeline` and runs the scripts from there, while building
+*your* repository. Scripts always come from that SHA, never from a different
+`pipeline_ref`.
+
+How the workflow knows its own SHA: it reads `job.workflow_sha` and
+`job.workflow_repository` (the `job` context properties GitHub added for
+reusable workflows; not on GitHub Enterprise Server). Inside a called
+workflow, `github.workflow_sha` and `github.sha` are the *caller's* commit,
+and `github.job_workflow_sha` does not exist (it evaluates to empty), so
+neither is used. The OIDC `job_workflow_sha` claim would also work, but it
+needs `id-token: write` from every caller, so it was not chosen. If
+`job.workflow_sha` is empty and the caller is not this repo, prepare fails
+rather than guessing.
 
 `pipeline_ref` defaults to the same SHA. Pin `uses:` to a Marcarr tag or SHA,
 and either omit `pipeline_ref` or set it to the **same** pin. If they drift,

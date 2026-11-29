@@ -174,23 +174,30 @@ jobs:
         id: tools
         env:
           PIPELINE_REF: ${{ inputs.pipeline_ref }}
-          JOB_WORKFLOW_SHA: ${{ github.job_workflow_sha }}
-          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          JOB_WORKFLOW_SHA: ${{ job.workflow_sha }}
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
           CALLER_SHA: ${{ github.sha }}
           CALLER_REPO: ${{ github.repository }}
           ALLOW_OVERRIDE: ${{ inputs.allow_pipeline_ref_override }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo "github.job_workflow_sha=${JOB_WORKFLOW_SHA:-}"
-          echo "github.workflow_sha=${WORKFLOW_SHA:-}"
+          echo "job.workflow_ref=${JOB_WORKFLOW_REF:-}"
+          echo "job.workflow_sha=${JOB_WORKFLOW_SHA:-}"
           echo "github.sha=${CALLER_SHA:-}"
+          # job.workflow_sha is the commit of this reusable workflow file.
+          # github.workflow_sha is the *caller's* workflow commit, so it is
+          # never used here (it does not exist in jhd3197/marcarr for
+          # FansCut or Doblarr).
           expected="${JOB_WORKFLOW_SHA:-}"
-          if [ -z "$expected" ]; then
-            expected="${WORKFLOW_SHA:-}"
-          fi
           if [ -z "$expected" ] && [ "$CALLER_REPO" = "jhd3197/marcarr" ]; then
             expected="$CALLER_SHA"
+          fi
+          if [ -z "${JOB_WORKFLOW_SHA:-}" ] && [ "$CALLER_REPO" != "jhd3197/marcarr" ]; then
+            # Script checkouts use job.workflow_sha; without it they would
+            # fall back to the caller's github.sha, which is not a Marcarr commit.
+            echo "::error::job.workflow_sha is empty, so the pipeline scripts cannot be pinned. This runner/host does not provide the job.workflow_* context (GitHub Enterprise Server?)."
+            exit 1
           fi
           resolve_to_sha() {
             local ref=$1 sha=""
@@ -217,7 +224,7 @@ jobs:
           explicit=${PIPELINE_REF:-}
           if [ -z "$explicit" ]; then
             if [ -z "$expected" ]; then
-              echo "::error::pipeline_ref is empty and the reusable workflow SHA is unknown (github.job_workflow_sha). Pass pipeline_ref, matching the uses: pin."
+              echo "::error::pipeline_ref is empty and the reusable workflow SHA is unknown (job.workflow_sha). Pass pipeline_ref, matching the uses: pin."
               exit 1
             fi
             echo "Using reusable workflow SHA $expected as pipeline_ref"
@@ -245,8 +252,8 @@ jobs:
         # check; it does not check out a different ref.
         uses: actions/checkout@v4
         with:
-          repository: jhd3197/marcarr
-          ref: ${{ github.job_workflow_sha || github.workflow_sha }}
+          repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
+          ref: ${{ job.workflow_sha || github.sha }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
@@ -493,8 +500,8 @@ jobs:
       - name: Checkout pipeline scripts from marcarr
         uses: actions/checkout@v4
         with:
-          repository: jhd3197/marcarr
-          ref: ${{ github.job_workflow_sha || github.workflow_sha }}
+          repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
+          ref: ${{ job.workflow_sha || github.sha }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
@@ -590,8 +597,8 @@ jobs:
       - name: Checkout pipeline scripts from marcarr
         uses: actions/checkout@v4
         with:
-          repository: jhd3197/marcarr
-          ref: ${{ github.job_workflow_sha || github.workflow_sha }}
+          repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
+          ref: ${{ job.workflow_sha || github.sha }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
@@ -846,8 +853,8 @@ jobs:
       - name: Checkout pipeline scripts from marcarr
         uses: actions/checkout@v4
         with:
-          repository: jhd3197/marcarr
-          ref: ${{ github.job_workflow_sha || github.workflow_sha }}
+          repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
+          ref: ${{ job.workflow_sha || github.sha }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |

@@ -66,6 +66,20 @@ def test_empty_without_sha_fails() -> None:
     assert "pipeline_ref is empty" in result.stderr
 
 
+def test_callers_workflow_sha_is_ignored() -> None:
+    # github.workflow_sha is the caller's workflow commit (e.g. a FansCut SHA),
+    # not a Marcarr commit, so it must never become the tools ref.
+    result = _run({
+        "PIPELINE_REF": "",
+        "JOB_WORKFLOW_SHA": "",
+        "WORKFLOW_SHA": OTHER,
+        "CALLER_REPO": "jhd3197/fanscut",
+        "CALLER_SHA": OTHER,
+    })
+    assert result.returncode != 0
+    assert OTHER not in result.stdout
+
+
 def test_marcarr_caller_falls_back_to_its_sha() -> None:
     result = _run({
         "PIPELINE_REF": "",

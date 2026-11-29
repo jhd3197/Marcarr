@@ -4,8 +4,8 @@
 #
 # Env:
 #   PIPELINE_REF          explicit input (may be empty)
-#   JOB_WORKFLOW_SHA      github.job_workflow_sha (the reusable workflow commit)
-#   WORKFLOW_SHA          github.workflow_sha (fallback)
+#   JOB_WORKFLOW_SHA      job.workflow_sha (the reusable workflow's own commit)
+#   (github.workflow_sha is the caller's workflow commit and is ignored.)
 #   CALLER_SHA            github.sha (fallback when the caller is this tools repo)
 #   CALLER_REPO           github.repository
 #   ALLOW_OVERRIDE        "true" to allow a mismatched explicit pipeline_ref
@@ -19,9 +19,6 @@ ALLOW_OVERRIDE=${ALLOW_OVERRIDE:-false}
 
 # Prefer the called reusable workflow's SHA when GitHub provides it.
 expected="${JOB_WORKFLOW_SHA:-}"
-if [ -z "$expected" ]; then
-  expected="${WORKFLOW_SHA:-}"
-fi
 if [ -z "$expected" ] && [ "${CALLER_REPO:-}" = "$TOOLS_REPO" ]; then
   expected="${CALLER_SHA:-}"
 fi
@@ -64,7 +61,7 @@ explicit=${PIPELINE_REF:-}
 
 if [ -z "$explicit" ]; then
   if [ -z "$expected" ]; then
-    echo "::error::pipeline_ref is empty and the reusable workflow SHA is unknown (github.job_workflow_sha). Pass pipeline_ref, matching the uses: pin." >&2
+    echo "::error::pipeline_ref is empty and the reusable workflow SHA is unknown (job.workflow_sha). Pass pipeline_ref, matching the uses: pin." >&2
     exit 1
   fi
   echo "Using reusable workflow SHA $expected as pipeline_ref" >&2
