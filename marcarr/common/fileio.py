@@ -47,11 +47,7 @@ def replace_file(src: Path | str, dst: Path | str, *, attempts: int | None = Non
             time.sleep(step * (attempt + 1))
 
 
-def _open_temp(parent: Path, prefix: str, suffix: str = ".tmp") -> tuple[int, Path]:
-    """A new file in `parent`, opened with mode 0o666 so the kernel applies the umask.
-
-    Not tempfile.mkstemp, which creates files as 0600. The name is random; colliding
-    with an existing name is retried."""
+def _open_flags() -> int:
     flags = os.O_CREAT | os.O_EXCL | os.O_RDWR
     if hasattr(os, "O_BINARY"):
         flags |= os.O_BINARY
@@ -59,11 +55,23 @@ def _open_temp(parent: Path, prefix: str, suffix: str = ".tmp") -> tuple[int, Pa
         flags |= os.O_CLOEXEC
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
+    return flags
+
+
+def _open_temp(parent: Path, prefix: str, suffix: str = ".tmp", *,
+               mode: int | None = None) -> tuple[int, Path]:
+    """A new file in `parent`. `mode` defaults to default_mode() (the umask applied).
+
+    Not tempfile.mkstemp, which creates files as 0600. The name is random; colliding
+    with an existing name is retried."""
+    flags = _open_flags()
+    if mode is None:
+        mode = default_mode()
     parent.mkdir(parents=True, exist_ok=True)
     for _ in range(64):
         path = parent / f"{prefix}{os.urandom(8).hex()}{suffix}"
         try:
-            return os.open(path, flags, 0o666), path
+            return os.open(path, flags, mode), path
         except FileExistsError:
             continue
     raise OSError(f"could not create a temporary file in {parent}")
@@ -85,7 +93,9 @@ def _umask_from_probe(directory: Path | str | None = None) -> int:
     """The umask, by creating a throwaway file with mode 0o666 and reading what the
     kernel left. Does not call os.umask."""
     parent = Path(directory) if directory is not None else Path(tempfile.gettempdir())
-    fd, tmp = _open_temp(parent, prefix=".umask-")
+    # 0o666 is the POSIX way to honour the umask: the kernel applies it, so the
+    # file is not world-writable unless the umask is 0. (CodeQL flags the literal.)
+    fd, tmp = _open_temp(parent, prefix=".umask-", mode=0o666)
     try:
         return 0o666 & ~stat.S_IMODE(os.fstat(fd).st_mode)
     finally:
@@ -122,8 +132,8 @@ def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
     media server or another account that reads the file still can. Pass mode=0o600 for
     anything secret.
 
-    The temp file is created with mode 0o666 so the kernel applies the umask; the process
-    umask is never changed (see current_umask)."""
+    The temp file is created at default_mode() (the umask applied); the process umask
+    is never changed (see current_umask)."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     if backup and p.is_file():
