@@ -79,7 +79,7 @@ def serve(host: str, port: int) -> None:
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        pass
+        pass  # the smoke test stops the server
     finally:
         httpd.server_close()
 

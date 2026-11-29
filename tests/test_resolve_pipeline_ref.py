@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "standalone" / "resolve-pipeline-ref.sh"
 SHA = "94527d5cb1b29d4d91a567bcd355a5e8f4a516c2"
@@ -12,6 +15,9 @@ OTHER = "06fc6a2c00000000000000000000000000000000"
 
 
 def _run(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "win32":
+        pytest.skip("pipeline bash scripts are run on Linux and macOS runners")
+
     full = os.environ.copy()
     full.update(env)
     return subprocess.run(
@@ -73,6 +79,9 @@ def test_marcarr_caller_falls_back_to_its_sha() -> None:
 
 
 def test_empty_extras_are_not_turned_into_all() -> None:
+    if sys.platform == "win32":
+        pytest.skip("pipeline bash scripts are run on Linux and macOS runners")
+
     """${EXTRAS-all} keeps an explicit empty value; ${EXTRAS:-all} would not."""
     script = r"""
     unset EXTRAS
