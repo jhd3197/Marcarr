@@ -137,7 +137,9 @@ jobs:
           test -f "$version_path"
           version=$(python3 scripts/standalone/read-version.py "$version_path")
           sha=$(git rev-parse HEAD)
-          asset_branch="$ASSET_BRANCH_IN"
+          # Branch names like fix/foo would put a "/" in file names; keep [A-Za-z0-9._-].
+          asset_branch=$(printf '%s' "$ASSET_BRANCH_IN" | tr -c 'A-Za-z0-9._-' '-')
+          asset_branch="${asset_branch:-dev}"
           publish=false
           if [ "$DRY_RUN" = "true" ]; then
             echo "Dry run from $REF (version $version). Nothing will be published."
