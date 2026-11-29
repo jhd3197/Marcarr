@@ -1,0 +1,70 @@
+name: Settings kit release
+
+# Push a tag settings-kit-vX.Y.Z (matching packages/settings-kit/package.json)
+# to build, test, and attach the npm tarball to a GitHub release. Consumers
+# install the tarball URL; no npm registry or token is involved.
+# This never touches PyPI, GHCR, or the app's vX.Y.Z releases.
+
+on:
+  push:
+    tags: ["settings-kit-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: packages/settings-kit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/settings-kit/package-lock.json
+      - name: Tag matches package.json
+        run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#settings-kit-v}"
+          have=$(node -p "require('./package.json').version")
+          if [ "$want" != "$have" ]; then
+            echo "::error::tag $GITHUB_REF_NAME but package.json is $have"
+            exit 1
+          fi
+          echo "VERSION=$have" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck && npm test && npm run build && npm run check:esm
+      - name: Pack
+        run: |
+          set -euo pipefail
+          npm pack --pack-destination "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          sha256sum "marcarr-settings-kit-$VERSION.tgz" > "marcarr-settings-kit-$VERSION.tgz.sha256"
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tgz="$RUNNER_TEMP/marcarr-settings-kit-$VERSION.tgz"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/marcarr-settings-kit-$VERSION.tgz"
+          notes="Shared settings UI package (\`@marcarr/settings-kit\` $VERSION), not a Marcarr app release.
+
+          Install (no npm login or GitHub token):
+
+          \`\`\`sh
+          npm install $url
+          \`\`\`
+
+          Spec: https://github.com/$GITHUB_REPOSITORY/blob/dev/docs/SETTINGS-SPEC.md"
+          notes=$(printf '%s\n' "$notes" | sed 's/^          //')
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # --latest=false keeps the app's vX.Y.Z release as "Latest".
+            gh release create "$GITHUB_REF_NAME" --title "Settings kit $VERSION" \
+              --notes "$notes" --latest=false --verify-tag
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$tgz" "$tgz.sha256" --clobber
