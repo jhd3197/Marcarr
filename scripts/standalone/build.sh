@@ -161,7 +161,7 @@ if [ -z "\${MARCARR_CONFIG:-}" ] && [ -z "\$app_cfg" ]; then
   export MARCARR_DATA_DIR="\${MARCARR_DATA_DIR:-\$HERE/config/data}"
   mkdir -p "\$HERE/config"
 fi
-exec "\$HERE/python/bin/python" -m ${PYTHON_MODULE} "\$@"
+exec "\$HERE/python/bin/python" -I -m ${PYTHON_MODULE} "\$@"
 LAUNCH
   chmod +x "$cmd"
 }

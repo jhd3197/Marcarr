@@ -11,9 +11,9 @@ $env:MARCARR_CONFIG = Join-Path $env:TEMP "marcarr-smoke\config.yaml"
 $env:MARCARR_DATA_DIR = Join-Path $env:TEMP "marcarr-smoke\data"
 Remove-Item -Recurse -Force (Split-Path $env:MARCARR_CONFIG) -ErrorAction SilentlyContinue
 
-& $py -m marcarr --version
+& $py -I -m marcarr --version
 if ($LASTEXITCODE) { throw "marcarr --version failed" }
-& $py -c "import marcarr.server, cv2, numpy, PIL, prompture; print('imports ok')"
+& $py -I -c "import marcarr.server, cv2, numpy, PIL, prompture; print('imports ok')"
 if ($LASTEXITCODE) { throw "an import failed" }
 & "$Root\ffmpeg\ffmpeg.exe" -version | Select-Object -First 1
 if ($LASTEXITCODE) { throw "ffmpeg does not run" }
@@ -21,7 +21,7 @@ if ($LASTEXITCODE) { throw "ffmpeg does not run" }
 if ($LASTEXITCODE) { throw "ffprobe does not run" }
 
 $log = Join-Path $env:TEMP "marcarr-smoke.log"
-$proc = Start-Process $py -ArgumentList "-m", "marcarr", "serve", "--port", $Port -PassThru `
+$proc = Start-Process $py -ArgumentList "-I", "-m", "marcarr", "serve", "--port", $Port -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 try {
     $status = $null

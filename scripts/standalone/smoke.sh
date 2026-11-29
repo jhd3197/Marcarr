@@ -25,9 +25,10 @@ trap 'rm -rf "$tmpdir"' EXIT
 export MARCARR_CONFIG="$tmpdir/config.yaml"
 export MARCARR_DATA_DIR="$tmpdir/data"
 export PATH="$TREE/ffmpeg:$PATH"
+cd "$tmpdir"
 
 "$cmd" --version
-"$py" -c "import ${PYTHON_MODULE}, ${PYTHON_MODULE}.server, cv2, numpy, PIL, prompture; print('imports ok')"
+"$py" -I -c "import ${PYTHON_MODULE}, ${PYTHON_MODULE}.server, cv2, numpy, PIL, prompture; print('imports ok')"
 "$TREE/ffmpeg/ffmpeg" -version > "$tmpdir/ffmpeg.ver"
 "$TREE/ffmpeg/ffprobe" -version > "$tmpdir/ffprobe.ver"
 head -n1 "$tmpdir/ffmpeg.ver" "$tmpdir/ffprobe.ver"
@@ -66,5 +67,10 @@ if [ "$ok" != 1 ]; then
 fi
 echo "health: $(cat "$tmpdir/health.json")"
 page=$(curl -fsS "http://127.0.0.1:${PORT}/")
-echo "$page" | grep -q 'id="root"' || { echo "the web UI is not served" >&2; exit 1; }
+if ! printf '%s' "$page" | grep -q 'id="root"'; then
+  echo "the web UI is not served. First bytes:" >&2
+  printf '%s' "$page" | head -c 500 >&2
+  echo >&2
+  exit 1
+fi
 echo "smoke ok"
