@@ -28,8 +28,9 @@ export PATH="$TREE/ffmpeg:$PATH"
 
 "$cmd" --version
 "$py" -c "import ${PYTHON_MODULE}, ${PYTHON_MODULE}.server, cv2, numpy, PIL, prompture; print('imports ok')"
-"$TREE/ffmpeg/ffmpeg" -version | head -n1
-"$TREE/ffmpeg/ffprobe" -version | head -n1
+"$TREE/ffmpeg/ffmpeg" -version > "$tmpdir/ffmpeg.ver"
+"$TREE/ffmpeg/ffprobe" -version > "$tmpdir/ffprobe.ver"
+head -n1 "$tmpdir/ffmpeg.ver" "$tmpdir/ffprobe.ver"
 
 log="$tmpdir/serve.log"
 "$cmd" serve --host 127.0.0.1 --port "$PORT" >"$log" 2>&1 &

@@ -141,8 +141,9 @@ fetch_ffmpeg() {
     osx-arm64) fetch_ffmpeg_eugeneware darwin-arm64 ;;
     osx-x64) fetch_ffmpeg_eugeneware darwin-x64 ;;
   esac
-  "$tree/ffmpeg/ffmpeg" -version | head -n1
-  "$tree/ffmpeg/ffprobe" -version | head -n1
+  "$tree/ffmpeg/ffmpeg" -version > "$workdir/ffmpeg.ver"
+  "$tree/ffmpeg/ffprobe" -version > "$workdir/ffprobe.ver"
+  head -n1 "$workdir/ffmpeg.ver" "$workdir/ffprobe.ver"
 }
 
 write_launcher() {
