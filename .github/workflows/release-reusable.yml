@@ -126,6 +126,7 @@ jobs:
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ ! -f scripts/standalone/read-version.py ]; then
@@ -157,8 +158,6 @@ jobs:
             echo "sha=$sha"
             echo "publish=$publish"
           } >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
 
       - uses: actions/setup-node@v4
         if: inputs.ui_path != ''
@@ -216,7 +215,7 @@ jobs:
           - { platform: linux-musl-x64,   runner: ubuntu-24.04,     libc: musl,   make_app: "0", timeout: 120 }
           - { platform: linux-musl-arm64, runner: ubuntu-24.04-arm, libc: musl,   make_app: "0", timeout: 120 }
           - { platform: osx-arm64,        runner: macos-15,         libc: darwin, make_app: "1", timeout: 60 }
-          - { platform: osx-x64,          runner: macos-13,         libc: darwin, make_app: "1", timeout: 60 }
+          - { platform: osx-x64,          runner: macos-15-intel,   libc: darwin, make_app: "1", timeout: 60 }
     env:
       APP_NAME: ${{ inputs.app_name }}
       PACKAGE_NAME: ${{ inputs.package_name }}

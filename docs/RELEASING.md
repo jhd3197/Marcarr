@@ -133,7 +133,7 @@ Pinned versions live in [`scripts/standalone/versions.env`](../scripts/standalon
 | `linux-musl-x64` | `ubuntu-24.04` + `alpine:3.21` container | PBS `x86_64-unknown-linux-musl` | Alpine `apk add ffmpeg` + `patchelf` rpath | **OpenCV has no musllinux wheels** (as of 5.1.0.95); this job compiles it from the sdist (~30–60+ min). Smoke-tested inside Alpine. |
 | `linux-musl-arm64` | `ubuntu-24.04-arm` + `alpine:3.21` | PBS `aarch64-unknown-linux-musl` | same as musl-x64 | Same OpenCV source build, on arm64. The slowest job; 120-minute timeout. |
 | `osx-arm64` tar + `.app` | `macos-15` | PBS `aarch64-apple-darwin` | eugeneware/ffmpeg-static `darwin-arm64` | `macos-15` so current `opencv-python-headless` wheels (`macosx_15_0`) install. `.app` is **unsigned** (no Apple Developer cert); Gatekeeper will warn. |
-| `osx-x64` tar + `.app` | `macos-13` | PBS `x86_64-apple-darwin` | eugeneware/ffmpeg-static `darwin-x64` | Latest OpenCV wheels need macOS 15, so pip will pick an older wheel that still supports 13 (for example 4.12). **`macos-13` is the last Intel GitHub-hosted image** and may be retired; there is no Intel macOS 15 runner, so this asset becomes infeasible if `macos-13` goes away (we cannot cross-compile). `.app` is unsigned. |
+| `osx-x64` tar + `.app` | `macos-15-intel` | PBS `x86_64-apple-darwin` | eugeneware/ffmpeg-static `darwin-x64` | GitHub retired `macos-13`. `macos-15-intel` can install current `opencv-python-headless` wheels (`macosx_15_0_x86_64`). `.app` is unsigned. If GitHub drops Intel macOS runners, this asset becomes infeasible (we cannot cross-compile). |
 
 Not in the matrix (and not planned):
 
