@@ -11,7 +11,7 @@ macOS (arm64/x64, tar.gz and unsigned `.app`), each with a `.sha256` and a combi
 `SHA256SUMS`. Asset names change to `Marcarr.main.<version>.<os>-<arch>.<ext>` (the old
 `Marcarr-<version>-windows-x64.zip` name is gone). The Python API is unchanged and there is
 no database migration: upgrade with `pip install -U "marcarr[all]"` or pull the new image.
-The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.1).
+The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.2).
 
 - `__version__` is `0.3.3`.
 
@@ -36,7 +36,7 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.1).
   unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
   and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
   the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
-- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.1) in
+- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.2) in
   `packages/settings-kit`. Marcarr's settings page uses it (sidebar, sticky
   save bar, shared fields). See [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md)
   for the section order and names FansCut and Doblarr must follow.
@@ -51,6 +51,12 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.1).
   side tags such as `settings-kit-v0.1.1` are no longer picked as the previous release.
 - **settings kit 0.1.1:** the built package uses `.js` import extensions, so it loads under
   Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).
+- **settings kit 0.1.2:** `MarcarrConnectionPanel` accepts `children` and `extra` for
+  app-specific fields (register toggle, app address, timeout); every field supports
+  `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline`
+  variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill
+  (awaiting approval). Backward compatible with 0.1.1. Tag `settings-kit-v0.1.2` as
+  part of this release so FansCut and Doblarr can install the tarball.
 - **standalone musl:** bundling Alpine libraries that OpenCV links against no longer
   runs `ldd` in a `set -o pipefail` pipeline (that aborted the arm64 build with
   exit 127 and no message). A small Python helper copies the libraries and
