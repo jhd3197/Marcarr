@@ -18,6 +18,10 @@ is a separately versioned npm package, and the Python API is unchanged. The next
   unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
   and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
   the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
+- A shared TypeScript React settings kit (`@marcarr/settings-kit` 0.1.0) in
+  `packages/settings-kit`. Marcarr's settings page uses it (sidebar, sticky
+  save bar, shared fields). See [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md)
+  for the section order and names FansCut and Doblarr must follow.
 
 ### Fixed
 

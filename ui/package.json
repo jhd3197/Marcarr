@@ -6,9 +6,14 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "predev": "npm run build --prefix ../packages/settings-kit",
+    "prebuild": "npm run build --prefix ../packages/settings-kit",
+    "pretypecheck": "npm run build --prefix ../packages/settings-kit",
+    "pretest": "npm run build --prefix ../packages/settings-kit"
   },
   "dependencies": {
+    "@marcarr/settings-kit": "file:../packages/settings-kit",
     "@types/d3-force": "3.0.10",
     "d3-force": "3.0.0",
     "react": "^19.3.1",
