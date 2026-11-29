@@ -3,7 +3,17 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.1
+
+The shared code and app registry pick up what Doblarr needed after adopting 0.3.0:
+registration can be stopped and watched while it retries, a refused callback falls back
+instead of failing, file writes follow the umask so other accounts can read them, and
+`BaseClient` can upload files. No breaking changes: upgrade with `pip install -U "marcarr[all]"`
+or pull the new image. The database gains one migration (`apps.webhook_progress`), applied on start.
+
+- File writes without `mode=` now keep the replaced file's mode or follow the umask, instead of
+  always being owner-only. Marcarr's `config.yaml` stays `0600`. Pass `mode=0o600` for secrets.
+- `__version__` is `0.3.1`.
 
 ### Added
 
@@ -24,7 +34,6 @@ before 1.0 a minor version (0.x.0) may break things.
   again without `base_url="auto"` / `webhook_url` when Marcarr refuses them (`handle.fallback`,
   `handle.dropped`); `webhook_progress=True` puts the app's backfill progress in its
   `modules.changed` calls (a new `apps.webhook_progress` column, migration 8).
-- `__version__` on dev is `0.3.1.dev0`.
 
 ## 0.3.0
 
