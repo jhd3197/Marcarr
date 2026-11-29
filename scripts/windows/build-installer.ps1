@@ -42,5 +42,6 @@ $stem = "$AppName.$AppBranch.$Version.win-x64-installer"
 $exe = Join-Path $Out "$stem.exe"
 if (-not (Test-Path $exe)) { throw "expected installer $exe" }
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-"$hash  $stem.exe" | Set-Content -Encoding ascii "$exe.sha256"
+# LF-only, no BOM: the release job checks these with sha256sum on Linux.
+[System.IO.File]::WriteAllText((Join-Path (Resolve-Path $Out) "$stem.exe.sha256"), "$hash  $stem.exe`n", [System.Text.Encoding]::ASCII)
 Write-Host "Built $exe ($([math]::Round((Get-Item $exe).Length / 1MB)) MB)"

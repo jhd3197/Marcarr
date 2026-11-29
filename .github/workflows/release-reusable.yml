@@ -137,7 +137,9 @@ jobs:
           test -f "$version_path"
           version=$(python3 scripts/standalone/read-version.py "$version_path")
           sha=$(git rev-parse HEAD)
-          asset_branch="$ASSET_BRANCH_IN"
+          # Branch names like fix/foo would put a "/" in file names; keep [A-Za-z0-9._-].
+          asset_branch=$(printf '%s' "$ASSET_BRANCH_IN" | tr -c 'A-Za-z0-9._-' '-')
+          asset_branch="${asset_branch:-dev}"
           publish=false
           if [ "$DRY_RUN" = "true" ]; then
             echo "Dry run from $REF (version $version). Nothing will be published."
@@ -148,8 +150,10 @@ jobs:
             asset_branch=main
             publish=true
           fi
+          # Only app releases (vX.Y.Z) count; side tags like settings-kit-v0.1.0 must
+          # not become the "Full Changelog" start point.
           previous_tag=$(gh release list --repo "$REPO" --limit 40 --json tagName,isDraft,isPrerelease \
-            --jq '[.[] | select((.isDraft | not) and (.isPrerelease | not)) | .tagName][0]' || true)
+            --jq '[.[] | select((.isDraft | not) and (.isPrerelease | not) and (.tagName | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))) | .tagName][0]' || true)
           {
             echo "version=$version"
             echo "asset_branch=$asset_branch"
@@ -410,7 +414,8 @@ jobs:
           set -euo pipefail
           : > SHA256SUMS
           for f in *.sha256; do
-            cat "$f" >> SHA256SUMS
+            # Windows legs may write CRLF; normalise so sha256sum sees the real name.
+            tr -d '\r' < "$f" | sed -e '$a\' >> SHA256SUMS
           done
           # Recompute and compare so a truncated upload cannot slip through.
           fail=0

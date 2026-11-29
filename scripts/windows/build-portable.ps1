@@ -56,5 +56,6 @@ $zip = Join-Path $outAbs "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $root -DestinationPath $zip -CompressionLevel Optimal
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-"$hash  $name.zip" | Set-Content -Encoding ascii "$zip.sha256"
+# LF-only, no BOM: the release job checks these with sha256sum on Linux.
+[System.IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n", [System.Text.Encoding]::ASCII)
 Write-Host "Built $zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"
