@@ -42,6 +42,10 @@ export function AuthPanel({
   onCreateKey,
   onRevokeKey,
   description,
+  hint,
+  adminHint,
+  extra,
+  children,
 }: {
   adminSet?: boolean;
   adminFromEnv?: boolean;
@@ -52,6 +56,13 @@ export function AuthPanel({
   onCreateKey?: (name: string, scopes: string[]) => Promise<{ key: string; id: string }>;
   onRevokeKey?: (id: string) => Promise<void>;
   description?: ReactNode;
+  /** Extra hint under the description, or as the description when that is omitted. */
+  hint?: ReactNode;
+  /** Hint on the admin-key row. */
+  adminHint?: ReactNode;
+  /** App-specific rows rendered inside the section, after the key list. */
+  extra?: ReactNode;
+  children?: ReactNode;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState<string | null>(null);
@@ -93,7 +104,8 @@ export function AuthPanel({
   return (
     <SettingsSection id="access" title="Access">
       {description ? <p className="msk-hint">{description}</p> : null}
-      <Field label="Admin key">
+      {hint ? <p className="msk-hint">{hint}</p> : null}
+      <Field label="Admin key" hint={adminHint}>
         <span className="msk-hint">
           {adminSet ? 'An admin key is set.' : 'No admin key yet.'}
           {adminFromEnv ? ' It is also set by the environment.' : ''}
@@ -161,6 +173,8 @@ export function AuthPanel({
         </Field>
       ))}
       {error ? <p style={{ color: 'var(--bad)', fontSize: 13 }}>{error}</p> : null}
+      {extra}
+      {children}
     </SettingsSection>
   );
 }

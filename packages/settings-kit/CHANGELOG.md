@@ -3,6 +3,46 @@
 All notable changes to `@marcarr/settings-kit`. The package is versioned
 separately from Marcarr’s Python releases.
 
+## 0.1.3
+
+Backward compatible with 0.1.1 and 0.1.2 (Doblarr and FansCut can upgrade
+without changing existing props). The `settings-kit-v0.1.3` tag is cut as
+part of the Marcarr 0.3.3 release.
+
+### Added
+
+- `SecretField` has a **Clear** button. Clicking it sets the value to `""`.
+  Clicking Change or Set no longer calls `onChange` (the draft stays on the
+  mask until a value is typed). Send `••••` (`SECRET_MASK`) to keep the
+  stored secret, `""` to clear it, and any other string as the new secret.
+  Marcarr's `ConfigBase.merge_update` follows those rules; in a SECRET_MAPS
+  dict such as `ai.keys`, `""` removes that entry.
+- `UrlField` `onTest` is an app-supplied hook `(value) => ok/message`. It
+  may return `{ ok, text }` or `{ ok, message }` (the field shows the
+  result) or be void when the app still drives the `testing` and `result`
+  props, as in 0.1.1.
+- `TextAreaField` is a multi-line row. Pass `json` to validate, show a
+  parse error, and pretty-format with a Format button. `parseJsonText` and
+  `prettyJson` are exported.
+- `SettingsShell` accepts an `error` slot for load and save errors.
+- `AuthPanel` accepts `children` and `extra` (like `MarcarrConnectionPanel`),
+  plus `hint` and `adminHint`.
+- Field labels (`SecretField`, `ToggleField`, and the others) accept a
+  `ReactNode`. Pass `aria-label` when the label is not a plain string.
+- `useUnsavedGuard({ when, onBlock, blocker })` warns before unload and
+  calls `onBlock` when a router-agnostic `blocker` trips. The kit does not
+  depend on react-router; the README has a v6/v7/v8 `useBlocker` adapter.
+
+### Fixed
+
+- Stacked `SettingsSection`s have spacing between them.
+- Clicking Change on a secret no longer marks the page dirty until a value
+  is typed.
+- `.msk-page` sets `background` and `color` from the theme tokens.
+- `useDraft` no longer resets when `loaded` is a new object with the same
+  values. Compare is by deep value, or pass `{ version }` to replace the
+  draft only when that key changes.
+
 ## 0.1.2
 
 Backward compatible with 0.1.1 (Doblarr and FansCut can upgrade without
