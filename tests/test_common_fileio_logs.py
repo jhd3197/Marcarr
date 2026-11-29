@@ -208,3 +208,77 @@ def test_recent_lines(clean_root):
     assert [x["message"] for x in logs.recent(3)] == ["line 3", "line 4", "warned"]
     assert [x["message"] for x in logs.recent(10, level="WARNING")] == ["warned"]
     assert logs.recent(0) == []
+
+
+# -- round 4: modes, newline, format, env wins -------------------------------------------
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_writes_follow_the_umask_and_keep_an_existing_mode(tmp_path):
+    old = os.umask(0o022)
+    try:
+        new = tmp_path / "data.json"
+        fileio.write_json(new, {"a": 1})
+        assert new.stat().st_mode & 0o777 == 0o644
+        new.chmod(0o640)
+        fileio.write_json(new, {"a": 2})  # replaced, not recreated at the default
+        assert new.stat().st_mode & 0o777 == 0o640
+        os.umask(0o077)
+        other = tmp_path / "other.txt"
+        fileio.write_text(other, "x")
+        assert other.stat().st_mode & 0o777 == 0o600
+        os.umask(0o002)
+        third = tmp_path / "third.bin"
+        fileio.atomic_write(third, b"x")
+        assert third.stat().st_mode & 0o777 == 0o664
+    finally:
+        os.umask(old)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_an_explicit_mode_wins_and_config_stays_owner_only(tmp_path):
+    from marcarr.common.config import ConfigBase
+
+    p = tmp_path / "s.json"
+    fileio.write_json(p, {"k": "v"}, mode=0o600)
+    assert p.stat().st_mode & 0o777 == 0o600
+    fileio.write_json(p, {"k": "w"}, mode=0o664)
+    assert p.stat().st_mode & 0o777 == 0o664
+    cfg = tmp_path / "config.yaml"
+    ConfigBase().save(cfg)
+    assert cfg.stat().st_mode & 0o777 == 0o600
+
+
+def test_json_newline_is_optional(tmp_path):
+    p = tmp_path / "a.json"
+    fileio.write_json(p, {"a": 1}, indent=None)
+    assert p.read_bytes().endswith(b"}\n")
+    fileio.write_json(p, {"a": 1}, indent=None, newline=False)
+    assert p.read_bytes() == b'{"a": 1}'
+    fileio.atomic_write_json(p, [1], indent=None, newline=False)
+    assert p.read_bytes() == b"[1]"
+    fileio.atomic_write_json(p, [1], indent=None)
+    assert p.read_bytes() == b"[1]\n"
+
+
+def test_log_format_and_datefmt(tmp_path, clean_root):
+    target = tmp_path / "f.log"
+    logs.setup(None, "fmtapp", path=target, format="%(levelname)s|%(message)s")
+    logging.getLogger("fmtapp").warning("hello")
+    for h in clean_root.handlers:
+        h.flush()
+    assert "WARNING|hello" in target.read_text(encoding="utf-8")
+
+
+def test_env_can_override_verbose(monkeypatch, clean_root):
+    monkeypatch.delenv("ENVAPP_LOG_LEVEL", raising=False)
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    assert logs.resolve_level("envapp", verbose=True) == logging.DEBUG  # as before
+    assert logs.resolve_level("envapp", verbose=True, env_wins=True) == logging.WARNING
+    assert logs.resolve_level("envapp", level="ERROR", env_wins=True) == logging.WARNING
+    monkeypatch.setenv("ENVAPP_LOG_LEVEL", "error")
+    assert logs.resolve_level("envapp", verbose=True, env_wins=True) == logging.ERROR
+    monkeypatch.delenv("ENVAPP_LOG_LEVEL")
+    monkeypatch.delenv("LOG_LEVEL")
+    assert logs.resolve_level("envapp", verbose=True, env_wins=True) == logging.DEBUG
+    assert logs.resolve_level("envapp", env_wins=True) == logging.INFO
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    assert logs.setup(None, "envapp", verbose=True, env_wins=True) == logging.WARNING == clean_root.level

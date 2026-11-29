@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -46,12 +47,24 @@ def replace_file(src: Path | str, dst: Path | str, *, attempts: int | None = Non
             time.sleep(step * (attempt + 1))
 
 
+def default_mode() -> int:
+    """The mode a new file gets from the process's umask (0o644 with umask 022)."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
 def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
                  mode: int | None = None) -> None:
     """Write to a temp file beside `path`, then rename it over `path`.
 
     A crash mid-write leaves the old file untouched. With backup, the previous
-    file is copied to "<name>.bak" first. `mode` (e.g. 0o600) is best effort."""
+    file is copied to "<name>.bak" first.
+
+    `mode` (e.g. 0o600 for secrets) is best effort. Without it the file keeps the mode
+    of the one it replaces, or, for a new file, what the umask gives (0o644 usually), so a
+    media server or another account that reads the file still can. Pass mode=0o600 for
+    anything secret."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     if backup and p.is_file():
@@ -63,9 +76,13 @@ def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
             f.write(data.encode("utf-8") if isinstance(data, str) else data)
             f.flush()
             os.fsync(f.fileno())
-        if mode is not None:
-            with contextlib.suppress(OSError):  # fails quietly on Windows
-                os.chmod(tmp, mode)
+        if mode is None:
+            try:
+                mode = stat.S_IMODE(p.stat().st_mode)
+            except OSError:
+                mode = default_mode()
+        with contextlib.suppress(OSError):  # fails quietly on Windows
+            os.chmod(tmp, mode)
         replace_file(tmp, p)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -73,20 +90,28 @@ def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
         raise
 
 
-def atomic_write_json(path: Path | str, obj: Any, *, indent: int | None = 2, **kw: Any) -> None:
-    atomic_write(path, json.dumps(obj, indent=indent, ensure_ascii=False) + "\n", **kw)
+def _dump(obj: Any, indent: int | None, default: Any, newline: bool) -> str:
+    return json.dumps(obj, indent=indent, ensure_ascii=False, default=default) + (
+        "\n" if newline else "")
+
+
+def atomic_write_json(path: Path | str, obj: Any, *, indent: int | None = 2,
+                      newline: bool = True, **kw: Any) -> None:
+    """JSON (UTF-8, not ASCII-escaped) written atomically; newline=False leaves off the
+    trailing "\\n". Other keywords (mode, backup) go to atomic_write."""
+    atomic_write(path, _dump(obj, indent, None, newline), **kw)
 
 
 def write_text(path: Path | str, text: str, **kw: Any) -> None:
-    """atomic_write for text (UTF-8)."""
+    """atomic_write for text (UTF-8); mode= as there."""
     atomic_write(path, text, **kw)
 
 
 def write_json(path: Path | str, obj: Any, *, indent: int | None = 2,
-               default: Any = None, **kw: Any) -> None:
-    """atomic_write of `obj` as JSON (UTF-8, not ASCII-escaped); `default` as for json.dumps."""
-    atomic_write(path, json.dumps(obj, indent=indent, ensure_ascii=False, default=default) + "\n",
-                 **kw)
+               default: Any = None, newline: bool = True, **kw: Any) -> None:
+    """atomic_write of `obj` as JSON; `default` as for json.dumps, newline=False leaves
+    off the trailing newline, mode= as for atomic_write."""
+    atomic_write(path, _dump(obj, indent, default, newline), **kw)
 
 
 def read_json(path: Path | str | None, default: Any = None, *, object_only: bool = True) -> Any:

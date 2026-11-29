@@ -3,6 +3,18 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+### Added
+
+- **fileio:** writes take `mode=` and, without it, keep the mode of the file they replace or
+  follow the umask, instead of always being owner-only (media servers and Kometa could not read
+  them). Marcarr's `config.yaml` stays `0600`. `write_json` / `atomic_write_json` take
+  `newline=False`.
+- **logs:** `setup(format=, datefmt=, env_wins=)`; `env_wins=True` lets `<NAME>_LOG_LEVEL` /
+  `LOG_LEVEL` override `verbose=` and `level=`.
+- `__version__` on dev is `0.3.1.dev0`.
+
 ## 0.3.0
 
 Apps get a registry (FansCut, Doblarr tell Marcarr which analysis modules they need, and hear
