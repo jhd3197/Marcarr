@@ -11,7 +11,7 @@ macOS (arm64/x64, tar.gz and unsigned `.app`), each with a `.sha256` and a combi
 `SHA256SUMS`. Asset names change to `Marcarr.main.<version>.<os>-<arch>.<ext>` (the old
 `Marcarr-<version>-windows-x64.zip` name is gone). The Python API is unchanged and there is
 no database migration: upgrade with `pip install -U "marcarr[all]"` or pull the new image.
-The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.2).
+The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.3).
 
 - `__version__` is `0.3.3`.
 
@@ -55,8 +55,15 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.2).
   app-specific fields (register toggle, app address, timeout); every field supports
   `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline`
   variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill
-  (awaiting approval). Backward compatible with 0.1.1. Tag `settings-kit-v0.1.2` as
-  part of this release so FansCut and Doblarr can install the tarball.
+  (awaiting approval). Backward compatible with 0.1.1.
+- **settings kit 0.1.3:** `SecretField` Clear (send `""` to clear, `••••` to keep);
+  `UrlField` `onTest` may return ok/message; `TextAreaField` with optional JSON mode;
+  `SettingsShell` `error` slot; `AuthPanel` children, extra and hints; ReactNode
+  labels; `useUnsavedGuard` for in-app navigation; spacing between sections; Change
+  no longer dirties a secret until a value is typed; `.msk-page` uses theme colours;
+  `useDraft` ignores identity-only reloads. Backward compatible with 0.1.1 and 0.1.2.
+  Tag `settings-kit-v0.1.3` as part of this release so FansCut and Doblarr can
+  install the tarball.
 - **standalone musl:** bundling Alpine libraries that OpenCV links against no longer
   runs `ldd` in a `set -o pipefail` pipeline (that aborted the arm64 build with
   exit 127 and no message). A small Python helper copies the libraries and
