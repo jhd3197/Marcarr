@@ -87,3 +87,18 @@ def test_empty_extras_are_not_turned_into_all() -> None:
     """
     result = subprocess.run(["bash", "-c", script], check=True, text=True, capture_output=True)
     assert result.stdout.strip() == "all all  all all"
+
+
+def test_select_platforms_all_and_subset() -> None:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "standalone" / "select-platforms.py"
+    import json
+    all_legs = json.loads(subprocess.check_output(["python3", str(script), "all"], text=True))
+    assert [leg["platform"] for leg in all_legs] == [
+        "linux-x64", "linux-arm64", "linux-musl-x64", "linux-musl-arm64", "osx-arm64", "osx-x64",
+    ]
+    subset = json.loads(subprocess.check_output(
+        ["python3", str(script), "linux-x64, linux-musl-x64, osx-arm64"], text=True
+    ))
+    assert [leg["platform"] for leg in subset] == ["linux-x64", "linux-musl-x64", "osx-arm64"]
+    empty = json.loads(subprocess.check_output(["python3", str(script), ""], text=True))
+    assert len(empty) == 6

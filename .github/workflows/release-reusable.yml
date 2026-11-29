@@ -163,8 +163,8 @@ jobs:
       ui_dir: ${{ steps.meta.outputs.ui_dir }}
       project_dir: ${{ steps.meta.outputs.project_dir }}
       check_ui: ${{ steps.meta.outputs.check_ui }}
-      platforms: ${{ steps.meta.outputs.platforms }}
-      platforms_all: ${{ steps.meta.outputs.platforms_all }}
+      standalone_matrix: ${{ steps.meta.outputs.standalone_matrix }}
+      windows_enabled: ${{ steps.meta.outputs.windows_enabled }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -321,14 +321,16 @@ jobs:
           dev_image_tag="${base}.dev${RUN_NUMBER}"
           previous_tag=$(gh release list --repo "$REPO" --limit 40 --json tagName,isDraft,isPrerelease \
             --jq '[.[] | select((.isDraft | not) and (.isPrerelease | not) and (.tagName | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))) | .tagName][0]' || true)
-          # Comma-wrapped, no spaces, so jobs can use contains() (no replace()).
+          # Filter the standalone matrix here. Job-level if cannot use
+          # matrix.* or replace(), so the include list is a JSON output.
           platforms=$(printf '%s' "$PLATFORMS_IN" | tr -d '[:space:]')
-          if [ -z "$platforms" ] || [ "$platforms" = "all" ]; then
-            platforms_all=true
-            platforms=",all,"
-          else
-            platforms_all=false
-            platforms=",${platforms},"
+          matrix_json=$(python3 "$TOOLS/scripts/standalone/select-platforms.py" "$platforms")
+          windows_enabled=true
+          if [ -n "$platforms" ] && [ "$platforms" != "all" ]; then
+            case ",$platforms," in
+              *,win-x64,*) ;;
+              *) windows_enabled=false ;;
+            esac
           fi
           {
             echo "version=$version"
@@ -342,8 +344,8 @@ jobs:
             echo "ui_dir=$ui_dir"
             echo "project_dir=$project_dir"
             echo "check_ui=$check_ui"
-            echo "platforms=$platforms"
-            echo "platforms_all=$platforms_all"
+            echo "standalone_matrix=$matrix_json"
+            echo "windows_enabled=$windows_enabled"
           } >> "$GITHUB_OUTPUT"
 
       - name: Resolve npm cache paths
@@ -452,7 +454,7 @@ jobs:
   standalone:
     name: ${{ matrix.platform }}
     needs: prepare
-    if: ${{ needs.prepare.outputs.platforms_all == 'true' || contains(needs.prepare.outputs.platforms, format(',{0},', matrix.platform)) }}
+    if: ${{ needs.prepare.outputs.standalone_matrix != '[]' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     permissions:
@@ -460,13 +462,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { platform: linux-x64,        runner: ubuntu-24.04,     libc: gnu,    make_app: "0", timeout: 45 }
-          - { platform: linux-arm64,      runner: ubuntu-24.04-arm, libc: gnu,    make_app: "0", timeout: 45 }
-          - { platform: linux-musl-x64,   runner: ubuntu-24.04,     libc: musl,   make_app: "0", timeout: 120 }
-          - { platform: linux-musl-arm64, runner: ubuntu-24.04-arm, libc: musl,   make_app: "0", timeout: 120 }
-          - { platform: osx-arm64,        runner: macos-15,         libc: darwin, make_app: "1", timeout: 60 }
-          - { platform: osx-x64,          runner: macos-15-intel,   libc: darwin, make_app: "1", timeout: 60 }
+        include: ${{ fromJSON(needs.prepare.outputs.standalone_matrix) }}
     env:
       APP_NAME: ${{ inputs.app_name }}
       PACKAGE_NAME: ${{ inputs.package_name }}
@@ -561,7 +557,7 @@ jobs:
   windows:
     name: win-x64
     needs: prepare
-    if: ${{ needs.prepare.outputs.platforms_all == 'true' || contains(needs.prepare.outputs.platforms, ',win-x64,') }}
+    if: ${{ needs.prepare.outputs.windows_enabled == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
