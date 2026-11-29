@@ -194,13 +194,16 @@ twice.
 
 Prefer calling the reusable workflow so fixes land once. You do **not** need
 to copy `scripts/standalone/*`, `scripts/windows/*`, or `scripts/build-ui.sh`.
-Every job checks out `jhd3197/marcarr` at `pipeline_ref` into `.marcarr-pipeline`
-and runs the scripts from there, while building *your* repository.
+Every job checks out `jhd3197/marcarr` at the reusable workflow's own commit
+(`github.job_workflow_sha`, or `github.workflow_sha` when the caller is this
+repo) into `.marcarr-pipeline` and runs the scripts from there, while
+building *your* repository. Scripts always come from that SHA, never from a
+different `pipeline_ref`.
 
-`pipeline_ref` defaults to this reusable workflow's own commit
-(`github.job_workflow_sha`). Pin `uses:` to a Marcarr tag or SHA, and either
-omit `pipeline_ref` or set it to the **same** pin. If they drift, the prepare
-job fails unless you set `allow_pipeline_ref_override: true`.
+`pipeline_ref` defaults to the same SHA. Pin `uses:` to a Marcarr tag or SHA,
+and either omit `pipeline_ref` or set it to the **same** pin. If they drift,
+the prepare job fails unless you set `allow_pipeline_ref_override: true`,
+which skips the check but still uses the workflow SHA for scripts.
 
 Until Marcarr 0.3.3 is tagged, `@v0.3.3` does not exist: pin `uses:` to a
 dev commit SHA (the SHA a round report gives you) and omit `pipeline_ref`
@@ -314,7 +317,7 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `ui_dir` | input | destination inside the package (default `<python_module>/ui`) |
 | `npm_cache_dependency_path` | input | lockfiles for `setup-node` cache. Empty: use only paths that exist. |
 | `project_dir` | input | subdirectory that contains the Python project (empty: repo root) |
-| `pipeline_ref` | input | Marcarr ref for `scripts/` (default: the reusable workflow SHA). Must match `uses:` unless `allow_pipeline_ref_override` is true. |
+| `pipeline_ref` | input | Consistency check against the reusable workflow SHA (the default). Must match `uses:` unless `allow_pipeline_ref_override` is true, which skips the check but still runs scripts from the workflow SHA. |
 | `platforms` | input | comma-separated list of `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-arm64`, `osx-x64`, `win-x64`, or `all` |
 | `build_jobs` | input | musl compile job count (default 1) |
 | `default_port` | input | port the packaged launcher and `.app` open (default 7470) |

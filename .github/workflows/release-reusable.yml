@@ -240,24 +240,13 @@ jobs:
           echo "ref=$resolved" >> "$GITHUB_OUTPUT"
 
       - name: Checkout pipeline scripts from marcarr
-        # Use the reusable workflow's own SHA (a trusted context value), not a
-        # step output, so the default path cannot be pointed at untrusted code.
-        # An explicit pipeline_ref must match this SHA unless override is set.
-        if: ${{ !inputs.allow_pipeline_ref_override }}
+        # Always pin scripts to the reusable workflow's own SHA (a trusted
+        # context value). allow_pipeline_ref_override only skips the drift
+        # check; it does not check out a different ref.
         uses: actions/checkout@v4
         with:
           repository: jhd3197/marcarr
           ref: ${{ github.job_workflow_sha || github.workflow_sha }}
-          path: .marcarr-pipeline
-          persist-credentials: false
-          sparse-checkout: |
-            scripts
-      - name: Checkout pipeline scripts from marcarr (override pin)
-        if: ${{ inputs.allow_pipeline_ref_override }}
-        uses: actions/checkout@v4
-        with:
-          repository: jhd3197/marcarr
-          ref: ${{ steps.tools.outputs.ref }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
@@ -502,21 +491,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Checkout pipeline scripts from marcarr
-        if: ${{ !inputs.allow_pipeline_ref_override }}
         uses: actions/checkout@v4
         with:
           repository: jhd3197/marcarr
           ref: ${{ github.job_workflow_sha || github.workflow_sha }}
-          path: .marcarr-pipeline
-          persist-credentials: false
-          sparse-checkout: |
-            scripts
-      - name: Checkout pipeline scripts from marcarr (override pin)
-        if: ${{ inputs.allow_pipeline_ref_override }}
-        uses: actions/checkout@v4
-        with:
-          repository: jhd3197/marcarr
-          ref: ${{ needs.prepare.outputs.pipeline_ref }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
@@ -610,21 +588,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Checkout pipeline scripts from marcarr
-        if: ${{ !inputs.allow_pipeline_ref_override }}
         uses: actions/checkout@v4
         with:
           repository: jhd3197/marcarr
           ref: ${{ github.job_workflow_sha || github.workflow_sha }}
-          path: .marcarr-pipeline
-          persist-credentials: false
-          sparse-checkout: |
-            scripts
-      - name: Checkout pipeline scripts from marcarr (override pin)
-        if: ${{ inputs.allow_pipeline_ref_override }}
-        uses: actions/checkout@v4
-        with:
-          repository: jhd3197/marcarr
-          ref: ${{ needs.prepare.outputs.pipeline_ref }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
@@ -786,7 +753,7 @@ jobs:
 
       - id: meta
         if: needs.prepare.outputs.publish == 'true'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
         with:
           images: ${{ steps.images.outputs.list }}
           tags: |
@@ -801,7 +768,7 @@ jobs:
 
       - id: meta-dev
         if: needs.prepare.outputs.publish_dev == 'true'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
         with:
           images: ${{ steps.images.outputs.list }}
           tags: |
@@ -877,21 +844,10 @@ jobs:
         with:
           fetch-depth: 0
       - name: Checkout pipeline scripts from marcarr
-        if: ${{ !inputs.allow_pipeline_ref_override }}
         uses: actions/checkout@v4
         with:
           repository: jhd3197/marcarr
           ref: ${{ github.job_workflow_sha || github.workflow_sha }}
-          path: .marcarr-pipeline
-          persist-credentials: false
-          sparse-checkout: |
-            scripts
-      - name: Checkout pipeline scripts from marcarr (override pin)
-        if: ${{ inputs.allow_pipeline_ref_override }}
-        uses: actions/checkout@v4
-        with:
-          repository: jhd3197/marcarr
-          ref: ${{ needs.prepare.outputs.pipeline_ref }}
           path: .marcarr-pipeline
           persist-credentials: false
           sparse-checkout: |
