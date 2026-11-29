@@ -52,6 +52,31 @@ Use the kit field components, not a one-off row layout:
 Secrets that come back from the API as `••••` must be sent back unchanged
 unless the user typed a new value.
 
+## Save and restart semantics
+
+- **One draft for the whole page.** Switching sections keeps unsaved edits;
+  the save bar counts every section. `useDraft` in the kit tracks this.
+- **Save sends only the changed sections** (a partial update, for example
+  `PUT /api/v1/settings` with `{ "plex": {...} }` in Marcarr). The server
+  merges it into the stored config and returns the effective settings; the
+  page replaces both the draft and the saved copy with that response.
+- **Secrets:** a value that comes back as `••••` (or an emptied secret box)
+  means "keep the stored one". Send it unchanged, never an empty string, unless
+  the field has an explicit Clear action.
+- **Discard** resets the draft to the last saved copy and closes any open
+  secret editors. Leaving the page with a dirty draft triggers the browser's
+  unload warning.
+- **Errors:** a failed save keeps the draft dirty and shows the server's
+  message; nothing is half-applied on the page.
+- **Restart required:** settings apply live by default. If the server says a
+  saved change only takes effect after a restart (listen host/port, data
+  folder, worker count, and similar), pass `restartRequired` to
+  `SettingsShell` so the header shows the **Restart required** badge until the
+  process restarts. Marcarr currently applies every field live and never shows
+  the badge.
+- **Test connection** buttons (`UrlField`) test the draft value without
+  saving it, falling back to the stored secret when the secret box is empty.
+
 ## Module status
 
 Rows for a module (what Marcarr reports, or what an app needs from Marcarr)
