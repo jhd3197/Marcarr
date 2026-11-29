@@ -49,6 +49,16 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.3).
   strips CR, so the combined checksum check no longer fails on `name.exe\r`. Dry runs from
   branches with a `/` in the name work (the branch part of asset names is sanitized), and
   side tags such as `settings-kit-v0.1.1` are no longer picked as the previous release.
+- **release pipeline (callers):** FansCut and Doblarr no longer copy scripts. Every job checks
+  out `jhd3197/marcarr` at the reusable workflow's own commit (`job.workflow_sha`) and runs
+  `read-version.py`, `build-ui.sh` and the build/smoke scripts from there. `pipeline_ref`
+  defaults to that SHA and fails on drift unless `allow_pipeline_ref_override` is set. The
+  Windows installer and launcher use `app_name`; scripts use `python_module`, `extras` and
+  `health_path`; an explicit empty `extras` means no extras (bash and PowerShell). New inputs:
+  `ui_dir`, `npm_cache_dependency_path`, `build_jobs` (musl legs default to 1 with PyPI
+  `ninja`), `platforms`, `publish_dev_images` (`dev` and `{next}.devN` GHCR tags, off by
+  default), `project_dir`, `smoke_imports`, `default_port` and `installer_app_id`. A fixture
+  app (`tests/fixtures/release-app`) dry-runs the workflow caller-style.
 - **settings kit 0.1.1:** the built package uses `.js` import extensions, so it loads under
   Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).
 - **settings kit 0.1.2:** `MarcarrConnectionPanel` accepts `children` and `extra` for
