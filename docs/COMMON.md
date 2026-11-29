@@ -215,7 +215,33 @@ c.post("/generate", json=body, timeout=600)        # per-call timeout
 c.put("/items/5", params={"x": 1}, expect="none")  # expect: json, bytes, text, response, none
 c.delete("/items/5")
 c.request("PATCH", "/items/5", json={...}, retry=True)
+with open("clip.wav", "rb") as fh:                 # multipart upload
+    c.post("/transcribe", files={"file": ("clip.wav", fh, "audio/wav")}, data={"model": "base"})
 ```
+
+`files=` is as for `requests` (a dict or list of pairs; a file, bytes or a `(name, file,
+content_type)` tuple); `data=` carries the other form fields. A POST is sent once unless
+`retry=True`; a retried upload rewinds its file objects first, and is not resent if one
+cannot be rewound.
+
+**Per-service errors.** Override `map_error(exc, resp, method, path)` to reword every error the
+client raises, read the service's own error body from `resp` (None when nothing came back),
+or return your own `ClientError` subclass (keep `status` and `retry_after`; retrying reads
+them). It is called for each failure, including the ones retried, and for `get_image`:
+
+```python
+class SpeechClient(BaseClient):
+    service = "voicebox"
+    def map_error(self, exc, resp, method, path):
+        if resp is not None and resp.status_code == 400:
+            return SpeechError(f"voicebox: {resp.json().get('detail')}", 400)
+        return exc
+```
+
+**Retry logging.** Each retry logs one WARNING on `marcarr.common.clients` (service, verb,
+path, error, attempt, wait; never the query string, which may hold a key). Set
+`log_retries = False` on the client to silence it, or set `on_retry = fn(error, attempt,
+delay)` to show retries in your own UI; an exception in the hook is logged and ignored.
 
 Transient failures (unreachable, timed out, 429, 5xx) are retried with backoff
 (`max_retries`, `backoff`, honouring `Retry-After` up to `max_wait`), but only for
