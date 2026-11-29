@@ -60,11 +60,20 @@ jobs:
 
       - name: Build the portable bundle
         shell: pwsh
-        run: ./scripts/windows/build-portable.ps1 -Wheel $env:WHEEL -Version $env:VERSION
+        env:
+          APP_NAME: Marcarr
+          PACKAGE_NAME: marcarr
+          PYTHON_MODULE: marcarr
+        run: ./scripts/windows/build-portable.ps1 -Wheel $env:WHEEL -Version $env:VERSION -AppName Marcarr -PythonModule marcarr
 
       - name: Smoke-test the bundle
         shell: pwsh
-        run: ./scripts/windows/smoke.ps1 -Root "dist-win/Marcarr-$env:VERSION-windows-x64"
+        env:
+          PYTHON_MODULE: marcarr
+          PACKAGE_NAME: marcarr
+          HEALTH_PATH: /api/v1/health
+          SMOKE_IMPORTS: marcarr.server,cv2,numpy,PIL,prompture
+        run: ./scripts/windows/smoke.ps1 -Root "dist-win/Marcarr-$env:VERSION-windows-x64" -PythonModule marcarr -HealthPath /api/v1/health
 
       - uses: actions/upload-artifact@v4
         with:

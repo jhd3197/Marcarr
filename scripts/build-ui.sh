@@ -1,14 +1,54 @@
 #!/usr/bin/env bash
-# Build the web UI. If this repo vendors packages/settings-kit (Marcarr does),
-# build that first so the file: dependency resolves. FansCut and Doblarr install
-# the kit as a normal package and can skip that step.
+# Build the web UI. The caller repo is PROJECT_DIR (default: the current
+# directory), not this script's parent: the script may live in a side checkout
+# of the Marcarr pipeline. If the caller vendors packages/settings-kit, build
+# that first so the file: dependency resolves. FansCut and Doblarr install the
+# kit as a normal package and skip that step.
+#
+# Usage: build-ui.sh [ui-dir]
+# If ui-dir has no package.json but contains index.html or dist/index.html,
+# that static tree is used as-is (no npm).
 set -euo pipefail
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-UI=${1:-"$ROOT/ui"}
-if [ -f "$ROOT/packages/settings-kit/package.json" ]; then
-  echo "Building @marcarr/settings-kit"
-  (cd "$ROOT/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
+PROJECT_DIR=$(CDPATH= cd -- "${PROJECT_DIR:-${ROOT_DIR:-$PWD}}" && pwd)
+if [ -n "${1:-}" ]; then
+  UI=$1
+  case "$UI" in
+    /*) ;;
+    *)
+      # Do not prefix PROJECT_DIR if the caller already passed a path
+      # that exists (e.g. tests/fixtures/release-app/web).
+      if [ -d "$UI" ] || [ -f "$UI/index.html" ] || [ -f "$UI/package.json" ]; then
+        UI=$(CDPATH= cd -- "$UI" && pwd)
+      elif [ -d "$PROJECT_DIR/$UI" ] || [ -f "$PROJECT_DIR/$UI/index.html" ] || [ -f "$PROJECT_DIR/$UI/package.json" ]; then
+        UI="$PROJECT_DIR/$UI"
+      fi
+      ;;
+  esac
+else
+  UI="$PROJECT_DIR/ui"
 fi
-echo "Building the web UI in $UI"
-(cd "$UI" && npm ci --no-audit --no-fund && npm run build)
-test -f "$UI/dist/index.html"
+
+if [ -f "$PROJECT_DIR/packages/settings-kit/package.json" ]; then
+  echo "Building @marcarr/settings-kit"
+  (cd "$PROJECT_DIR/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
+fi
+
+if [ -f "$UI/package.json" ]; then
+  echo "Building the web UI in $UI"
+  (cd "$UI" && npm ci --no-audit --no-fund && npm run build)
+  test -f "$UI/dist/index.html"
+elif [ -f "$UI/dist/index.html" ]; then
+  echo "Using prebuilt UI at $UI/dist"
+elif [ -f "$UI/index.html" ]; then
+  echo "Using static UI at $UI (no package.json)"
+  mkdir -p "$UI/dist"
+  # Copy the static tree into dist/, excluding dist itself.
+  for f in "$UI"/*; do
+    [ "$(basename "$f")" = "dist" ] && continue
+    cp -R "$f" "$UI/dist/"
+  done
+  test -f "$UI/dist/index.html"
+else
+  echo "No package.json or index.html in $UI" >&2
+  exit 1
+fi

@@ -63,6 +63,26 @@ The heavy matrix does **not** run on pull requests. Everyday CI stays the
 existing unit tests, UI checks, Docker smoke, and the single Windows portable
 bundle.
 
+To prove the pipeline still works for a *calling* repo (different module, empty
+extras, custom UI directory, a subset of platforms), run **Release fixture dry
+run** (`release-fixture-dryrun.yml`). It is `workflow_dispatch` only, so it
+does not run on pull requests or pushes. The fixture lives in
+`tests/fixtures/release-app` (`python -m fixtureapp`, health at
+`/fixture-health`, UI copied to `fixtureapp/static`). `dry_run` is hardcoded;
+nothing is published (including optional dev GHCR tags).
+
+```
+gh workflow run release-fixture-dryrun.yml --ref dev
+```
+
+GitHub only lists a new `workflow_dispatch` workflow in the Actions tab once
+the file exists on the default branch (`main`). Until then, run the fixture
+through the existing Release workflow (same dry-run, still publishes nothing):
+
+```
+gh workflow run release.yml --ref <branch> -f dry_run=true -f fixture=true
+```
+
 ## What "verified" means
 
 The tag workflow requires two things of the tagged commit:
@@ -139,10 +159,10 @@ Pinned versions live in [`scripts/standalone/versions.env`](../scripts/standalon
 | Asset | Runner | Toolchain | ffmpeg | Notes |
 | --- | --- | --- | --- | --- |
 | `win-x64` zip | `windows-latest` | Official embeddable CPython 3.12 + pip | BtbN `win64-gpl` (static), same as today | Proven packager; smoke-tests `--version`, imports, ffmpeg, and a local serve |
-| `win-x64` installer | same job | Inno Setup (`choco install innosetup`) | bundled in the tree | Wraps the portable folder; Start Menu shortcut to `Marcarr.bat` |
+| `win-x64` installer | same job | Inno Setup (`choco install innosetup`) | bundled in the tree | Wraps the portable folder; Start Menu / desktop shortcuts use `<App>.bat` from `app_name` |
 | `linux-x64` | `ubuntu-24.04` | PBS `x86_64-unknown-linux-gnu` | BtbN `linux64-gpl` (static) | `opencv-python-headless` manylinux wheel |
 | `linux-arm64` | `ubuntu-24.04-arm` | PBS `aarch64-unknown-linux-gnu` | BtbN `linuxarm64-gpl` (static) | Native arm64 runner, no QEMU |
-| `linux-musl-x64` | `ubuntu-24.04` + `alpine:3.21` container | PBS `x86_64-unknown-linux-musl` | Alpine `apk add ffmpeg` + `patchelf` rpath | **OpenCV has no musllinux wheels** (as of 5.1.0.95); this job compiles it from the sdist (~15–20 min). Linked Alpine libraries (e.g. libjpeg) are copied into `lib/` by `scripts/standalone/bundle-native-libs.py` and put on `LD_LIBRARY_PATH` (including the smoke test's direct `import cv2`). Smoke-tested inside a fresh Alpine. |
+| `linux-musl-x64` | `ubuntu-24.04` + `alpine:3.21` container | PBS `x86_64-unknown-linux-musl` | Alpine `apk add ffmpeg` + `patchelf` rpath | **OpenCV has no musllinux wheels** (as of 5.1.0.95); this job compiles it from the sdist (~15–20 min) when the wheel's extras need it. Alpine's `ninja` is samurai, which can break a scikit-learn source build; the musl legs install upstream ninja from PyPI and cap compile jobs (`build_jobs`, default 1) via `MAKEFLAGS`, `CMAKE_BUILD_PARALLEL_LEVEL`, `NPY_NUM_BUILD_JOBS`, and a ninja wrapper. Linked Alpine libraries are copied into `lib/` by `scripts/standalone/bundle-native-libs.py` and put on `LD_LIBRARY_PATH`. Smoke-tested inside a fresh Alpine. |
 | `linux-musl-arm64` | `ubuntu-24.04-arm` + `alpine:3.21` | PBS `aarch64-unknown-linux-musl` | same as musl-x64 | Same OpenCV source build, on arm64. The slowest job; 120-minute timeout. |
 | `osx-arm64` tar + `.app` | `macos-15` | PBS `aarch64-apple-darwin` | eugeneware/ffmpeg-static `darwin-arm64` | `macos-15` so current `opencv-python-headless` wheels (`macosx_15_0`) install. `.app` is **unsigned** (no Apple Developer cert); Gatekeeper will warn. |
 | `osx-x64` tar + `.app` | `macos-15-intel` | PBS `x86_64-apple-darwin` | eugeneware/ffmpeg-static `darwin-x64` | GitHub retired `macos-13`. `macos-15-intel` can install current `opencv-python-headless` wheels (`macosx_15_0_x86_64`). `.app` is unsigned. If GitHub drops Intel macOS runners, this asset becomes infeasible (we cannot cross-compile). |
@@ -170,17 +190,69 @@ sdist. Both jobs are skipped on a dry run.
 back to `release: published`, or a tag-driven release would upload to PyPI
 twice.
 
-## FansCut and Doblarr: call or copy
+## FansCut and Doblarr: call the reusable workflow
 
-Prefer calling the reusable workflow so fixes land once. In the app's
-`.github/workflows/release.yml`:
+Prefer calling the reusable workflow so fixes land once. You do **not** need
+to copy `scripts/standalone/*`, `scripts/windows/*`, or `scripts/build-ui.sh`.
+Every job checks out `jhd3197/marcarr` at the reusable workflow's own commit
+into `.marcarr-pipeline` and runs the scripts from there, while building
+*your* repository. Scripts always come from that SHA, never from a different
+`pipeline_ref`.
+
+How the workflow knows its own SHA: it reads `job.workflow_sha` and
+`job.workflow_repository` (the `job` context properties GitHub added for
+reusable workflows; not on GitHub Enterprise Server). Inside a called
+workflow, `github.workflow_sha` and `github.sha` are the *caller's* commit,
+and `github.job_workflow_sha` does not exist (it evaluates to empty), so
+neither is used. The OIDC `job_workflow_sha` claim would also work, but it
+needs `id-token: write` from every caller, so it was not chosen. If
+`job.workflow_sha` is empty and the caller is not this repo, prepare fails
+rather than guessing.
+
+`pipeline_ref` defaults to the same SHA. Pin `uses:` to a Marcarr tag or SHA,
+and either omit `pipeline_ref` or set it to the **same** pin. If they drift,
+the prepare job fails unless you set `allow_pipeline_ref_override: true`,
+which skips the check but still uses the workflow SHA for scripts.
+
+Until Marcarr 0.3.3 is tagged, `@v0.3.3` does not exist: pin `uses:` to a
+dev commit SHA (the SHA a round report gives you) and omit `pipeline_ref`
+(or set it to that same SHA). Switch to the tag once it ships.
+
+Each app still needs its own Dockerfile (if publishing an image), a version
+file, a health endpoint the smoke test can hit, and `PYPI_TOKEN` only if it
+publishes to PyPI. Copy `.github/release.yml` (note categories) and the pull
+request template reminder about labels.
+
+The Windows launcher, installer name, Start Menu / desktop shortcuts, and
+install directory all come from `app_name` (for example `FansCut.bat`). An
+explicit empty `extras` value means *no* extras (`pip install the.whl`), not
+`[all]`. `[all]` is only the default when the caller omits the input.
+
+Optional: set `publish_dev_images: true` to push `dev` and `{next}.devN` GHCR
+tags from the `dev` branch (`{next}` is the upcoming `X.Y.Z`, `N` is the
+workflow run number). This is off by default and never happens on a dry run.
+
+### Copy-paste caller workflow
+
+Save this as `.github/workflows/release.yml` and change the `with:` values
+for your app. Commented inputs show the defaults; uncomment to override.
 
 ```yaml
 name: Release
+
+# Tag a final version on main (vX.Y.Z) to publish: GitHub release (notes,
+# standalone assets, SHA256SUMS) and, when enabled, GHCR / PyPI.
+# workflow_dispatch is a dry run: it builds and smoke-tests assets, and
+# publishes nothing.
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and smoke-test standalone assets as artifacts. No tag, GitHub release, PyPI, or GHCR publish."
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -188,48 +260,49 @@ permissions:
 
 jobs:
   release:
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.3   # pin to a Marcarr tag
+    # Pin both uses: and pipeline_ref to the same Marcarr tag or SHA.
+    # Until v0.3.3 exists, use a dev SHA and omit pipeline_ref (it defaults
+    # to this workflow's SHA) or set it to that same SHA.
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.3
     permissions:
       contents: write
       packages: write
     with:
-      app_name: FansCut          # or Doblarr
+      app_name: FansCut                 # or Doblarr
       package_name: fanscut
       python_module: fanscut
-      version_path: fanscut/__init__.py
-      extras: all                # or empty
-      image_name: fanscut
+      version_path: fanscut/__init__.py  # default: <python_module>/__init__.py
+      extras: ""                         # empty = no extras; omit or "all" for Marcarr's extra
+      image_name: fanscut                # default: package_name
+      # dockerfile: Dockerfile
+      # docker_platforms: linux/amd64,linux/arm64
       image_title: FansCut
-      image_description: ...
-      publish_pypi: false        # set true if the app has a PyPI project
+      image_description: "Fan cuts of the movies and shows you own, built locally"
+      publish_pypi: false
       publish_ghcr: true
+      # publish_dev_images: false       # true: on the dev branch, also push :dev and :{next}.devN
+      # dev_branch: dev
       dry_run: ${{ github.event_name != 'push' }}
       asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
-      health_path: /api/v1/health
-      ui_path: ui
-      pipeline_ref: v0.3.3       # same pin; used if this repo has no scripts/standalone yet
+      # main_branch: main
+      # require_verified_commit: true
+      health_path: /healthz
+      ui_path: ui                        # empty skips the UI build
+      # ui_dir: fanscut/ui               # default: <python_module>/ui
+      # npm_cache_dependency_path: ""    # empty: detect lockfiles that exist (package-lock.json, ui/package-lock.json, packages/settings-kit/package-lock.json)
+      # project_dir: ""                  # subdirectory of the repo to build (fixture uses tests/fixtures/release-app)
+      # pipeline_ref: v0.3.3             # default: reusable workflow SHA; must match uses: unless allow_pipeline_ref_override
+      # allow_pipeline_ref_override: false
+      # platforms: all                   # or a comma list: linux-x64,win-x64,osx-arm64,...
+      # build_jobs: "1"                  # musl compile parallelism (default 1)
+      # default_port: "7470"             # launcher / .app advertise this port
+      # smoke_imports: ""                # extra modules for the smoke import check, e.g. cv2,numpy
+      # installer_app_id: ""             # Inno Setup AppId; empty is deterministic from app_name (Marcarr keeps its existing GUID)
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 ```
-
-Until Marcarr 0.3.3 is tagged, `@v0.3.3` does not exist: pin `uses:` and
-`pipeline_ref` to a dev commit SHA instead (for example the dev SHA a
-round report gives you), and switch to the tag once it ships.
-
-Also copy, once:
-
-- `.github/release.yml` (note categories)
-- This document, and the PR template reminder about labels
-- `scripts/standalone/*` and `scripts/windows/*` if you want to adapt launchers,
-  Inno Setup, or smoke tests (the workflow checks out Marcarr's copies when
-  those files are missing, via `pipeline_ref`)
-
-Each app needs its own `PYPI_TOKEN` (if publishing), Dockerfile, version file,
-and a health endpoint the smoke test can hit. The Windows launcher name
-defaults to `Marcarr.bat`; override it in a copied `build-installer.ps1` /
-`installer.iss` if the app uses a different file.
 
 Alternatively, copy `.github/workflows/release-reusable.yml` into the app and
 point the thin caller at `./.github/workflows/release-reusable.yml`.
@@ -240,21 +313,36 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | --- | --- | --- |
 | `PYPI_TOKEN` | secret, in a `pypi` environment | `publish_pypi: true` only |
 | `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | secrets | optional Docker Hub push; GHCR uses `GITHUB_TOKEN` |
-| `app_name`, `package_name`, `python_module` | inputs | asset names, wheel to install, `python -m <module>` |
-| `version_path` | input | file holding `__version__` (default `<module>/__init__.py`) |
-| `extras` | input | pip extras for the standalone builds (`all` for Marcarr) |
+| `app_name`, `package_name`, `python_module` | inputs | asset names, wheel to install, `python -m <module>`, `<App>.bat` |
+| `version_path` | input | file holding `__version__` (default `<module>/__init__.py`, relative to `project_dir`) |
+| `extras` | input | pip extras for standalone builds. Empty means no extras. Omitting the input defaults to `all`. |
 | `image_name`, `image_title`, `image_description` | inputs | GHCR image and OCI labels |
 | `dockerfile`, `docker_platforms` | inputs | image build (defaults `Dockerfile`, `linux/amd64,linux/arm64`) |
 | `publish_pypi`, `publish_ghcr`, `dry_run` | inputs | what a tag push publishes; a dry run publishes nothing |
+| `publish_dev_images`, `dev_branch` | inputs | optional GHCR `dev` and `{next}.devN` tags from the dev branch; off by default, skipped on a dry run |
 | `asset_branch` | input | branch segment of asset names (`main` for tag pushes) |
-| `health_path` | input | URL the smoke tests poll after starting the app |
-| `ui_path` | input | web UI folder built into the wheel (empty to skip) |
-| `pipeline_ref` | input | Marcarr ref to borrow `scripts/standalone` and `scripts/windows` from |
+| `health_path` | input | URL the smoke tests poll after starting the app (no fallback to `/api/v1/status`) |
+| `ui_path` | input | web UI folder built into the wheel (empty to skip). A directory without `package.json` but with `index.html` is copied as a static UI. |
+| `ui_dir` | input | destination inside the package (default `<python_module>/ui`) |
+| `npm_cache_dependency_path` | input | lockfiles for `setup-node` cache. Empty: use only paths that exist. |
+| `project_dir` | input | subdirectory that contains the Python project (empty: repo root) |
+| `pipeline_ref` | input | Consistency check against the reusable workflow SHA (the default). Must match `uses:` unless `allow_pipeline_ref_override` is true, which skips the check but still runs scripts from the workflow SHA. |
+| `platforms` | input | comma-separated list of `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-arm64`, `osx-x64`, `win-x64`, or `all` |
+| `build_jobs` | input | musl compile job count (default 1) |
+| `default_port` | input | port the packaged launcher and `.app` open (default 7470) |
+| `smoke_imports` | input | extra modules the smoke test imports (comma-separated) |
+| `installer_app_id` | input | Inno Setup AppId (Marcarr default is the existing GUID; other apps get a stable id from `app_name`) |
 | `main_branch`, `require_verified_commit` | inputs | tag checks (defaults `main`, `true`) |
 | `pypi_environment` | input | GitHub environment holding `PYPI_TOKEN` (default `pypi`) |
 
 The calling workflow must grant `contents: write` and `packages: write`.
 Nothing else (no npm token, no Apple certificate) is needed.
+
+Scripts that used to hardcode Marcarr (`python -m marcarr`, `[all]`,
+`/api/v1/status`, `Marcarr.bat`) now read `PYTHON_MODULE`, `EXTRAS`,
+`HEALTH_PATH`, `APP_NAME`, and friends from the workflow inputs. Config
+environment variables use the uppercased package name (`FANSCUT_CONFIG`,
+`MARCARR_CONFIG`, `DOBLARR_CONFIG`).
 
 ## Side tags
 

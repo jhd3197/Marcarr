@@ -2,39 +2,69 @@
 .SYNOPSIS
   Check a built portable bundle: it runs, imports its dependencies, finds ffmpeg and serves the UI.
 #>
-param([Parameter(Mandatory)][string]$Root, [int]$Port = 7471)
+param(
+    [Parameter(Mandatory)][string]$Root,
+    [int]$Port = 7471,
+    [string]$PythonModule = "",
+    [string]$HealthPath = "",
+    [string]$SmokeImports = "",
+    [string]$ConfigPrefix = "",
+    [string]$PackageName = "",
+    [switch]$SkipUi,
+    [switch]$SkipConfig
+)
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path $Root).Path
+if (-not $PythonModule) { $PythonModule = if ($env:PYTHON_MODULE) { $env:PYTHON_MODULE } else { "marcarr" } }
+if (-not $HealthPath) { $HealthPath = if ($env:HEALTH_PATH) { $env:HEALTH_PATH } else { "/api/v1/health" } }
+if (-not $SmokeImports) { $SmokeImports = if ($env:SMOKE_IMPORTS) { $env:SMOKE_IMPORTS } else { "" } }
+if (-not $PackageName) { $PackageName = if ($env:PACKAGE_NAME) { $env:PACKAGE_NAME } else { $PythonModule } }
+if (-not $ConfigPrefix) {
+    if ($env:CONFIG_PREFIX) { $ConfigPrefix = $env:CONFIG_PREFIX }
+    else { $ConfigPrefix = ($PackageName.ToUpper() -replace '-', '_') }
+}
+$checkUi = if ($SkipUi) { $false } elseif ($env:CHECK_UI -eq "0") { $false } else { $true }
+$expectConfig = if ($SkipConfig) { $false } elseif ($env:EXPECT_CONFIG -eq "0") { $false } else { $true }
+
 $py = Join-Path $Root "python\python.exe"
 $env:PATH = "$Root\ffmpeg;$env:PATH"
-$env:MARCARR_CONFIG = Join-Path $env:TEMP "marcarr-smoke\config.yaml"
-$env:MARCARR_DATA_DIR = Join-Path $env:TEMP "marcarr-smoke\data"
-Remove-Item -Recurse -Force (Split-Path $env:MARCARR_CONFIG) -ErrorAction SilentlyContinue
+$configFile = Join-Path $env:TEMP "$PythonModule-smoke\config.yaml"
+$dataDir = Join-Path $env:TEMP "$PythonModule-smoke\data"
+Set-Item -Path "Env:${ConfigPrefix}_CONFIG" -Value $configFile
+Set-Item -Path "Env:${ConfigPrefix}_DATA_DIR" -Value $dataDir
+Remove-Item -Recurse -Force (Split-Path $configFile) -ErrorAction SilentlyContinue
 
-& $py -I -m marcarr --version
-if ($LASTEXITCODE) { throw "marcarr --version failed" }
-& $py -I -c "import marcarr.server, cv2, numpy, PIL, prompture; print('imports ok')"
+& $py -I -m $PythonModule --version
+if ($LASTEXITCODE) { throw "$PythonModule --version failed" }
+$importList = $PythonModule
+if ($SmokeImports) {
+    $extra = ($SmokeImports -split '[, ]+' | Where-Object { $_ }) -join ", "
+    if ($extra) { $importList = "$PythonModule, $extra" }
+}
+& $py -I -c "import $importList; print('imports ok')"
 if ($LASTEXITCODE) { throw "an import failed" }
 & "$Root\ffmpeg\ffmpeg.exe" -version | Select-Object -First 1
 if ($LASTEXITCODE) { throw "ffmpeg does not run" }
 & "$Root\ffmpeg\ffprobe.exe" -version | Select-Object -First 1
 if ($LASTEXITCODE) { throw "ffprobe does not run" }
 
-$log = Join-Path $env:TEMP "marcarr-smoke.log"
-$proc = Start-Process $py -ArgumentList "-I", "-m", "marcarr", "serve", "--port", $Port -PassThru `
+$log = Join-Path $env:TEMP "$PythonModule-smoke.log"
+$proc = Start-Process $py -ArgumentList "-I", "-m", $PythonModule, "serve", "--host", "127.0.0.1", "--port", $Port -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 try {
     $status = $null
     for ($i = 0; $i -lt 60 -and -not $status; $i++) {
         Start-Sleep -Seconds 1
-        if ($proc.HasExited) { throw "marcarr exited early (code $($proc.ExitCode))" }
-        try { $status = Invoke-RestMethod "http://127.0.0.1:$Port/api/v1/status" -TimeoutSec 3 } catch { }
+        if ($proc.HasExited) { throw "$PythonModule exited early (code $($proc.ExitCode))" }
+        try { $status = Invoke-RestMethod "http://127.0.0.1:$Port$HealthPath" -TimeoutSec 3 } catch { }
     }
-    if (-not $status) { throw "the API did not come up" }
-    Write-Host "status: version $($status.version)"
-    $page = Invoke-WebRequest "http://127.0.0.1:$Port/" -UseBasicParsing
-    if ($page.Content -notmatch 'id="root"') { throw "the web UI is not served" }
-    if (-not (Test-Path $env:MARCARR_CONFIG)) { throw "config.yaml was not created" }
+    if (-not $status) { throw "the API did not come up at $HealthPath" }
+    Write-Host "health: $($status | ConvertTo-Json -Compress)"
+    if ($checkUi) {
+        $page = Invoke-WebRequest "http://127.0.0.1:$Port/" -UseBasicParsing
+        if ($page.Content -notmatch 'id="root"') { throw "the web UI is not served" }
+    }
+    if ($expectConfig -and -not (Test-Path $configFile)) { throw "config.yaml was not created" }
     Write-Host "smoke ok"
 } finally {
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }

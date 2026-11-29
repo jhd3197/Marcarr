@@ -52,6 +52,22 @@ is a separately versioned npm package, and the Python API is unchanged. The next
 
 ### Fixed
 
+- **release pipeline:** callers (FansCut, Doblarr) no longer need to copy
+  `scripts/standalone` or `scripts/windows`. Every job checks out
+  `jhd3197/marcarr` at `pipeline_ref` (default: the reusable workflow's own
+  SHA) into `.marcarr-pipeline` and runs the scripts from there. An explicit
+  `pipeline_ref` that does not match the `uses:` pin fails unless
+  `allow_pipeline_ref_override` is set. The Windows installer uses
+  `<App>.bat` and `app_name` for names, directories, and shortcuts.
+  `smoke` / `build` scripts take `python_module`, `extras`, and `health_path`
+  instead of hardcoding Marcarr; an explicit empty `extras` means no extras
+  (`${EXTRAS-all}` / the same in PowerShell). Musl legs install upstream
+  ninja from PyPI and cap compile jobs (`build_jobs`, default 1) so
+  scikit-learn can build on Alpine. New inputs: `ui_dir`,
+  `npm_cache_dependency_path`, `platforms`, `publish_dev_images`,
+  `project_dir`, `default_port`, `smoke_imports`. Caller-style check:
+  `release-fixture-dryrun.yml` (manual only). See
+  [docs/RELEASING.md](docs/RELEASING.md).
 - **register_app:** `on_attempt_failed`'s `error` and `AppHandle.last_error` are typed
   `BaseException`. The hook already fired for heartbeat failures; the types now say so.
 - **standalone musl:** bundling Alpine libraries that OpenCV links against no longer

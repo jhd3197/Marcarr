@@ -4,8 +4,12 @@
 # (or a folder ready for the macOS .app wrapper).
 #
 # Required env: APP_NAME, PACKAGE_NAME, PYTHON_MODULE, VERSION, ASSET_BRANCH, PLATFORM
-# Optional: EXTRAS (default all), WHEEL (path to a prebuilt wheel), OUT (default dist-standalone),
-#           HEALTH_PATH, MAKE_APP (1 to also write a .app next to the tar on osx-*)
+# Optional: EXTRAS (unset defaults to all; explicit empty means no extras), WHEEL,
+#           OUT (default dist-standalone), HEALTH_PATH, MAKE_APP (1 to also write a
+#           .app next to the tar on osx-*), ROOT_DIR / PROJECT_DIR (caller repo;
+#           default is the current directory, not this script's repo),
+#           CONFIG_PREFIX (default: PACKAGE_NAME uppercased), DEFAULT_PORT (7470),
+#           BUILD_JOBS (default 1 on musl, unset otherwise)
 set -euo pipefail
 
 file_sha256() {
@@ -22,9 +26,12 @@ file_sha256() {
   fi
 }
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+# The app being packaged is the caller's checkout (cwd / PROJECT_DIR), not
+# necessarily the repo this script was checked out from.
+ROOT_DIR=$(CDPATH= cd -- "${ROOT_DIR:-$PWD}" && pwd)
 # shellcheck source=versions.env
-. "$(dirname "$0")/versions.env"
+. "$SCRIPT_DIR/versions.env"
 
 APP_NAME=${APP_NAME:?}
 PACKAGE_NAME=${PACKAGE_NAME:?}
@@ -32,9 +39,15 @@ PYTHON_MODULE=${PYTHON_MODULE:?}
 VERSION=${VERSION:?}
 ASSET_BRANCH=${ASSET_BRANCH:?}
 PLATFORM=${PLATFORM:?}
-EXTRAS=${EXTRAS:-all}
+# ${EXTRAS-all}: unset -> all (Marcarr local builds). Explicit empty -> no extras.
+EXTRAS="${EXTRAS-all}"
 OUT=${OUT:-dist-standalone}
 WHEEL=${WHEEL:-}
+CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
+DEFAULT_PORT=${DEFAULT_PORT:-7470}
+BUILD_JOBS=${BUILD_JOBS:-}
+# make-app.sh is a child process and needs these.
+export CONFIG_PREFIX DEFAULT_PORT BUILD_JOBS PYTHON_MODULE PACKAGE_NAME
 
 asset_stem="${APP_NAME}.${ASSET_BRANCH}.${VERSION}.${PLATFORM}"
 workdir=$(mktemp -d)
@@ -161,7 +174,7 @@ bundle_native_libs() {
   echo "Bundling native libraries for $PLATFORM..." >&2
   local py="$tree/python/bin/python"
   local helper
-  helper="$(dirname "$0")/bundle-native-libs.py"
+  helper="$SCRIPT_DIR/bundle-native-libs.py"
   if [ ! -x "$py" ]; then
     echo "bundled python is missing at $py" >&2
     return 1
@@ -175,8 +188,6 @@ bundle_native_libs() {
 
 write_launcher() {
   local cmd="$tree/$PACKAGE_NAME"
-  local prefix
-  prefix=$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]' '[:upper:]')
   cat > "$cmd" <<LAUNCH
 #!/bin/sh
 HERE=\$(CDPATH= cd -- "\$(dirname "\$0")" && pwd)
@@ -186,10 +197,9 @@ if [ -d "\$HERE/lib" ]; then
   export LD_LIBRARY_PATH
 fi
 # Prefer an already-set config; otherwise use a config folder next to this file.
-eval "app_cfg=\\\${${prefix}_CONFIG:-}"
-if [ -z "\${MARCARR_CONFIG:-}" ] && [ -z "\$app_cfg" ]; then
-  export MARCARR_CONFIG="\$HERE/config/config.yaml"
-  export MARCARR_DATA_DIR="\${MARCARR_DATA_DIR:-\$HERE/config/data}"
+if [ -z "\${${CONFIG_PREFIX}_CONFIG:-}" ]; then
+  export ${CONFIG_PREFIX}_CONFIG="\$HERE/config/config.yaml"
+  export ${CONFIG_PREFIX}_DATA_DIR="\${${CONFIG_PREFIX}_DATA_DIR:-\$HERE/config/data}"
   mkdir -p "\$HERE/config"
 fi
 exec "\$HERE/python/bin/python" -I -m ${PYTHON_MODULE} "\$@"
@@ -225,12 +235,29 @@ install_app() {
   case "$PLATFORM" in
     linux-musl-*)
       if command -v apk >/dev/null 2>&1; then
-        apk add --no-cache build-base cmake ninja linux-headers musl-dev zlib-dev \
+        apk add --no-cache build-base cmake linux-headers musl-dev zlib-dev \
           libjpeg-turbo-dev libpng-dev libwebp-dev tiff-dev openblas-dev python3-dev \
-          linux-headers samurai >/dev/null
+          linux-headers >/dev/null
       fi
       export CMAKE_ARGS="${CMAKE_ARGS:-} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF -DWITH_GTK=OFF -DWITH_QT=OFF -DWITH_CUDA=OFF -DWITH_OPENCL=OFF"
       pip_args+=(--prefer-binary)
+      # Alpine's ninja is samurai, which can mis-order scikit-learn's Cython
+      # steps (no musllinux wheel; mesonbuild/meson#13212). Use upstream ninja
+      # from PyPI, first on PATH, and cap parallelism (default 1).
+      local jobs=${BUILD_JOBS:-1}
+      "$py" -m pip install "${pip_args[@]}" --target "$workdir/ninja" ninja
+      if [ -x "$workdir/ninja/bin/ninja" ]; then
+        mv "$workdir/ninja/bin/ninja" "$workdir/ninja/bin/ninja.bin"
+        printf '#!/bin/sh\nexec "$(dirname "$0")/ninja.bin" -j%s "$@"\n' "$jobs" > "$workdir/ninja/bin/ninja"
+        chmod +x "$workdir/ninja/bin/ninja"
+        export PATH="$workdir/ninja/bin:$PATH"
+        export NINJA="$workdir/ninja/bin/ninja"
+      fi
+      export MAKEFLAGS="-j${jobs}"
+      export CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
+      export NPY_NUM_BUILD_JOBS="$jobs"
+      export MAX_JOBS="$jobs"
+      export SETUPTOOLS_BUILD_JOBS="$jobs"
       ;;
     *)
       pip_args+=(--only-binary=opencv-python,opencv-python-headless)
@@ -241,16 +268,24 @@ install_app() {
 }
 
 copy_docs() {
-  if [ -f "$ROOT_DIR/LICENSE" ]; then
-    cp "$ROOT_DIR/LICENSE" "$tree/LICENSE.txt"
-  fi
+  local dir
+  for dir in ${PROJECT_DIR:+"$PROJECT_DIR"} "$ROOT_DIR" "$PWD"; do
+    [ -n "$dir" ] || continue
+    if [ -f "$dir/LICENSE" ]; then
+      cp "$dir/LICENSE" "$tree/LICENSE.txt"
+      break
+    elif [ -f "$dir/LICENSE.txt" ]; then
+      cp "$dir/LICENSE.txt" "$tree/LICENSE.txt"
+      break
+    fi
+  done
   cat > "$tree/README.txt" <<README
 ${APP_NAME} ${VERSION} (${PLATFORM})
 
 Run ./${PACKAGE_NAME} --version
 Start the app with ./${PACKAGE_NAME} serve
-It listens on http://127.0.0.1:7470 by default. Settings and data go in the
-config folder next to this file (or in \$MARCARR_CONFIG / \$MARCARR_DATA_DIR).
+It listens on http://127.0.0.1:${DEFAULT_PORT} by default. Settings and data go in the
+config folder next to this file (or in \$${CONFIG_PREFIX}_CONFIG / \$${CONFIG_PREFIX}_DATA_DIR).
 
 This tree includes a portable CPython and ffmpeg. You do not need a system
 Python or ffmpeg install.
@@ -282,5 +317,5 @@ keep_tree
 pack_tar
 
 if [ "${MAKE_APP:-0}" = "1" ]; then
-  "$(dirname "$0")/make-app.sh"
+  "$SCRIPT_DIR/make-app.sh"
 fi
