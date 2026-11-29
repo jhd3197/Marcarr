@@ -9,6 +9,16 @@ before 1.0 a minor version (0.x.0) may break things.
 is a separately versioned npm package, and the Python API is unchanged. The next release is
 0.3.3.
 
+### Added
+
+- A reusable, Sonarr-style release pipeline (`.github/workflows/release-reusable.yml`)
+  that FansCut and Doblarr can call or copy. A tag push on `main` (verified commit)
+  publishes auto-generated notes, standalone builds for Windows (zip + Inno Setup
+  installer), Linux gnu/musl on x64 and arm64, and macOS arm64/x64 (tar.gz and
+  unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
+  and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
+  the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
+
 ## 0.3.2
 
 A real bug is fixed: writing a file no longer briefly sets the process umask to 0, which

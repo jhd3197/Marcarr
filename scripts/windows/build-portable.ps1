@@ -9,13 +9,17 @@ param(
     [Parameter(Mandatory)][string]$Wheel,
     [Parameter(Mandatory)][string]$Version,
     [string]$Out = "dist-win",
-    [string]$PythonVersion = "3.12.8"
+    [string]$PythonVersion = "3.12.8",
+    # When set, the zip and the folder inside it use this stem
+    # (e.g. Marcarr.main.0.3.3.win-x64). Default keeps the historical
+    # Marcarr-<version>-windows-x64 name used by CI.
+    [string]$AssetStem = ""
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is far faster without the progress bar
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $wheelPath = (Resolve-Path $Wheel).Path
-$name = "Marcarr-$Version-windows-x64"
+$name = if ($AssetStem) { $AssetStem } else { "Marcarr-$Version-windows-x64" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $outAbs = (Resolve-Path $Out).Path
 $root = Join-Path $outAbs $name
