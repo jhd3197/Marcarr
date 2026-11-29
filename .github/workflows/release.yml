@@ -58,6 +58,9 @@ jobs:
       ui_path: ui
       smoke_imports: marcarr.server,cv2,numpy,PIL,prompture
       default_port: "7470"
+      # Marcarr's musl legs compile OpenCV and friends from source; -j1 (the
+      # default, for Doblarr's scikit-learn) pushes them past an hour.
+      build_jobs: "4"
       # pipeline_ref omitted: defaults to this reusable workflow's SHA.
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
