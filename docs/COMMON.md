@@ -140,6 +140,13 @@ still read it. Marcarr's own `config.yaml` and its backups are written with `mod
 explicitly; pass `mode=0o600` for anything secret in your app. (Before 0.3.1 a write without
 `mode=` was always owner-only.)
 
+`fileio.default_mode()` and `fileio.current_umask()` read the umask without changing it
+(on Linux, from `/proc/self/status`; elsewhere by creating a throwaway file with mode
+0o666 and letting the kernel apply the umask). They never call `os.umask`, which would
+briefly set it to 0 and could leave a file another thread creates in that moment
+world-writable. The same is true of `atomic_write` itself: its temp file is created
+0o666 so the kernel applies the umask, rather than using `mkstemp` (which is always 0600).
+
 ## Logging
 
 ```python

@@ -282,3 +282,86 @@ def test_env_can_override_verbose(monkeypatch, clean_root):
     assert logs.resolve_level("envapp", env_wins=True) == logging.INFO
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     assert logs.setup(None, "envapp", verbose=True, env_wins=True) == logging.WARNING == clean_root.level
+
+
+# -- round 5: default_mode must not mutate the process umask --------------------------------
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_default_mode_does_not_call_os_umask(monkeypatch):
+    old = os.umask(0o027)
+    try:
+        monkeypatch.setattr(os, "umask", lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("default_mode must not call os.umask")))
+        assert fileio.default_mode() == 0o640
+        assert fileio.current_umask() == 0o027
+    finally:
+        monkeypatch.undo()
+        os.umask(old)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_default_mode_tracks_a_changed_umask():
+    old = os.umask(0o022)
+    try:
+        assert fileio.default_mode() == 0o644
+        os.umask(0o077)
+        assert fileio.default_mode() == 0o600
+        os.umask(0o000)
+        assert fileio.default_mode() == 0o666
+    finally:
+        os.umask(old)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_default_mode_and_writes_are_safe_alongside_other_threads(tmp_path):
+    """Writing and reading the default mode must not briefly set the umask to 0, which
+    would leave a file another thread creates in that moment world-writable."""
+    import stat
+    import threading
+    import time
+
+    old = os.umask(0o022)
+    bad: list[object] = []
+    stop = threading.Event()
+
+    def writer():
+        ident = threading.get_ident()
+        i = 0
+        try:
+            while not stop.is_set():
+                fileio.atomic_write(tmp_path / f"w{ident}-{i}", b"x")
+                if fileio.default_mode() != 0o644:
+                    bad.append(("default_mode", fileio.default_mode()))
+                    return
+                i += 1
+        except Exception as exc:  # noqa: BLE001 - report it after the join
+            bad.append(("writer", type(exc).__name__, str(exc)))
+
+    def prober():
+        ident = threading.get_ident()
+        i = 0
+        try:
+            while not stop.is_set():
+                p = tmp_path / f"p{ident}-{i}"
+                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o666)
+                mode = stat.S_IMODE(os.fstat(fd).st_mode)
+                os.close(fd)
+                if mode != 0o644:
+                    bad.append(("probe", oct(mode)))
+                    return
+                i += 1
+        except Exception as exc:  # noqa: BLE001
+            bad.append(("prober", type(exc).__name__, str(exc)))
+
+    threads = [threading.Thread(target=writer) for _ in range(4)]
+    threads += [threading.Thread(target=prober) for _ in range(4)]
+    for t in threads:
+        t.start()
+    time.sleep(0.4)
+    stop.set()
+    for t in threads:
+        t.join(5)
+        assert not t.is_alive()
+    try:
+        assert bad == []
+    finally:
+        os.umask(old)
