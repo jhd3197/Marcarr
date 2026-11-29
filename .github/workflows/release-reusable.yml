@@ -1,0 +1,584 @@
+name: Release (reusable)
+
+# Called by a thin release.yml in this repo, or from FansCut / Doblarr:
+#   uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@<tag>
+#
+# Publishing (GitHub release, PyPI, GHCR) only happens when dry_run is false
+# and the ref is a vX.Y.Z tag whose commit is on main (and verified, unless
+# require_verified_commit is false). workflow_dispatch is the dry-run path:
+# every standalone asset is built, smoke-tested, and uploaded as a workflow
+# artifact. No tag, release, or registry publish.
+#
+# The heavy platform matrix does not run on pull requests; CI stays on the
+# existing unit / UI / docker / Windows-bundle jobs.
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: "Display and asset name, e.g. Marcarr"
+        type: string
+        required: true
+      package_name:
+        description: "Python / PyPI package name, e.g. marcarr"
+        type: string
+        required: true
+      python_module:
+        description: "Import name for python -m, e.g. marcarr"
+        type: string
+        required: true
+      version_path:
+        description: "File that contains __version__ = \"x.y.z\""
+        type: string
+        default: ""
+      extras:
+        description: "pip extras without brackets (empty for none)"
+        type: string
+        default: "all"
+      image_name:
+        description: "GHCR/Docker image name without the registry"
+        type: string
+        default: ""
+      dockerfile:
+        type: string
+        default: Dockerfile
+      docker_platforms:
+        type: string
+        default: "linux/amd64,linux/arm64"
+      image_title:
+        type: string
+        default: ""
+      image_description:
+        type: string
+        default: ""
+      publish_pypi:
+        type: boolean
+        default: false
+      publish_ghcr:
+        type: boolean
+        default: false
+      dry_run:
+        type: boolean
+        default: true
+      asset_branch:
+        description: "Branch segment in asset names (main for tagged releases)"
+        type: string
+        default: "main"
+      main_branch:
+        type: string
+        default: "main"
+      require_verified_commit:
+        type: boolean
+        default: true
+      health_path:
+        type: string
+        default: "/api/v1/health"
+      ui_path:
+        description: "Web UI directory to build; empty to skip"
+        type: string
+        default: "ui"
+      pipeline_ref:
+        description: "When the caller has no scripts/standalone, checkout marcarr tools at this ref"
+        type: string
+        default: ""
+      pypi_environment:
+        type: string
+        default: "pypi"
+    secrets:
+      PYPI_TOKEN:
+        required: false
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
+
+concurrency:
+  group: release-${{ github.repository }}-${{ github.ref }}-${{ inputs.dry_run }}
+  cancel-in-progress: ${{ inputs.dry_run }}
+
+jobs:
+  prepare:
+    name: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      asset_branch: ${{ steps.meta.outputs.asset_branch }}
+      previous_tag: ${{ steps.meta.outputs.previous_tag }}
+      version_path: ${{ steps.meta.outputs.version_path }}
+      sha: ${{ steps.meta.outputs.sha }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and whether this run may publish
+        id: meta
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          VERSION_PATH_IN: ${{ inputs.version_path }}
+          PYTHON_MODULE: ${{ inputs.python_module }}
+          ASSET_BRANCH_IN: ${{ inputs.asset_branch }}
+          MAIN_BRANCH: ${{ inputs.main_branch }}
+          REQUIRE_VERIFIED: ${{ inputs.require_verified_commit }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/standalone/read-version.py ]; then
+            echo "::error::scripts/standalone/read-version.py is missing. Copy the standalone scripts or set pipeline_ref so they can be checked out."
+            exit 1
+          fi
+          version_path="${VERSION_PATH_IN:-${PYTHON_MODULE}/__init__.py}"
+          test -f "$version_path"
+          version=$(python3 scripts/standalone/read-version.py "$version_path")
+          sha=$(git rev-parse HEAD)
+          asset_branch="$ASSET_BRANCH_IN"
+          publish=false
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run from $REF (version $version). Nothing will be published."
+          else
+            TAG="$REF_NAME" VERSION_PATH="$version_path" REPO="$REPO" \
+              MAIN_BRANCH="$MAIN_BRANCH" REQUIRE_VERIFIED="$REQUIRE_VERIFIED" \
+              bash scripts/standalone/verify-ref.sh
+            asset_branch=main
+            publish=true
+          fi
+          previous_tag=$(gh release list --repo "$REPO" --limit 40 --json tagName,isDraft,isPrerelease \
+            --jq '[.[] | select((.isDraft | not) and (.isPrerelease | not)) | .tagName][0]' || true)
+          {
+            echo "version=$version"
+            echo "asset_branch=$asset_branch"
+            echo "previous_tag=$previous_tag"
+            echo "version_path=$version_path"
+            echo "sha=$sha"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: inputs.ui_path != ''
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ inputs.ui_path }}/package-lock.json
+
+      - name: Build the web UI into the package
+        if: inputs.ui_path != ''
+        env:
+          UI: ${{ inputs.ui_path }}
+          MODULE: ${{ inputs.python_module }}
+        run: |
+          set -euo pipefail
+          cd "$UI"
+          npm ci --no-audit --no-fund
+          npm run build
+          mkdir -p "../$MODULE/ui"
+          cp -r dist/. "../$MODULE/ui/"
+          test -f "../$MODULE/ui/index.html"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the wheel and sdist
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check dist/*
+          if [ -n "${{ inputs.ui_path }}" ]; then
+            python -m zipfile -l dist/*.whl | grep -q "${{ inputs.python_module }}/ui/index.html"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+          retention-days: 7
+
+  standalone:
+    name: ${{ matrix.platform }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64,        runner: ubuntu-24.04,     libc: gnu,    make_app: "0", timeout: 45 }
+          - { platform: linux-arm64,      runner: ubuntu-24.04-arm, libc: gnu,    make_app: "0", timeout: 45 }
+          - { platform: linux-musl-x64,   runner: ubuntu-24.04,     libc: musl,   make_app: "0", timeout: 120 }
+          - { platform: linux-musl-arm64, runner: ubuntu-24.04-arm, libc: musl,   make_app: "0", timeout: 120 }
+          - { platform: osx-arm64,        runner: macos-15,         libc: darwin, make_app: "1", timeout: 60 }
+          - { platform: osx-x64,          runner: macos-15-intel,   libc: darwin, make_app: "1", timeout: 60 }
+    env:
+      APP_NAME: ${{ inputs.app_name }}
+      PACKAGE_NAME: ${{ inputs.package_name }}
+      PYTHON_MODULE: ${{ inputs.python_module }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ASSET_BRANCH: ${{ needs.prepare.outputs.asset_branch }}
+      PLATFORM: ${{ matrix.platform }}
+      EXTRAS: ${{ inputs.extras }}
+      HEALTH_PATH: ${{ inputs.health_path }}
+      MAKE_APP: ${{ matrix.make_app }}
+      OUT: dist-standalone
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout release tools from marcarr
+        if: hashFiles('scripts/standalone/build.sh') == ''
+        uses: actions/checkout@v4
+        with:
+          repository: jhd3197/marcarr
+          ref: ${{ inputs.pipeline_ref != '' && inputs.pipeline_ref || 'main' }}
+          path: .release-tools
+          sparse-checkout: |
+            scripts/standalone
+            scripts/windows
+
+      - name: Tools path
+        shell: bash
+        run: |
+          if [ -f scripts/standalone/build.sh ]; then
+            echo "TOOLS=." >> "$GITHUB_ENV"
+          else
+            echo "TOOLS=.release-tools" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+
+      - name: Pick the wheel
+        shell: bash
+        run: |
+          wheel=$(ls dist/*.whl | head -n1)
+          test -n "$wheel"
+          # Relative to the workspace so the same value works on the runner
+          # and inside the Alpine container (workdir /src).
+          echo "WHEEL=$wheel" >> "$GITHUB_ENV"
+
+      - name: Build (gnu / macOS)
+        if: matrix.libc != 'musl'
+        shell: bash
+        run: bash "$TOOLS/scripts/standalone/build.sh"
+
+      - name: Build (musl, inside Alpine)
+        if: matrix.libc == 'musl'
+        shell: bash
+        run: |
+          docker run --rm \
+            -e APP_NAME -e PACKAGE_NAME -e PYTHON_MODULE -e VERSION \
+            -e ASSET_BRANCH -e PLATFORM -e EXTRAS -e WHEEL -e MAKE_APP \
+            -e OUT=/src/dist-standalone \
+            -v "$GITHUB_WORKSPACE:/src" -w /src \
+            alpine:3.21 \
+            sh -lc 'apk add --no-cache bash curl tar xz ca-certificates coreutils findutils >/dev/null && bash '"$TOOLS"'/scripts/standalone/build.sh'
+
+      - name: Smoke-test (gnu / macOS)
+        if: matrix.libc != 'musl'
+        shell: bash
+        env:
+          TREE: dist-standalone/${{ inputs.app_name }}.${{ needs.prepare.outputs.asset_branch }}.${{ needs.prepare.outputs.version }}.${{ matrix.platform }}
+        run: bash "$TOOLS/scripts/standalone/smoke.sh"
+
+      - name: Smoke-test (musl, inside Alpine)
+        if: matrix.libc == 'musl'
+        shell: bash
+        env:
+          TREE: /src/dist-standalone/${{ inputs.app_name }}.${{ needs.prepare.outputs.asset_branch }}.${{ needs.prepare.outputs.version }}.${{ matrix.platform }}
+        run: |
+          docker run --rm \
+            -e TREE -e PACKAGE_NAME -e PYTHON_MODULE -e HEALTH_PATH \
+            -v "$GITHUB_WORKSPACE:/src" -w /src \
+            alpine:3.21 \
+            sh -lc 'apk add --no-cache bash curl ca-certificates >/dev/null && bash '"$TOOLS"'/scripts/standalone/smoke.sh'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ matrix.platform }}
+          path: |
+            dist-standalone/*.tar.gz
+            dist-standalone/*.tar.gz.sha256
+            dist-standalone/*.zip
+            dist-standalone/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: win-x64
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ASSET_BRANCH: ${{ needs.prepare.outputs.asset_branch }}
+      APP_NAME: ${{ inputs.app_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout release tools from marcarr
+        if: hashFiles('scripts/windows/build-portable.ps1') == ''
+        uses: actions/checkout@v4
+        with:
+          repository: jhd3197/marcarr
+          ref: ${{ inputs.pipeline_ref != '' && inputs.pipeline_ref || 'main' }}
+          path: .release-tools
+          sparse-checkout: |
+            scripts/windows
+
+      - name: Tools path
+        shell: bash
+        run: |
+          if [ -f scripts/windows/build-portable.ps1 ]; then
+            echo "TOOLS=." >> "$GITHUB_ENV"
+          else
+            echo "TOOLS=.release-tools" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the portable zip
+        shell: pwsh
+        run: |
+          $wheel = (Get-ChildItem dist\*.whl | Select-Object -First 1).FullName
+          $stem = "$env:APP_NAME.$env:ASSET_BRANCH.$env:VERSION.win-x64"
+          & "$env:TOOLS\scripts\windows\build-portable.ps1" -Wheel $wheel -Version $env:VERSION -AssetStem $stem
+          echo "STEM=$stem" >> $env:GITHUB_ENV
+
+      - name: Smoke-test the portable zip
+        shell: pwsh
+        run: |
+          & "$env:TOOLS\scripts\windows\smoke.ps1" -Root "dist-win\$env:STEM"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress --yes
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & "$env:TOOLS\scripts\windows\build-installer.ps1" `
+            -SourceDir "dist-win\$env:STEM" `
+            -Version $env:VERSION `
+            -AppName $env:APP_NAME `
+            -AppBranch $env:ASSET_BRANCH `
+            -Out "dist-win" `
+            -Launcher "Marcarr.bat"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-win-x64
+          path: |
+            dist-win/*.zip
+            dist-win/*.zip.sha256
+            dist-win/*.exe
+            dist-win/*.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  checksums:
+    name: SHA256SUMS
+    needs: [prepare, standalone, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: standalone-*
+          merge-multiple: true
+          path: assets
+      - name: Combine SHA256SUMS
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          : > SHA256SUMS
+          for f in *.sha256; do
+            cat "$f" >> SHA256SUMS
+          done
+          # Recompute and compare so a truncated upload cannot slip through.
+          fail=0
+          while read -r hash name; do
+            [ -n "$name" ] || continue
+            actual=$(sha256sum "$name" | awk '{print $1}')
+            if [ "$actual" != "$hash" ]; then
+              echo "mismatch: $name" >&2
+              fail=1
+            fi
+          done < SHA256SUMS
+          if [ "$fail" = 1 ]; then exit 1; fi
+          echo "----- SHA256SUMS -----"
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-all
+          path: assets/
+          retention-days: 7
+
+  docker:
+    name: container images
+    needs: prepare
+    if: inputs.publish_ghcr && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which registries
+        id: images
+        env:
+          IMAGE_NAME: ${{ inputs.image_name != '' && inputs.image_name || inputs.package_name }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "list<<EOF"
+            echo "ghcr.io/$owner/$IMAGE_NAME"
+            if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+              echo "${DOCKERHUB_USERNAME,,}/$IMAGE_NAME"
+            fi
+            echo "EOF"
+            echo "ghcr=ghcr.io/$owner/$IMAGE_NAME"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@v3
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.images.outputs.list }}
+          tags: |
+            type=semver,pattern={{version}},value=v${{ needs.prepare.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.prepare.outputs.version }}
+            type=raw,value=latest
+            type=sha
+          labels: |
+            org.opencontainers.image.title=${{ inputs.image_title != '' && inputs.image_title || inputs.app_name }}
+            org.opencontainers.image.description=${{ inputs.image_description }}
+            org.opencontainers.image.licenses=MIT
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ inputs.dockerfile }}
+          platforms: ${{ inputs.docker_platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check the image is publicly readable
+        env:
+          IMAGE: ${{ steps.images.outputs.ghcr }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/anonymous-docker"
+          if ! DOCKER_CONFIG="$RUNNER_TEMP/anonymous-docker" docker manifest inspect "$IMAGE:$VERSION" > /dev/null; then
+            echo "::error::The image was published but is not publicly readable. GHCR creates new packages as private: set the package to Public under the repository's Packages settings."
+            exit 1
+          fi
+
+  pypi:
+    name: PyPI
+    needs: prepare
+    if: inputs.publish_pypi && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.pypi_environment }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish to PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          python -m pip install --upgrade twine
+          python -m twine upload dist/* --non-interactive
+
+  github-release:
+    name: GitHub release
+    needs: [prepare, checksums, docker, pypi]
+    if: |
+      always() &&
+      !cancelled() &&
+      needs.prepare.outputs.publish == 'true' &&
+      needs.checksums.result == 'success' &&
+      (needs.docker.result == 'success' || needs.docker.result == 'skipped') &&
+      (needs.pypi.result == 'success' || needs.pypi.result == 'skipped')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-all
+          path: assets
+      - name: Create the release with generated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.prepare.outputs.version }}
+          TITLE: ${{ inputs.app_name }} ${{ needs.prepare.outputs.version }}
+          PREV: ${{ needs.prepare.outputs.previous_tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$REPO" --title "$TITLE" --target "$SHA" --generate-notes)
+          if [ -n "$PREV" ]; then
+            args+=(--notes-start-tag "$PREV")
+          fi
+          gh release create "$TAG" "${args[@]}"
+          # generate_release_notes already adds What's Changed (grouped by
+          # .github/release.yml), New Contributors, and a Full Changelog compare
+          # link. Add an explicit Contributors list of PR authors if missing.
+          if [ -f scripts/standalone/append-contributors.py ]; then
+            gh release view "$TAG" --repo "$REPO" --json body --jq .body > "$RUNNER_TEMP/generated.md"
+            notes_out=$(python3 scripts/standalone/append-contributors.py "$RUNNER_TEMP/generated.md" || true)
+            if [ -n "${notes_out:-}" ] && [ -f "$notes_out" ]; then
+              gh release edit "$TAG" --repo "$REPO" --notes-file "$notes_out"
+            fi
+          fi
+          gh release upload "$TAG" assets/* --repo "$REPO" --clobber

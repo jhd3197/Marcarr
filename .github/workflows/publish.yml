@@ -1,15 +1,15 @@
 name: Publish to PyPI
 
-# Runs when a GitHub release is published. The release's tag must be the version in
-# marcarr/__init__.py with a "v" in front (v0.1.1), so what is on PyPI is what was tagged.
+# Manual fallback only. Tagged releases publish to PyPI from the reusable
+# release workflow (docs/RELEASING.md). Do not hook this back up to
+# `release: published`, or a tag-driven release would upload twice.
 #
-# Uploads with the PYPI_TOKEN repository secret, the same way Prompture does.
-# Create a token scoped to the marcarr project and add it as PYPI_TOKEN
-# under Settings > Secrets and variables > Actions.
+# Uploads with the PYPI_TOKEN repository secret. Create a token scoped to the
+# marcarr project and add it as PYPI_TOKEN under Settings > Secrets and variables
+# > Actions. The tag (when you run this from a tag) must match __version__.
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
