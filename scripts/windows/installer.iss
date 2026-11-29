@@ -22,13 +22,16 @@
 #ifndef Launcher
   #define Launcher "Marcarr.bat"
 #endif
+#ifndef PublisherUrl
+  #define PublisherUrl "https://github.com/jhd3197/marcarr"
+#endif
 
 [Setup]
 AppId={#AppId}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppName}
-AppPublisherURL=https://github.com/jhd3197/marcarr
+AppPublisherURL={#PublisherUrl}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

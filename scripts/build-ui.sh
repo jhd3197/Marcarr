@@ -1,14 +1,43 @@
 #!/usr/bin/env bash
-# Build the web UI. If this repo vendors packages/settings-kit (Marcarr does),
-# build that first so the file: dependency resolves. FansCut and Doblarr install
-# the kit as a normal package and can skip that step.
+# Build the web UI. The caller repo is PROJECT_DIR (default: the current
+# directory), not this script's parent: the script may live in a side checkout
+# of the Marcarr pipeline. If the caller vendors packages/settings-kit, build
+# that first so the file: dependency resolves. FansCut and Doblarr install the
+# kit as a normal package and skip that step.
+#
+# Usage: build-ui.sh [ui-dir]
+# If ui-dir has no package.json but contains index.html or dist/index.html,
+# that static tree is used as-is (no npm).
 set -euo pipefail
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-UI=${1:-"$ROOT/ui"}
-if [ -f "$ROOT/packages/settings-kit/package.json" ]; then
+PROJECT_DIR=$(CDPATH= cd -- "${PROJECT_DIR:-${ROOT_DIR:-$PWD}}" && pwd)
+UI=${1:-"$PROJECT_DIR/ui"}
+# Allow a path relative to the caller.
+case "$UI" in
+  /*) ;;
+  *) UI="$PROJECT_DIR/$UI" ;;
+esac
+
+if [ -f "$PROJECT_DIR/packages/settings-kit/package.json" ]; then
   echo "Building @marcarr/settings-kit"
-  (cd "$ROOT/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
+  (cd "$PROJECT_DIR/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
 fi
-echo "Building the web UI in $UI"
-(cd "$UI" && npm ci --no-audit --no-fund && npm run build)
-test -f "$UI/dist/index.html"
+
+if [ -f "$UI/package.json" ]; then
+  echo "Building the web UI in $UI"
+  (cd "$UI" && npm ci --no-audit --no-fund && npm run build)
+  test -f "$UI/dist/index.html"
+elif [ -f "$UI/dist/index.html" ]; then
+  echo "Using prebuilt UI at $UI/dist"
+elif [ -f "$UI/index.html" ]; then
+  echo "Using static UI at $UI (no package.json)"
+  mkdir -p "$UI/dist"
+  # Copy the static tree into dist/, excluding dist itself.
+  for f in "$UI"/*; do
+    [ "$(basename "$f")" = "dist" ] && continue
+    cp -R "$f" "$UI/dist/"
+  done
+  test -f "$UI/dist/index.html"
+else
+  echo "No package.json or index.html in $UI" >&2
+  exit 1
+fi

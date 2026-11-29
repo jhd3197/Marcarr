@@ -5,7 +5,7 @@
 #
 # The .app is unsigned. macOS Gatekeeper will warn; users can open it from
 # Finder with right-click > Open, or clear the quarantine flag:
-#   xattr -dr com.apple.quarantine Marcarr.app
+#   xattr -dr com.apple.quarantine <App>.app
 set -euo pipefail
 
 file_sha256() {
@@ -28,6 +28,8 @@ ASSET_BRANCH=${ASSET_BRANCH:?}
 PLATFORM=${PLATFORM:?}
 OUT=${OUT:?}
 PACKAGE_NAME=${PACKAGE_NAME:?}
+CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
+DEFAULT_PORT=${DEFAULT_PORT:-7470}
 OUT=$(CDPATH= cd -- "$OUT" && pwd)
 
 case "$PLATFORM" in
@@ -86,14 +88,14 @@ cat > "$app/Contents/MacOS/${APP_NAME}" <<LAUNCH
 #!/bin/sh
 HERE=\$(CDPATH= cd -- "\$(dirname "\$0")/../Resources" && pwd)
 export PATH="\$HERE/ffmpeg:\$PATH"
-if [ -z "\${MARCARR_CONFIG:-}" ]; then
-  export MARCARR_CONFIG="\$HERE/config/config.yaml"
-  export MARCARR_DATA_DIR="\${MARCARR_DATA_DIR:-\$HERE/config/data}"
+if [ -z "\${${CONFIG_PREFIX}_CONFIG:-}" ]; then
+  export ${CONFIG_PREFIX}_CONFIG="\$HERE/config/config.yaml"
+  export ${CONFIG_PREFIX}_DATA_DIR="\${${CONFIG_PREFIX}_DATA_DIR:-\$HERE/config/data}"
   mkdir -p "\$HERE/config"
 fi
 # Open the UI once the server is likely up. The unsigned .app typically runs
 # without a terminal window.
-(sleep 4; open "http://127.0.0.1:7470") &
+(sleep 4; open "http://127.0.0.1:${DEFAULT_PORT}") &
 exec "\$HERE/${PACKAGE_NAME}" serve --host 127.0.0.1 "\$@"
 LAUNCH
 chmod +x "$app/Contents/MacOS/${APP_NAME}"
