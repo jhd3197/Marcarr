@@ -146,6 +146,54 @@ fetch_ffmpeg() {
   head -n1 "$workdir/ffmpeg.ver" "$workdir/ffprobe.ver"
 }
 
+
+# On musl, opencv (and some other wheels) link against Alpine libraries that
+# are not present on a bare musl system. Copy them next to the tree and put
+# that directory on LD_LIBRARY_PATH from the launcher.
+bundle_native_libs() {
+  case "$PLATFORM" in
+    linux-musl-*) ;;
+    *) return 0 ;;
+  esac
+  command -v ldd >/dev/null 2>&1 || { apk add --no-cache musl-utils >/dev/null; }
+  local libdir="$tree/lib"
+  mkdir -p "$libdir"
+
+  copy_one() {
+    local lib=$1
+    [ -n "$lib" ] && [ -f "$lib" ] || return 0
+    case "$lib" in
+      /lib/ld-musl-*|*/ld-musl-*) return 0 ;;
+    esac
+    local base
+    base=$(basename "$lib")
+    if [ ! -e "$libdir/$base" ]; then
+      cp -aL "$lib" "$libdir/$base" 2>/dev/null || cp -L "$lib" "$libdir/$base"
+    fi
+  }
+
+  collect_from() {
+    local bin=$1
+    ldd "$bin" 2>/dev/null | awk '
+      /=>/ { print $3 }
+      /^\// && $1 ~ /^\// { print $1 }
+    '
+  }
+
+  local pass so lib
+  for pass in 1 2 3; do
+    find "$tree/python" -type f \( -name "*.so" -o -name "*.so.*" \) 2>/dev/null | while read -r so; do
+      collect_from "$so" | while read -r lib; do copy_one "$lib"; done
+    done
+    # Newly copied libs may have their own dependencies.
+    find "$libdir" -type f 2>/dev/null | while read -r so; do
+      collect_from "$so" | while read -r lib; do copy_one "$lib"; done
+    done
+  done
+  echo "Bundled native libraries into $libdir:"
+  ls -l "$libdir" || true
+}
+
 write_launcher() {
   local cmd="$tree/$PACKAGE_NAME"
   local prefix
@@ -154,6 +202,10 @@ write_launcher() {
 #!/bin/sh
 HERE=\$(CDPATH= cd -- "\$(dirname "\$0")" && pwd)
 export PATH="\$HERE/ffmpeg:\$PATH"
+if [ -d "\$HERE/lib" ]; then
+  LD_LIBRARY_PATH="\$HERE/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+  export LD_LIBRARY_PATH
+fi
 # Prefer an already-set config; otherwise use a config folder next to this file.
 eval "app_cfg=\\\${${prefix}_CONFIG:-}"
 if [ -z "\${MARCARR_CONFIG:-}" ] && [ -z "\$app_cfg" ]; then
@@ -244,6 +296,7 @@ keep_tree() {
 fetch_python
 fetch_ffmpeg
 install_app
+bundle_native_libs
 write_launcher
 copy_docs
 keep_tree
