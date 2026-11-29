@@ -141,8 +141,9 @@ fetch_ffmpeg() {
     osx-arm64) fetch_ffmpeg_eugeneware darwin-arm64 ;;
     osx-x64) fetch_ffmpeg_eugeneware darwin-x64 ;;
   esac
-  "$tree/ffmpeg/ffmpeg" -version | head -n1
-  "$tree/ffmpeg/ffprobe" -version | head -n1
+  "$tree/ffmpeg/ffmpeg" -version > "$workdir/ffmpeg.ver"
+  "$tree/ffmpeg/ffprobe" -version > "$workdir/ffprobe.ver"
+  head -n1 "$workdir/ffmpeg.ver" "$workdir/ffprobe.ver"
 }
 
 write_launcher() {
@@ -160,7 +161,7 @@ if [ -z "\${MARCARR_CONFIG:-}" ] && [ -z "\$app_cfg" ]; then
   export MARCARR_DATA_DIR="\${MARCARR_DATA_DIR:-\$HERE/config/data}"
   mkdir -p "\$HERE/config"
 fi
-exec "\$HERE/python/bin/python" -m ${PYTHON_MODULE} "\$@"
+exec "\$HERE/python/bin/python" -I -m ${PYTHON_MODULE} "\$@"
 LAUNCH
   chmod +x "$cmd"
 }
