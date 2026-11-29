@@ -11,6 +11,18 @@ before 1.0 a minor version (0.x.0) may break things.
   set it to 0 and could leave a file another thread creates in that moment world-writable).
   The umask is read from `/proc/self/status` on Linux, or by creating a throwaway / temp
   file with mode 0o666 and letting the kernel apply it. `__version__` on dev is `0.3.2.dev0`.
+- **register_app:** `beat()` sets `last_error` (and clears it on success); `on_attempt_failed`
+  also covers heartbeat failures. A fallback of `base_url="auto"` no longer re-sends `port`.
+
+### Added
+
+- **clients:** `retry_post` (class attribute or constructor) retries POST by default; `on_retry`
+  can take `method` and `path` (three-argument callbacks are unchanged); `strict_json` raises
+  on an empty JSON body instead of returning `{}`. `map_error` must return a `ClientError`
+  (`TypeError` otherwise, so retries are not silently dropped).
+- **logs:** `WARN`/`ERR`/`CRIT`/`FATAL` aliases, a `parse_level=` hook, configurable redaction
+  `mask=`, `stream=False` to skip the live-log handler, and `replace=True` to take over existing
+  root handlers.
 
 ## 0.3.1
 
