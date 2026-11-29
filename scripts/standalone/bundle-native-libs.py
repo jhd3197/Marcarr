@@ -35,8 +35,9 @@ def is_shared_object(name: str) -> bool:
 
 
 def should_skip(path: Path) -> bool:
-    # Match on the basename so Windows path separators cannot hide ld-linux-*.
-    name = path.name
+    # Basename only, with either slash, so a Windows path is recognised on POSIX
+    # (Path(r"C:\lib\ld-linux-...").name keeps the backslashes on Linux).
+    name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
     if name in SKIP_NAMES:
         return True
     return name.startswith("ld-musl-") or name.startswith("ld-linux-")
