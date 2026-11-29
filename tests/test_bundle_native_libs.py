@@ -50,6 +50,8 @@ def test_should_skip_loader_and_vdso(tmp_path):
     jpeg.write_bytes(b"x")
     assert mod.should_skip(loader) is True
     assert mod.should_skip(glibc) is True
+    # Windows separators must not hide the loader name (CI on windows-latest).
+    assert mod.should_skip(Path(r"C:\lib\ld-linux-aarch64.so.1")) is True
     assert mod.should_skip(Path("linux-vdso.so.1")) is True
     assert mod.should_skip(jpeg) is False
 

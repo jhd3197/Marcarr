@@ -21,8 +21,6 @@ import sys
 from pathlib import Path
 
 SKIP_NAMES = ("linux-vdso.so.1", "linux-gate.so.1")
-LD_MUSL = re.compile(r"(?:^|/)ld-musl-")
-LD_LINUX = re.compile(r"(?:^|/)ld-linux-")
 SO_NAME = re.compile(r"\.so(?:\.|$)")
 LDD_MAPPED = re.compile(r"=>\s+(\S+)")
 LDD_DIRECT = re.compile(r"^\s*(/\S+)")
@@ -37,11 +35,11 @@ def is_shared_object(name: str) -> bool:
 
 
 def should_skip(path: Path) -> bool:
+    # Match on the basename so Windows path separators cannot hide ld-linux-*.
     name = path.name
     if name in SKIP_NAMES:
         return True
-    rendered = str(path)
-    return bool(LD_MUSL.search(rendered) or LD_LINUX.search(rendered))
+    return name.startswith("ld-musl-") or name.startswith("ld-linux-")
 
 
 def parse_ldd(stdout: str) -> list[Path]:
