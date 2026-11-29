@@ -279,7 +279,7 @@ jobs:
             -e OUT=/src/dist-standalone \
             -v "$GITHUB_WORKSPACE:/src" -w /src \
             alpine:3.21 \
-            sh -lc 'apk add --no-cache bash curl tar xz ca-certificates coreutils findutils >/dev/null && bash '"$TOOLS"'/scripts/standalone/build.sh'
+            sh -lc 'apk add --no-cache bash curl tar xz gzip ca-certificates coreutils findutils musl-utils >/dev/null && bash '"$TOOLS"'/scripts/standalone/build.sh'
 
       - name: Smoke-test (gnu / macOS)
         if: matrix.libc != 'musl'
