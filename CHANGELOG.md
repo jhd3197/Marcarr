@@ -7,6 +7,9 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ### Added
 
+- **clients:** `BaseClient.request(files=...)` (and `post`, `put`, ...) sends multipart uploads;
+  `map_error()` is a hook for per-service messages or error classes; each retry is logged
+  (`log_retries`) and reaches `on_retry`.
 - **fileio:** writes take `mode=` and, without it, keep the mode of the file they replace or
   follow the umask, instead of always being owner-only (media servers and Kometa could not read
   them). Marcarr's `config.yaml` stays `0600`. `write_json` / `atomic_write_json` take
