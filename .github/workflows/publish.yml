@@ -24,14 +24,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            packages/settings-kit/package-lock.json
 
       - name: Build the web UI into the package
         run: |
-          cd ui
-          npm ci
-          npm run build
-          cp -r dist ../marcarr/ui
+          bash scripts/build-ui.sh ui
+          mkdir -p marcarr/ui
+          cp -r ui/dist/. marcarr/ui/
 
       - uses: actions/setup-python@v5
         with:

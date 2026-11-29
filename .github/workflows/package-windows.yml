@@ -30,14 +30,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            packages/settings-kit/package-lock.json
       - if: inputs.build-ui
         shell: bash
         run: |
-          cd ui
-          npm ci --no-audit --no-fund
-          npm run build
-          mkdir -p ../marcarr/ui && cp -r dist/. ../marcarr/ui/
+          bash scripts/build-ui.sh ui
+          mkdir -p marcarr/ui && cp -r ui/dist/. marcarr/ui/
       - name: Use the UI build from CI
         if: ${{ !inputs.build-ui }}
         uses: actions/download-artifact@v4

@@ -104,7 +104,7 @@ the path in `$MARCARR_CONFIG`.
 
 ```
 python -m venv .venv && .venv/Scripts/pip install -e ".[all,dev]"   # or bin/pip
-cd ui && npm install && npm run build && cd ..
+bash scripts/build-ui.sh
 marcarr serve                      # http://127.0.0.1:7470
 ```
 
