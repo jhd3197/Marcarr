@@ -16,6 +16,14 @@ before 1.0 a minor version (0.x.0) may break things.
   `newline=False`.
 - **logs:** `setup(format=, datefmt=, env_wins=)`; `env_wins=True` lets `<NAME>_LOG_LEVEL` /
   `LOG_LEVEL` override `verbose=` and `level=`.
+- **register_app:** `stop=` (a `threading.Event`) ends the first-registration retries and
+  waits at once with `RegistrationStopped`, and stops the heartbeat; `on_attempt_failed(attempt,
+  error, next_delay)`; with `retries=None` a non-JSON `200` and a `404` are retried too;
+  `on_reply(reply, handle)` for callbacks that take a second parameter (one-argument
+  callbacks are unchanged), delivered once the handle is whole; `fallback=True` registers
+  again without `base_url="auto"` / `webhook_url` when Marcarr refuses them (`handle.fallback`,
+  `handle.dropped`); `webhook_progress=True` puts the app's backfill progress in its
+  `modules.changed` calls (a new `apps.webhook_progress` column, migration 8).
 - `__version__` on dev is `0.3.1.dev0`.
 
 ## 0.3.0

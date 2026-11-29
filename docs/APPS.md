@@ -58,6 +58,8 @@ registered over HTTP, `webhook_secret` (see [Pushes](#pushes-modules-changed)). 
 Rules:
 
 - `name`: 1-40 characters, `a-z 0-9 . _ -`, lower-cased. At most 20 `needs`.
+- `webhook_progress` (optional, default false): `modules.changed` pushes also carry the app's
+  backfill progress (see Pushes).
 - `base_url` and `webhook_url` pass the same outbound URL check as webhooks (http/https only,
   never a cloud metadata address; `server.outbound_allow` to permit more). `webhook_url`
   receives `modules.changed` pushes (below); for the other events add a webhook in
@@ -118,6 +120,13 @@ followed, and the timeout is 10 seconds. A block is sent once; one that did not 
 a 2xx) is sent again at the next change or heartbeat. The app that is registering gets no
 push for that call: the reply says the same. Apps without a `webhook_url`, and apps
 installed inside Marcarr, get none.
+
+Send `"webhook_progress": true` when registering and each push also carries
+`"progress"`: the app's backfill progress, the same object as the register reply's
+(`{"needs": [...], "total", "done", "left", "percent"}`; null for an app with nothing to do).
+Progress never causes a push by itself (it changes all the time during a backfill); it rides
+along when a module change does. Register again without it to stop. The app list shows
+`webhook_progress`.
 
 ## Inside Marcarr's process: the `marcarr.apps` entry point
 
@@ -240,11 +249,54 @@ starts before Marcarr needs no loop of its own. A refusal is raised at once as `
 another key), `400` (a refused URL or a bad manifest); add statuses to `retry_statuses=`
 to retry them too. `timeout=` (seconds) applies to every call, heartbeats included.
 
+With `retries=None` two more answers are retried (with the same backoff), because for a
+background thread they usually mean "not ready yet": a `200` that is not Marcarr's JSON reply
+(a proxy or a login page) and a `404` (a Marcarr older than the app registry, being
+upgraded). With a number they still fail at once.
+
+**Stopping and watching the first registration.** Pass `stop=threading.Event()`; setting it
+ends the retries and the waits between them at once with `RegistrationStopped` (an
+`APIError` with `status` None). A call already on the wire ends within `timeout`. The
+handle's heartbeat uses the same event, and `app.stop()` sets it, so one event stops
+everything. `on_attempt_failed(attempt, error, next_delay)` is called after each failed call
+(`attempt` from 1; `next_delay` is the wait before the next one, `0.0` for the fallback
+below, `None` when it gives up and raises), so the app can show "HTTP 401, trying again in
+8 s". An exception in it is logged and ignored.
+
+```python
+stop = threading.Event()
+threading.Thread(target=lambda: register_app(..., retries=None, stop=stop,
+                 on_attempt_failed=lambda n, err, wait: status.update(error=str(err))),
+                 daemon=True).start()
+...
+stop.set()                                  # at shutdown: returns within the call timeout
+```
+
+**A refused callback.** When Marcarr answers `400`/`422` to a registration that asked for
+`base_url="auto"` or a `webhook_url` (it refuses the address: a metadata address, a name
+that does not resolve, a missing `port`), `register_app` warns and registers again without
+them (an explicit `base_url` is kept) rather than failing. `app.fallback` says why
+(empty when all went through) and `app.dropped` lists what was left out
+(`("base_url", "webhook_url")`); the app then gets no `modules.changed` calls, and the
+heartbeats keep registering without them (use `app.reply.modules` or `app.beat()`). If the
+second try is refused too, that error is raised. `fallback=False` raises on the first.
+
 A failed heartbeat is logged, kept in `app.last_error` and tried again within 5 minutes.
 `app.last_heartbeat` is when the last reply came (UTC), `app.reply` is that reply, and
 `on_reply=` (or `app.on_reply = fn` later) is called with each reply, the first included,
 so the app can refresh what it shows about its modules. An exception in it is logged and
 does not stop the heartbeat.
+
+The first reply is delivered once the handle is whole (heartbeat thread started,
+`last_heartbeat` set), but still before `register_app()` returns to you, so a callback
+cannot rely on the variable you assign its result to. Give it a second parameter and it is
+called `on_reply(reply, handle)`; a one-argument callback (or one whose second parameter has
+a default, unless that parameter is named `handle`) is called with the reply alone, as before.
+
+```python
+def on_reply(reply, app):                   # app is the AppHandle
+    status.update(modules=reply.modules, beat=app.last_heartbeat, note=app.fallback)
+```
 
 ```python
 app = register_app("doblarr", needs, url=url, api_key=key, version=__version__,
