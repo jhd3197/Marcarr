@@ -47,11 +47,77 @@ def replace_file(src: Path | str, dst: Path | str, *, attempts: int | None = Non
             time.sleep(step * (attempt + 1))
 
 
+def _open_flags() -> int:
+    flags = os.O_CREAT | os.O_EXCL | os.O_RDWR
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    if hasattr(os, "O_CLOEXEC"):
+        flags |= os.O_CLOEXEC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    return flags
+
+
+def _open_temp(parent: Path, prefix: str, suffix: str = ".tmp", *,
+               mode: int | None = None) -> tuple[int, Path]:
+    """A new file in `parent`. `mode` defaults to default_mode() (the umask applied).
+
+    Not tempfile.mkstemp, which creates files as 0600. The name is random; colliding
+    with an existing name is retried."""
+    flags = _open_flags()
+    if mode is None:
+        mode = default_mode()
+    parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(64):
+        path = parent / f"{prefix}{os.urandom(8).hex()}{suffix}"
+        try:
+            return os.open(path, flags, mode), path
+        except FileExistsError:
+            continue
+    raise OSError(f"could not create a temporary file in {parent}")
+
+
+def _umask_from_proc() -> int | None:
+    """The process umask from /proc/self/status (Linux), or None. Does not change it."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("Umask:"):
+                    return int(line.split()[1], 8)
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _umask_from_probe(directory: Path | str | None = None) -> int:
+    """The umask, by creating a throwaway file with mode 0o666 and reading what the
+    kernel left. Does not call os.umask."""
+    parent = Path(directory) if directory is not None else Path(tempfile.gettempdir())
+    # 0o666 is the POSIX way to honour the umask: the kernel applies it, so the
+    # file is not world-writable unless the umask is 0. (CodeQL flags the literal.)
+    fd, tmp = _open_temp(parent, prefix=".umask-", mode=0o666)
+    try:
+        return 0o666 & ~stat.S_IMODE(os.fstat(fd).st_mode)
+    finally:
+        os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+
+
+def current_umask() -> int:
+    """The process umask, read without changing it.
+
+    On Linux this is the Umask line in /proc/self/status. Elsewhere (and if that
+    file is missing) a throwaway file is created with mode 0o666 and the kernel
+    applies the umask. Never calls os.umask, which would briefly set it to 0 and
+    could leave a file another thread creates in that moment world-writable."""
+    found = _umask_from_proc()
+    return _umask_from_probe() if found is None else found
+
+
 def default_mode() -> int:
     """The mode a new file gets from the process's umask (0o644 with umask 022)."""
-    mask = os.umask(0)
-    os.umask(mask)
-    return 0o666 & ~mask
+    return 0o666 & ~current_umask()
 
 
 def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
@@ -64,27 +130,35 @@ def atomic_write(path: Path | str, data: str | bytes, *, backup: bool = False,
     `mode` (e.g. 0o600 for secrets) is best effort. Without it the file keeps the mode
     of the one it replaces, or, for a new file, what the umask gives (0o644 usually), so a
     media server or another account that reads the file still can. Pass mode=0o600 for
-    anything secret."""
+    anything secret.
+
+    The temp file is created at default_mode() (the umask applied); the process umask
+    is never changed (see current_umask)."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     if backup and p.is_file():
         with contextlib.suppress(OSError):
             shutil.copy2(p, p.with_name(p.name + ".bak"))
-    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
+    fd, tmp = _open_temp(p.parent, prefix=f".{p.name}.")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data.encode("utf-8") if isinstance(data, str) else data)
             f.flush()
             os.fsync(f.fileno())
+            fd = -1  # fdopen closed it
         if mode is None:
             try:
                 mode = stat.S_IMODE(p.stat().st_mode)
             except OSError:
-                mode = default_mode()
-        with contextlib.suppress(OSError):  # fails quietly on Windows
-            os.chmod(tmp, mode)
+                mode = None  # already 0o666 & ~umask from _open_temp
+        if mode is not None:
+            with contextlib.suppress(OSError):  # fails quietly on Windows
+                os.chmod(tmp, mode)
         replace_file(tmp, p)
     except BaseException:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise

@@ -103,9 +103,12 @@ def clean_root():
     before, level = list(root.handlers), root.level
     yield root
     for h in list(root.handlers):
+        root.removeHandler(h)
         if h not in before:
-            root.removeHandler(h)
             h.close()
+    for h in before:
+        if h not in root.handlers:
+            root.addHandler(h)
     root.setLevel(level)
     for name in logs.UVICORN_LOGGERS:
         lg = logging.getLogger(name)
@@ -282,3 +285,150 @@ def test_env_can_override_verbose(monkeypatch, clean_root):
     assert logs.resolve_level("envapp", env_wins=True) == logging.INFO
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     assert logs.setup(None, "envapp", verbose=True, env_wins=True) == logging.WARNING == clean_root.level
+
+
+# -- round 5: default_mode must not mutate the process umask --------------------------------
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_default_mode_does_not_call_os_umask(monkeypatch):
+    old = os.umask(0o027)
+    try:
+        monkeypatch.setattr(os, "umask", lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("default_mode must not call os.umask")))
+        assert fileio.default_mode() == 0o640
+        assert fileio.current_umask() == 0o027
+    finally:
+        monkeypatch.undo()
+        os.umask(old)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_default_mode_tracks_a_changed_umask():
+    old = os.umask(0o022)
+    try:
+        assert fileio.default_mode() == 0o644
+        os.umask(0o077)
+        assert fileio.default_mode() == 0o600
+        os.umask(0o000)
+        assert fileio.default_mode() == 0o666
+    finally:
+        os.umask(old)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_default_mode_and_writes_are_safe_alongside_other_threads(tmp_path):
+    """Writing and reading the default mode must not briefly set the umask to 0, which
+    would leave a file another thread creates in that moment world-writable."""
+    import stat
+    import threading
+    import time
+
+    old = os.umask(0o022)
+    bad: list[object] = []
+    stop = threading.Event()
+
+    def writer():
+        ident = threading.get_ident()
+        i = 0
+        try:
+            while not stop.is_set():
+                fileio.atomic_write(tmp_path / f"w{ident}-{i}", b"x")
+                if fileio.default_mode() != 0o644:
+                    bad.append(("default_mode", fileio.default_mode()))
+                    return
+                i += 1
+        except Exception as exc:  # noqa: BLE001 - report it after the join
+            bad.append(("writer", type(exc).__name__, str(exc)))
+
+    def prober():
+        ident = threading.get_ident()
+        i = 0
+        try:
+            while not stop.is_set():
+                p = tmp_path / f"p{ident}-{i}"
+                fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o666)
+                mode = stat.S_IMODE(os.fstat(fd).st_mode)
+                os.close(fd)
+                if mode != 0o644:
+                    bad.append(("probe", oct(mode)))
+                    return
+                i += 1
+        except Exception as exc:  # noqa: BLE001
+            bad.append(("prober", type(exc).__name__, str(exc)))
+
+    threads = [threading.Thread(target=writer) for _ in range(4)]
+    threads += [threading.Thread(target=prober) for _ in range(4)]
+    for t in threads:
+        t.start()
+    time.sleep(0.4)
+    stop.set()
+    for t in threads:
+        t.join(5)
+        assert not t.is_alive()
+    try:
+        assert bad == []
+    finally:
+        os.umask(old)
+
+
+
+# -- round 5: WARN aliases, parse hook, mask, stream, replace -------------------------------
+def test_warn_and_aliases_are_accepted(monkeypatch):
+    assert logs.parse_level("WARN") == logging.WARNING
+    assert logs.parse_level("warn") == logging.WARNING
+    assert logs.parse_level("ERR") == logging.ERROR
+    assert logs.parse_level("FATAL") == logging.CRITICAL
+    assert logs.parse_level("CRIT") == logging.CRITICAL
+    assert logs.parse_level("nope") is None
+    assert logs.parse_level(logging.DEBUG) == logging.DEBUG
+    monkeypatch.setenv("LOG_LEVEL", "WARN")
+    monkeypatch.delenv("ALIASAPP_LOG_LEVEL", raising=False)
+    assert logs.resolve_level("aliasapp") == logging.WARNING
+
+
+def test_a_level_parser_hook_runs_before_the_built_in_names(monkeypatch):
+    def parse(raw: str):
+        if raw.lower() == "trace":
+            return 5
+        return None
+
+    assert logs.parse_level("trace", parse=parse) == 5
+    assert logs.parse_level("WARN", parse=parse) == logging.WARNING  # fall through
+    monkeypatch.setenv("HOOKAPP_LOG_LEVEL", "trace")
+    assert logs.resolve_level("hookapp", parse=parse) == 5
+    assert logs.setup(None, "hookapp", parse_level=parse, stream=False) == 5
+
+
+def test_stream_can_be_skipped_and_replace_swaps_root_handlers(tmp_path, clean_root):
+    extra = logging.StreamHandler()
+    clean_root.addHandler(extra)
+    logs.setup(None, "rplapp", path=tmp_path / "a.log", stream=False, replace=True)
+    kinds = [type(h).__name__ for h in clean_root.handlers]
+    assert extra not in clean_root.handlers
+    assert "StreamHandler" in kinds  # the console handler
+    assert not any(isinstance(h, logs._StreamHandler) for h in clean_root.handlers)
+    assert logs.recent() == []  # no hub yet
+    # subscribe still works: it adds the hub
+    stop = logs.subscribe(lambda line: None)
+    try:
+        assert any(isinstance(h, logs._StreamHandler) for h in clean_root.handlers)
+    finally:
+        stop()
+
+
+def test_the_redaction_mask_is_configurable(tmp_path, clean_root, monkeypatch):
+    from marcarr.common import redact
+
+    monkeypatch.setattr(redact, "_mask", redact.MASK)
+    target = tmp_path / "m.log"
+    redact.add_secrets(["supersecret-token"])
+    logs.setup(None, "mskapp", path=target, mask="***")
+    logging.getLogger("mskapp").error("got supersecret-token")
+    for h in clean_root.handlers:
+        h.flush()
+    text = target.read_text(encoding="utf-8")
+    assert "supersecret-token" not in text and "***" in text
+    assert "••••" not in text
+    assert redact.scrub("supersecret-token") == "***"  # setup also sets the default
+    redact.set_mask(None)
+    assert redact.scrub("supersecret-token") == "••••"
+    redact.set_secrets([])

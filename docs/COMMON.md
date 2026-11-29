@@ -140,6 +140,13 @@ still read it. Marcarr's own `config.yaml` and its backups are written with `mod
 explicitly; pass `mode=0o600` for anything secret in your app. (Before 0.3.1 a write without
 `mode=` was always owner-only.)
 
+`fileio.default_mode()` and `fileio.current_umask()` read the umask without changing it
+(on Linux, from `/proc/self/status`; elsewhere by creating a throwaway file with mode
+0o666 and letting the kernel apply the umask). They never call `os.umask`, which would
+briefly set it to 0 and could leave a file another thread creates in that moment
+world-writable. The same is true of `atomic_write` itself: its temp file is created
+0o666 so the kernel applies the umask, rather than using `mkstemp` (which is always 0600).
+
 ## Logging
 
 ```python
@@ -224,10 +231,20 @@ content_type)` tuple); `data=` carries the other form fields. A POST is sent onc
 `retry=True`; a retried upload rewinds its file objects first, and is not resent if one
 cannot be rewound.
 
+A POST is sent once unless `retry=True`, or the client has `retry_post=True` (a class
+attribute or `BaseClient(..., retry_post=True)`). Doblarr's Arr client sets this so every
+verb retries unless a call passes `retry=False`.
+
+An empty JSON body is `{}` by default. `strict_json=True` (class attribute, constructor, or
+per-call `request(..., strict_json=True)`) raises `ClientError` ("sent an empty reply")
+instead, which is what a service that always returns a body should use.
+
 **Per-service errors.** Override `map_error(exc, resp, method, path)` to reword every error the
 client raises, read the service's own error body from `resp` (None when nothing came back),
 or return your own `ClientError` subclass (keep `status` and `retry_after`; retrying reads
-them). It is called for each failure, including the ones retried, and for `get_image`:
+them). It is called for each failure, including the ones retried, and for `get_image`. The
+return value **must** be a `ClientError`: anything else raises `TypeError` (so retries are
+not silently dropped).
 
 ```python
 class SpeechClient(BaseClient):
@@ -241,7 +258,9 @@ class SpeechClient(BaseClient):
 **Retry logging.** Each retry logs one WARNING on `marcarr.common.clients` (service, verb,
 path, error, attempt, wait; never the query string, which may hold a key). Set
 `log_retries = False` on the client to silence it, or set `on_retry = fn(error, attempt,
-delay)` to show retries in your own UI; an exception in the hook is logged and ignored.
+delay)` to show retries in your own UI. A callback that also takes `method` and `path`
+(five arguments, or `*args`) is given them too; a three-argument callback is unchanged.
+An exception in the hook is logged and ignored.
 
 Transient failures (unreachable, timed out, 429, 5xx) are retried with backoff
 (`max_retries`, `backoff`, honouring `Retry-After` up to `max_wait`), but only for

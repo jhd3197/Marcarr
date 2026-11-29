@@ -27,9 +27,12 @@ from pathlib import Path
 from typing import Any
 
 from .redact import RedactFilter
+from .redact import set_mask as set_redact_mask
 
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+ALIASES = {"WARN": "WARNING", "FATAL": "CRITICAL", "CRIT": "CRITICAL", "ERR": "ERROR"}
+ParseLevel = Callable[[str], int | None]
 UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 RECENT = 500  # lines kept for recent()
 
@@ -37,53 +40,75 @@ LogLine = dict[str, Any]
 Subscriber = Callable[[LogLine], Any]
 
 
-def level_from_env(var: str, default: int = logging.INFO) -> int:
-    """A level from an environment variable such as MARCARR_LOG_LEVEL ("DEBUG"...)."""
-    name = os.environ.get(var, "").strip().upper()
-    return getattr(logging, name) if name in LEVELS else default
+def parse_level(value: int | str | None, *, parse: ParseLevel | None = None) -> int | None:
+    """A logging level from an int or a name (DEBUG, INFO, WARNING, ERROR, CRITICAL).
 
-
-def _as_level(level: int | str | None) -> int | None:
-    if level is None:
+    WARN, ERR, CRIT and FATAL are accepted as aliases of WARNING, ERROR and CRITICAL.
+    `parse` is tried first on the original string (not the alias): return a level to
+    use it, or None to fall through to the built-in names. Unknown names yield None."""
+    if value is None:
         return None
-    if isinstance(level, int):
-        return level
-    name = level.strip().upper()
-    return getattr(logging, name) if name in LEVELS else None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        return None
+    if parse is not None:
+        got = parse(raw)
+        if got is not None:
+            return int(got)
+    key = ALIASES.get(raw.upper(), raw.upper())
+    return int(getattr(logging, key)) if key in LEVELS else None
 
 
-def env_level(name: str = "marcarr") -> int | None:
+def level_from_env(var: str, default: int = logging.INFO, *,
+                   parse: ParseLevel | None = None) -> int:
+    """A level from an environment variable such as MARCARR_LOG_LEVEL ("DEBUG"...)."""
+    found = parse_level(os.environ.get(var, ""), parse=parse)
+    return default if found is None else found
+
+
+def _as_level(level: int | str | None, parse: ParseLevel | None = None) -> int | None:
+    return parse_level(level, parse=parse)
+
+
+def env_level(name: str = "marcarr", *, parse: ParseLevel | None = None) -> int | None:
     """The level <NAME>_LOG_LEVEL or LOG_LEVEL asks for, or None when neither is set to a
     valid name."""
     for var in (f"{name.upper()}_LOG_LEVEL", "LOG_LEVEL"):
-        found = os.environ.get(var, "").strip().upper()
-        if found in LEVELS:
-            return int(getattr(logging, found))
+        found = parse_level(os.environ.get(var, ""), parse=parse)
+        if found is not None:
+            return found
     return None
 
 
 def resolve_level(name: str = "marcarr", *, verbose: bool = False,
-                  level: int | str | None = None, env_wins: bool = False) -> int:
+                  level: int | str | None = None, env_wins: bool = False,
+                  parse: ParseLevel | None = None) -> int:
     """The level setup() uses: verbose, then `level`, then <NAME>_LOG_LEVEL, then
     LOG_LEVEL, then INFO. With env_wins the environment comes first, so a deployment can
-    quiet a --verbose app."""
+    quiet a --verbose app. `parse` is the optional hook parse_level() uses."""
     if env_wins:
-        from_env = env_level(name)
+        from_env = env_level(name, parse=parse)
         if from_env is not None:
             return from_env
     if verbose:
         return logging.DEBUG
-    given = _as_level(level)
+    given = _as_level(level, parse)
     if given is not None:
         return given
-    found = env_level(name)
+    found = env_level(name, parse=parse)
     return logging.INFO if found is None else found
 
 
 def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool = False,
           max_bytes: int = 5_000_000, backups: int = 3, path: Path | str | None = None,
           level: int | str | None = None, uvicorn: bool = False, format: str = FORMAT,
-          datefmt: str | None = None, env_wins: bool = False) -> int:
+          datefmt: str | None = None, env_wins: bool = False,
+          parse_level: ParseLevel | None = None, mask: str | None = None,
+          stream: bool = True, replace: bool = False) -> int:
     """Console logging, plus a rotating file: `path` when given, else
     <data_dir>/<name>.log when data_dir is given. Returns the level in use.
 
@@ -91,19 +116,35 @@ def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool =
     handler), so tests and re-entrant CLIs are safe. uvicorn=True folds uvicorn's
     loggers into these handlers (see fold_uvicorn). `format` / `datefmt` are the line
     format (logging's %-style; default FORMAT). env_wins=True lets <NAME>_LOG_LEVEL /
-    LOG_LEVEL beat verbose=True and level=."""
+    LOG_LEVEL beat verbose=True and level=.
+
+    `parse_level` is tried on every level string (the `level=` argument and the
+    environment) before the built-in names; WARN, ERR, CRIT and FATAL are accepted.
+    `mask` is the redaction replacement (default ••••; also becomes scrub()'s default).
+    `stream=False` skips the live-log handler (subscribe() still adds it if you call it).
+    `replace=True` removes existing root handlers first, so a process that already
+    configured logging is taken over (the recent() buffer is reset)."""
     root = logging.getLogger()
-    lvl = resolve_level(name, verbose=verbose, level=level, env_wins=env_wins)
+    lvl = resolve_level(name, verbose=verbose, level=level, env_wins=env_wins,
+                        parse=parse_level)
     root.setLevel(lvl)
     fmt = logging.Formatter(format, datefmt)
     tag = f"_{name}_log"
+    if mask is not None:
+        set_redact_mask(mask)
+    if replace:
+        for h in list(root.handlers):
+            root.removeHandler(h)
+            with contextlib.suppress(Exception):
+                h.close()
     if not any(getattr(h, tag, "") == "console" for h in root.handlers):
         console = logging.StreamHandler()
         console.setFormatter(fmt)
-        console.addFilter(RedactFilter())
+        console.addFilter(RedactFilter(mask=mask))
         setattr(console, tag, "console")
         root.addHandler(console)
-    _stream_handler()  # recent() works from the first line
+    if stream:
+        _stream_handler(mask=mask)  # recent() works from the first line
     if uvicorn:
         fold_uvicorn(lvl)
     file = Path(path) if path else (Path(data_dir) / f"{name}.log" if data_dir else None)
@@ -118,7 +159,7 @@ def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool =
     fh = logging.handlers.RotatingFileHandler(file, maxBytes=max_bytes,
                                               backupCount=backups, encoding="utf-8")
     fh.setFormatter(fmt)
-    fh.addFilter(RedactFilter())
+    fh.addFilter(RedactFilter(mask=mask))
     setattr(fh, tag, "file")
     root.addHandler(fh)
     return lvl
@@ -145,9 +186,9 @@ class _StreamHandler(logging.Handler):
     """Hands each record, scrubbed, to the subscribers and to the recent-lines buffer.
     It never logs and never raises: a failing subscriber is dropped."""
 
-    def __init__(self) -> None:
+    def __init__(self, mask: str | None = None) -> None:
         super().__init__(logging.DEBUG)
-        self.addFilter(RedactFilter())
+        self.addFilter(RedactFilter(mask=mask))
         self.setFormatter(logging.Formatter("%(message)s"))
         self.subs: dict[int, tuple[Subscriber, int]] = {}
         self.recent: collections.deque[LogLine] = collections.deque(maxlen=RECENT)
@@ -186,13 +227,13 @@ class _StreamHandler(logging.Handler):
 _hub_lock = threading.Lock()
 
 
-def _stream_handler() -> _StreamHandler:
+def _stream_handler(mask: str | None = None) -> _StreamHandler:
     root = logging.getLogger()
     with _hub_lock:
         for h in root.handlers:
             if isinstance(h, _StreamHandler):
                 return h
-        hub = _StreamHandler()
+        hub = _StreamHandler(mask=mask)
         root.addHandler(hub)
         return hub
 

@@ -3,6 +3,38 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## 0.3.2
+
+A real bug is fixed: writing a file no longer briefly sets the process umask to 0, which
+could leave a file another thread creates in that moment world-writable. Registration
+heartbeats report failures through the same callback as the first try, POST can opt in to
+retries, and logging accepts more level names and a configurable redaction mask. No breaking
+changes: upgrade with `pip install -U "marcarr[all]"` or pull the new image. No database
+migration.
+
+- File writes and `default_mode()` read the umask without changing it (from `/proc/self/status`
+  on Linux, or by creating a throwaway file with mode 0o666 so the kernel applies it).
+- `__version__` is `0.3.2`.
+
+### Fixed
+
+- **fileio:** `default_mode()` and `atomic_write` no longer call `os.umask` (which briefly
+  set it to 0 and could leave a file another thread creates in that moment world-writable).
+  The umask is read from `/proc/self/status` on Linux, or by creating a throwaway / temp
+  file with mode 0o666 and letting the kernel apply it.
+- **register_app:** `beat()` sets `last_error` (and clears it on success); `on_attempt_failed`
+  also covers heartbeat failures. A fallback of `base_url="auto"` no longer re-sends `port`.
+
+### Added
+
+- **clients:** `retry_post` (class attribute or constructor) retries POST by default; `on_retry`
+  can take `method` and `path` (three-argument callbacks are unchanged); `strict_json` raises
+  on an empty JSON body instead of returning `{}`. `map_error` must return a `ClientError`
+  (`TypeError` otherwise, so retries are not silently dropped).
+- **logs:** `WARN`/`ERR`/`CRIT`/`FATAL` aliases, a `parse_level=` hook, configurable redaction
+  `mask=`, `stream=False` to skip the live-log handler, and `replace=True` to take over existing
+  root handlers.
+
 ## 0.3.1
 
 The shared code and app registry pick up what Doblarr needed after adopting 0.3.0:

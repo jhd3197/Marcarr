@@ -59,7 +59,7 @@ screen asks for the **setup code** printed in `docker logs marcarr`. Or set
 - Marcarr answers only to host names that cannot be someone else's domain: `localhost`, LAN IPs,
   single-word names like `marcarr` and LAN names like `nas.local`. Behind a reverse proxy or on a
   public IP, list the name in `MARCARR_ALLOWED_HOSTS` (comma-separated), or you get HTTP 421.
-- Images are `linux/amd64` and `linux/arm64`. Tags: `latest`, `0.3.1` and `0.3` for each release.
+- Images are `linux/amd64` and `linux/arm64`. Tags: `latest`, `0.3.2` and `0.3` for each release.
   To build it yourself: `docker compose up -d --build`.
 
 ### Windows (portable)

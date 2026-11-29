@@ -12,9 +12,11 @@ import logging
 import re
 import threading
 from collections.abc import Iterable
+from typing import Any
 
 MASK = "••••"
 MIN_LEN = 6  # shorter values are too likely to match ordinary text
+_mask = MASK
 
 # Things that look like credentials even when we do not hold them.
 PATTERNS = (
@@ -27,6 +29,17 @@ PATTERNS = (
 
 _lock = threading.Lock()
 _values: tuple[str, ...] = ()
+
+
+def set_mask(mask: str | None = None) -> str:
+    """The mask scrub() uses when one is not passed. None restores MASK (••••)."""
+    global _mask
+    _mask = MASK if mask is None else str(mask)
+    return _mask
+
+
+def current_mask() -> str:
+    return _mask
 
 
 def set_secrets(values: Iterable[str | None]) -> None:
@@ -43,16 +56,21 @@ def add_secrets(values: Iterable[str | None]) -> None:
     set_secrets([*have, *values])
 
 
-def scrub(text: str | None) -> str:
+def scrub(text: str | None, mask: str | None = None) -> str:
     """The text with every registered secret and credential-looking token masked."""
     if not text:
         return text or ""
+    used = _mask if mask is None else mask
     out = text
     for v in _values:
         if v in out:
-            out = out.replace(v, MASK)
+            out = out.replace(v, used)
+    def _sub(pat: re.Pattern[str]) -> Any:
+        if pat.groups == 2:
+            return lambda m: m.group(1) + used
+        return used
     for pat in PATTERNS:
-        out = pat.sub((lambda m: m.group(1) + MASK) if pat.groups == 2 else MASK, out)
+        out = pat.sub(_sub(pat), out)
     return out
 
 
@@ -61,16 +79,20 @@ class RedactFilter(logging.Filter):
 
     _fmt = logging.Formatter()
 
+    def __init__(self, name: str = "", mask: str | None = None) -> None:
+        super().__init__(name)
+        self.mask = mask
+
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             msg = record.getMessage()
         except Exception:  # noqa: BLE001 - a bad format string is logged as it is
             return True
-        clean = scrub(msg)
+        clean = scrub(msg, mask=self.mask)
         if clean != msg or record.args:
             record.msg, record.args = clean, ()
         if record.exc_info and not record.exc_text:
             record.exc_text = self._fmt.formatException(record.exc_info)
         if record.exc_text:
-            record.exc_text = scrub(record.exc_text)
+            record.exc_text = scrub(record.exc_text, mask=self.mask)
         return True
