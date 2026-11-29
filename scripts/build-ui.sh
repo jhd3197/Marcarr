@@ -10,12 +10,23 @@
 # that static tree is used as-is (no npm).
 set -euo pipefail
 PROJECT_DIR=$(CDPATH= cd -- "${PROJECT_DIR:-${ROOT_DIR:-$PWD}}" && pwd)
-UI=${1:-"$PROJECT_DIR/ui"}
-# Allow a path relative to the caller.
-case "$UI" in
-  /*) ;;
-  *) UI="$PROJECT_DIR/$UI" ;;
-esac
+if [ -n "${1:-}" ]; then
+  UI=$1
+  case "$UI" in
+    /*) ;;
+    *)
+      # Do not prefix PROJECT_DIR if the caller already passed a path
+      # that exists (e.g. tests/fixtures/release-app/web).
+      if [ -d "$UI" ] || [ -f "$UI/index.html" ] || [ -f "$UI/package.json" ]; then
+        UI=$(CDPATH= cd -- "$UI" && pwd)
+      elif [ -d "$PROJECT_DIR/$UI" ] || [ -f "$PROJECT_DIR/$UI/index.html" ] || [ -f "$PROJECT_DIR/$UI/package.json" ]; then
+        UI="$PROJECT_DIR/$UI"
+      fi
+      ;;
+  esac
+else
+  UI="$PROJECT_DIR/ui"
+fi
 
 if [ -f "$PROJECT_DIR/packages/settings-kit/package.json" ]; then
   echo "Building @marcarr/settings-kit"

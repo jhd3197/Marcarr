@@ -372,11 +372,15 @@ jobs:
             done
           else
             add "${project_dir}/${UI_PATH}/package-lock.json"
-            add "${UI_PATH}/package-lock.json"
             add "${project_dir}/package-lock.json"
-            add "package-lock.json"
             add "${project_dir}/packages/settings-kit/package-lock.json"
-            add "packages/settings-kit/package-lock.json"
+            # Only scan the repo root when the project is the repo itself,
+            # so a fixture in a subdirectory does not pick up Marcarr's kit.
+            if [ "$project_dir" = "." ] || [ -z "$project_dir" ]; then
+              add "${UI_PATH}/package-lock.json"
+              add "package-lock.json"
+              add "packages/settings-kit/package-lock.json"
+            fi
           fi
           # setup-node needs at least one existing lockfile if cache: npm is set.
           if [ -s "$paths_file" ]; then
