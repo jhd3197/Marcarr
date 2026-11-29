@@ -101,7 +101,10 @@ def test_sha256_and_inside(tmp_path):
 def clean_root():
     root = logging.getLogger()
     before, level = list(root.handlers), root.level
+    masks = dict(redact._logger_masks)
     yield root
+    redact._logger_masks.clear()
+    redact._logger_masks.update(masks)
     for h in list(root.handlers):
         root.removeHandler(h)
         if h not in before:
@@ -432,3 +435,90 @@ def test_the_redaction_mask_is_configurable(tmp_path, clean_root, monkeypatch):
     redact.set_mask(None)
     assert redact.scrub("supersecret-token") == "••••"
     redact.set_secrets([])
+
+# -- round 6: unknown_level, per-logger mask, subscribe at= and handler_class ------------
+def test_unknown_level_is_returned_for_an_unrecognized_name(monkeypatch, clean_root):
+    assert logs.parse_level("nope") is None
+    assert logs.parse_level("nope", unknown_level=logging.INFO) == logging.INFO
+    assert logs.parse_level("WARN", unknown_level=logging.ERROR) == logging.WARNING
+    assert logs.parse_level("", unknown_level=logging.INFO) is None
+    assert logs.parse_level(None, unknown_level=logging.INFO) is None
+    monkeypatch.setenv("FALLAPP_LOG_LEVEL", "nope")
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+    assert logs.resolve_level("fallapp") == logging.INFO  # skipped, then the default
+    assert logs.resolve_level("fallapp", unknown_level=logging.ERROR) == logging.ERROR
+    assert logs.setup(None, "fallapp", stream=False, unknown_level=logging.ERROR) == logging.ERROR
+
+
+def test_a_per_logger_mask_does_not_change_the_process_default(tmp_path, clean_root, monkeypatch):
+    monkeypatch.setattr(redact, "_mask", redact.MASK)
+    redact._logger_masks.clear()
+    redact.add_secrets(["supersecret-token"])
+    try:
+        target = tmp_path / "m.log"
+        logs.setup(None, "mskapp", path=target, stream=False)
+        logs.set_mask("***", logger="mskapp.child")
+        assert logs.set_mask("***", logger="mskapp.child") == "***"
+        logging.getLogger("mskapp.child.deep").error("got supersecret-token")
+        logging.getLogger("otherapp").error("got supersecret-token")
+        for h in clean_root.handlers:
+            h.flush()
+        text = target.read_text(encoding="utf-8")
+        assert text.count("***") >= 1 and "••••" in text
+        assert "supersecret-token" not in text
+        assert redact.scrub("supersecret-token") == "••••"  # process default unchanged
+        logs.set_mask(None, logger="mskapp.child")
+        logging.getLogger("mskapp.child").error("again supersecret-token")
+        for h in clean_root.handlers:
+            h.flush()
+        assert "••••" in (tmp_path / "m.log").read_text(encoding="utf-8")
+    finally:
+        logs.set_mask(None, logger="mskapp.child")
+        redact.set_mask(None)
+        redact.set_secrets([])
+
+
+def test_set_mask_without_a_logger_is_still_the_global_default():
+    try:
+        assert logs.set_mask("+++") == "+++"
+        assert redact.current_mask() == "+++"
+        assert redact.scrub("sk-proj-abcdefghijk") == "+++"
+    finally:
+        logs.set_mask(None)
+        assert redact.current_mask() == redact.MASK
+
+
+def test_subscribe_can_drop_at_and_use_a_custom_handler(clean_root):
+    clean_root.setLevel(logging.INFO)
+    logs.clear_recent()
+    got_full: list[dict] = []
+    got_plain: list[dict] = []
+
+    class Tagged(logs.StreamHandler):
+        def line_for(self, record):
+            line = super().line_for(record)
+            line["tag"] = "custom"
+            return line
+
+    stop_full = logs.subscribe(got_full.append)
+    try:
+        logging.getLogger("streamapp").info("one")
+        assert got_full and "at" in got_full[0] and set(got_full[0]) >= {"at", "level", "logger", "message"}
+        assert "tag" not in got_full[0]
+    finally:
+        stop_full()
+
+    # a different handler class replaces the hub
+    stop_plain = logs.subscribe(got_plain.append, at=False, handler_class=Tagged)
+    try:
+        logging.getLogger("streamapp").info("two")
+        assert got_plain and "at" not in got_plain[0]
+        assert got_plain[0]["message"] == "two" and got_plain[0]["tag"] == "custom"
+        recent = logs.recent(1)
+        assert "at" in recent[0] and recent[0]["tag"] == "custom"
+        assert "at" not in logs.recent(1, at=False)[0]
+    finally:
+        stop_plain()
+
+    with pytest.raises(TypeError, match="StreamHandler"):
+        logs.subscribe(lambda line: None, handler_class=logging.StreamHandler)  # type: ignore[arg-type]

@@ -11,6 +11,18 @@ is a separately versioned npm package, and the Python API is unchanged. The next
 
 ### Added
 
+- **clients:** `expect_for` (class attribute or constructor) maps a method or a
+  `(method, path)` prefix to an `expect=` value, so `strict_json=True` can be a class
+  default while empty-body routes accept no reply. A per-call `expect=` still wins.
+  `timeout=0` (like `timeout=None`) means the client's default timeout. `PlexClient`
+  already maps its empty-body PUTs and the refresh POST fallback this way, so
+  `set_labels` and friends keep working with `strict_json` on.
+- **logs:** `parse_level(..., unknown_level=)` (and `setup` / `resolve_level`) returns
+  that level for an unrecognized name instead of `None`; unknown names never raise.
+  `set_mask(mask, logger=)` sets a mask for one logger and its children;
+  `set_mask(mask)` remains the process-wide default. `subscribe(..., at=False)` omits
+  the `at` field; `handler_class=` uses a custom `logs.StreamHandler` subclass as the
+  live-log hub.
 - A reusable, Sonarr-style release pipeline (`.github/workflows/release-reusable.yml`)
   that FansCut and Doblarr can call or copy. A tag push on `main` (verified commit)
   publishes auto-generated notes, standalone builds for Windows (zip + Inno Setup
@@ -25,6 +37,8 @@ is a separately versioned npm package, and the Python API is unchanged. The next
 
 ### Fixed
 
+- **register_app:** `on_attempt_failed`'s `error` and `AppHandle.last_error` are typed
+  `BaseException`. The hook already fired for heartbeat failures; the types now say so.
 - **standalone musl:** bundling Alpine libraries that OpenCV links against no longer
   runs `ldd` in a `set -o pipefail` pipeline (that aborted the arm64 build with
   exit 127 and no message). A small Python helper copies the libraries and

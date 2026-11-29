@@ -856,7 +856,8 @@ class AppHandle:
     """What :func:`register_app` returns: the latest reply, and the heartbeat thread.
 
     ``reply`` is Marcarr's latest answer, ``last_heartbeat`` when it came (UTC),
-    ``last_error`` the last failed heartbeat (None once one works again). ``on_reply``
+    ``last_error`` the last failed heartbeat (a ``BaseException``, None once one works
+    again). ``on_reply``
     (settable at any time) is called with each new reply, the first included, once the
     handle is complete; a callback with a second parameter is given the handle too.
 
@@ -872,7 +873,7 @@ class AppHandle:
         self.client = client
         self.manifest = manifest
         self.reply = reply
-        self.last_error: Exception | None = None
+        self.last_error: BaseException | None = None
         self.last_heartbeat: _dt.datetime = _dt.datetime.now(_dt.UTC)
         self.on_reply = on_reply
         self.on_attempt_failed = on_attempt_failed
@@ -1062,11 +1063,12 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
     handle.stop() sets it.
 
     ``on_attempt_failed(attempt, error, next_delay)`` is called after each failed call
-    (attempt counts from 1; next_delay is the wait before the next one, 0.0 for the
-    fallback below, None when it gives up and raises). The same callback is also used
-    for failed heartbeats (attempt counts from 1 after a successful beat, or after
-    construction; next_delay is the wait before the next automatic beat, or None when
-    you called ``beat()`` yourself).
+    (attempt counts from 1; error is a ``BaseException``, typically ``APIError``;
+    next_delay is the wait before the next one, 0.0 for the fallback below, None when
+    it gives up and raises). The same callback is also used for failed heartbeats
+    (attempt counts from 1 after a successful beat, or after construction; next_delay
+    is the wait before the next automatic beat, or None when you called ``beat()``
+    yourself; error is whatever the heartbeat raised).
 
     ``on_reply(reply)`` is called with each reply, the first once the handle is whole;
     a callback taking a second parameter is called ``(reply, handle)``.
