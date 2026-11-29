@@ -3,11 +3,17 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.3
 
-`__version__` on dev is `0.3.3.dev0`. This is not a minor bump to 0.4: the shared settings kit
-is a separately versioned npm package, and the Python API is unchanged. The next release is
-0.3.3.
+The first release cut by the new Sonarr-style pipeline: auto-generated release notes, and
+standalone downloads for Windows (zip and installer), Linux (x64/arm64, glibc and musl) and
+macOS (arm64/x64, tar.gz and unsigned `.app`), each with a `.sha256` and a combined
+`SHA256SUMS`. Asset names change to `Marcarr.main.<version>.<os>-<arch>.<ext>` (the old
+`Marcarr-<version>-windows-x64.zip` name is gone). The Python API is unchanged and there is
+no database migration: upgrade with `pip install -U "marcarr[all]"` or pull the new image.
+The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.1).
+
+- `__version__` is `0.3.3`.
 
 ### Added
 
@@ -18,13 +24,19 @@ is a separately versioned npm package, and the Python API is unchanged. The next
   unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
   and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
   the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
-- A shared TypeScript React settings kit (`@marcarr/settings-kit` 0.1.0) in
+- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.1) in
   `packages/settings-kit`. Marcarr's settings page uses it (sidebar, sticky
   save bar, shared fields). See [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md)
   for the section order and names FansCut and Doblarr must follow.
 
 ### Fixed
 
+- **release pipeline:** Windows `.sha256` files are written LF-only and the `SHA256SUMS` job
+  strips CR, so the combined checksum check no longer fails on `name.exe\r`. Dry runs from
+  branches with a `/` in the name work (the branch part of asset names is sanitized), and
+  side tags such as `settings-kit-v0.1.1` are no longer picked as the previous release.
+- **settings kit 0.1.1:** the built package uses `.js` import extensions, so it loads under
+  Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).
 - **standalone musl:** bundling Alpine libraries that OpenCV links against no longer
   runs `ldd` in a `set -o pipefail` pipeline (that aborted the arm64 build with
   exit 127 and no message). A small Python helper copies the libraries and
