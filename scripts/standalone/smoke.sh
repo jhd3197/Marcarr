@@ -25,6 +25,12 @@ trap 'rm -rf "$tmpdir"' EXIT
 export MARCARR_CONFIG="$tmpdir/config.yaml"
 export MARCARR_DATA_DIR="$tmpdir/data"
 export PATH="$TREE/ffmpeg:$PATH"
+# The launchers also set this; the direct `python -I -c import cv2` check below
+# needs it too, or musl trees fail with a missing libjpeg (etc.).
+if [ -d "$TREE/lib" ]; then
+  LD_LIBRARY_PATH="$TREE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  export LD_LIBRARY_PATH
+fi
 cd "$tmpdir"
 
 "$cmd" --version

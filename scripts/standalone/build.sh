@@ -155,43 +155,22 @@ bundle_native_libs() {
     linux-musl-*) ;;
     *) return 0 ;;
   esac
-  command -v ldd >/dev/null 2>&1 || { apk add --no-cache musl-utils >/dev/null; }
-  local libdir="$tree/lib"
-  mkdir -p "$libdir"
-
-  copy_one() {
-    local lib=$1
-    [ -n "$lib" ] && [ -f "$lib" ] || return 0
-    case "$lib" in
-      /lib/ld-musl-*|*/ld-musl-*) return 0 ;;
-    esac
-    local base
-    base=$(basename "$lib")
-    if [ ! -e "$libdir/$base" ]; then
-      cp -aL "$lib" "$libdir/$base" 2>/dev/null || cp -L "$lib" "$libdir/$base"
-    fi
-  }
-
-  collect_from() {
-    local bin=$1
-    ldd "$bin" 2>/dev/null | awk '
-      /=>/ { print $3 }
-      /^\// && $1 ~ /^\// { print $1 }
-    '
-  }
-
-  local pass so lib
-  for pass in 1 2 3; do
-    find "$tree/python" -type f \( -name "*.so" -o -name "*.so.*" \) 2>/dev/null | while read -r so; do
-      collect_from "$so" | while read -r lib; do copy_one "$lib"; done
-    done
-    # Newly copied libs may have their own dependencies.
-    find "$libdir" -type f 2>/dev/null | while read -r so; do
-      collect_from "$so" | while read -r lib; do copy_one "$lib"; done
-    done
-  done
-  echo "Bundled native libraries into $libdir:"
-  ls -l "$libdir" || true
+  if command -v apk >/dev/null 2>&1; then
+    apk add --no-cache musl-utils >/dev/null 2>&1 || true
+  fi
+  echo "Bundling native libraries for $PLATFORM..." >&2
+  local py="$tree/python/bin/python"
+  local helper
+  helper="$(dirname "$0")/bundle-native-libs.py"
+  if [ ! -x "$py" ]; then
+    echo "bundled python is missing at $py" >&2
+    return 1
+  fi
+  if [ ! -f "$helper" ]; then
+    echo "bundle-native-libs.py is missing at $helper" >&2
+    return 1
+  fi
+  "$py" -I "$helper" "$tree"
 }
 
 write_launcher() {
