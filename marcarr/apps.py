@@ -71,6 +71,7 @@ class Manifest(BaseModel):
     webhook_url: str = Field(default="", max_length=500)
     needs: list[str] = Field(default_factory=list, max_length=20)
     port: int | None = Field(default=None, ge=1, le=65535)  # with base_url "auto"
+    webhook_progress: bool = False  # modules.changed calls also carry the app's backfill progress
 
     @field_validator("name")
     @classmethod
@@ -130,7 +131,8 @@ class Apps:
 
     def _view(self, r: Any, now: _dt.datetime | None = None) -> dict[str, Any]:
         return {"name": r["name"], "version": r["version"], "needs": json.loads(r["needs"]),
-                "base_url": r["base_url"], "webhook_url": r["webhook_url"], "source": r["source"],
+                "base_url": r["base_url"], "webhook_url": r["webhook_url"],
+                "webhook_progress": bool(r["webhook_progress"]), "source": r["source"],
                 "status": self._status(r, now), "first_seen": r["first_seen"],
                 "last_seen": r["last_seen"]}
 
@@ -223,16 +225,17 @@ class Apps:
             if old is None:
                 self.db.execute(
                     "INSERT INTO apps (name, version, needs, base_url, webhook_url, source, key_id,"
-                    " status, first_seen, last_seen, webhook_secret) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    " status, first_seen, last_seen, webhook_secret, webhook_progress)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (m.name, m.version, json.dumps(known), m.base_url, m.webhook_url, source,
-                     key_id, "active", now, now, secret))
+                     key_id, "active", now, now, secret, int(m.webhook_progress)))
             else:
                 self.db.execute(
                     "UPDATE apps SET version = ?, needs = ?, base_url = ?, webhook_url = ?,"
                     " source = ?, key_id = COALESCE(?, key_id), status = 'active', last_seen = ?,"
-                    " webhook_secret = ? WHERE name = ?",
+                    " webhook_secret = ?, webhook_progress = ? WHERE name = ?",
                     (m.version, json.dumps(known), m.base_url, m.webhook_url, source, key_id,
-                     now, secret, m.name))
+                     now, secret, int(m.webhook_progress), m.name))
         app = self.get(m.name)
         mods = self.core.modules
         # a new need: backfill it; the others hear about the change, this app reads the reply
