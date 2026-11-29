@@ -107,7 +107,7 @@ which already exists; an `access` section is optional there.
 ## Adoption (FansCut and Doblarr)
 
 1. Depend on a tagged kit:  
-   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.0/marcarr-settings-kit-0.1.0.tgz`
+   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.1/marcarr-settings-kit-0.1.1.tgz`
 2. Import `tokens.css` (or confirm the host already uses the same variables)
    and `settings.css`.
 3. Wrap the settings page in `SettingsShell`. Switch `?tab=` / hash

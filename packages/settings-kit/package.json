@@ -1,6 +1,6 @@
 {
   "name": "@marcarr/settings-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared settings page shell, fields, and theme tokens for Marcarr, FansCut, and Doblarr.",
   "type": "module",
   "license": "MIT",
@@ -29,7 +29,8 @@
     "build": "tsc -p tsconfig.json && cp src/*.css dist/",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "check:esm": "node --input-type=module -e \"await import('@marcarr/settings-kit')\""
   },
   "peerDependencies": {
     "react": ">=18",
