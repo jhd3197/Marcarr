@@ -321,26 +321,34 @@ class Modules:
         the webhook pool. The futures, for tests."""
         core = self.core
         rows = core.db.query(
-            "SELECT name, needs, webhook_url, webhook_secret, modules_sent FROM apps"
+            "SELECT name, needs, webhook_url, webhook_secret, modules_sent, webhook_progress FROM apps"
             " WHERE source = 'http' AND webhook_url != '' AND webhook_secret != ''")
         if not rows:
             return []
         active = {a["name"] for a in core.apps.active()}
         by = {i["module"]: i for i in self.overview()}
+        progress: dict[str, Any] | None = None
         sent: list[Future[Any]] = []
         for r in rows:
             if r["name"] == skip or r["name"] not in active:
                 continue
             block = core.apps.modules_for(json.loads(r["needs"]), by)
-            digest = core.apps.digest(block)
+            digest = core.apps.digest(block)  # progress is not in it: it never causes a push
             if digest == r["modules_sent"]:
                 continue
-            sent.append(core.events.pool.submit(self._push, dict(r), block, digest))
+            row = dict(r)
+            if r["webhook_progress"]:
+                if progress is None:
+                    progress = self.progress()["apps"]
+                row["progress"] = progress.get(r["name"])
+            sent.append(core.events.pool.submit(self._push, row, block, digest))
         return sent
 
     def _push(self, r: dict[str, Any], block: dict[str, Any], digest: str) -> int | None:
         body = {"event": MODULES_CHANGED, "at": _dt.datetime.now().isoformat(timespec="seconds"),
                 "app": r["name"], "modules": block}
+        if r.get("webhook_progress"):
+            body["progress"] = r.get("progress")
         code, error, _ = self.core.events.post_signed(r["webhook_url"], r["webhook_secret"],
                                                       MODULES_CHANGED, body)
         if code is not None and 200 <= code < 300:

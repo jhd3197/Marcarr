@@ -235,3 +235,148 @@ def test_plex_refresh_section_is_not_retried():
     with pytest.raises(ServerError):
         PlexClient(PLEX, "tok").refresh_section("1")
     assert len(responses.calls) == 1
+
+
+# -- round 4: uploads, error hook, retry logging -------------------------------------------
+@responses.activate
+def test_multipart_upload_sends_the_file_and_form_fields(tmp_path):
+    responses.add("POST", f"{S}/audio", json={"ok": True})
+    f = tmp_path / "clip.wav"
+    f.write_bytes(b"RIFFdata")
+    with f.open("rb") as fh:
+        got = BaseClient(S).post("/audio", files={"file": ("clip.wav", fh, "audio/wav")},
+                                 data={"model": "m1"})
+    assert got == {"ok": True}
+    req = responses.calls[0].request
+    assert req.headers["Content-Type"].startswith("multipart/form-data; boundary=")
+    body = req.body if isinstance(req.body, bytes) else req.body.encode()
+    assert b'filename="clip.wav"' in body
+    assert b"RIFFdata" in body
+    assert b'name="model"' in body
+    assert b"m1" in body
+
+
+@responses.activate
+def test_a_retried_upload_is_rewound_and_a_plain_post_is_not_retried():
+    import io
+
+    responses.add("POST", f"{S}/up", status=503)
+    responses.add("POST", f"{S}/up", status=503)
+    responses.add("POST", f"{S}/up", json={"ok": 1})
+    c = BaseClient(S)
+    with pytest.raises(ServerError):
+        c.post("/up", files={"f": io.BytesIO(b"abc")})  # POST: one try
+    assert len(responses.calls) == 1
+    got = c.post("/up", files={"f": io.BytesIO(b"abc")}, retry=True)
+    assert got == {"ok": 1}
+    assert len(responses.calls) == 3
+    for call in responses.calls[1:]:
+        assert b"abc" in call.request.body  # the second send still has the whole file
+
+
+@responses.activate
+def test_an_unseekable_upload_is_not_resent():
+    class Once:
+        def __init__(self):
+            self.data = b"abc"
+
+        def tell(self):
+            return 0
+
+        def seek(self, pos):
+            raise OSError("pipe")
+
+        def read(self, n=-1):
+            out, self.data = self.data, b""
+            return out
+
+    responses.add("POST", f"{S}/up", status=503)
+    with pytest.raises(ServerError):
+        BaseClient(S).post("/up", files={"f": ("x", Once())}, retry=True)
+    assert len(responses.calls) == 1
+
+
+class Mapped(ClientError):
+    pass
+
+
+class Svc(BaseClient):
+    service = "speech"
+
+    def map_error(self, exc, resp, method, path):
+        if resp is not None and resp.status_code == 400:
+            return Mapped(f"{self.service}: {resp.json()['detail']}", 400)
+        if isinstance(exc, ClientTimeoutError):
+            return ClientTimeoutError(f"{self.service} is slow ({method} {path})")
+        return exc
+
+
+@responses.activate
+def test_the_error_hook_rewords_and_reclasses():
+    responses.add("POST", f"{S}/x", status=400, json={"detail": "bad audio"})
+    responses.add("GET", f"{S}/y", status=404)
+    c = Svc(S)
+    with pytest.raises(Mapped, match="speech: bad audio") as ei:
+        c.post("/x")
+    assert ei.value.status == 400
+    with pytest.raises(RemoteNotFoundError):  # unmapped errors pass through
+        c.get("/y")
+    responses.add("GET", f"{S}/t", body=requests.Timeout("slow"))
+    c2 = Svc(S)
+    c2.max_retries = 0
+    with pytest.raises(ClientTimeoutError, match="is slow \\(GET /t\\)"):
+        c2.get("/t")
+
+
+@responses.activate
+def test_a_mapped_transient_error_still_retries():
+    class Wrapped(ServerError):
+        pass
+
+    class W(BaseClient):
+        def map_error(self, exc, resp, method, path):
+            return Wrapped("renamed", exc.status, exc.retry_after) if isinstance(exc, ServerError) else exc
+
+    responses.add("GET", f"{S}/a", status=500)
+    responses.add("GET", f"{S}/a", json={"ok": 1})
+    got = W(S).get("/a")
+    assert got == {"ok": 1}
+
+
+@responses.activate
+def test_retries_are_logged_without_the_query_and_reach_on_retry(caplog):
+    responses.add("GET", f"{S}/r", status=503)
+    responses.add("GET", f"{S}/r", status=429, headers={"Retry-After": "3"})
+    responses.add("GET", f"{S}/r", json={"ok": 1})
+    c = BaseClient(S)
+    seen = []
+    c.on_retry = lambda exc, attempt, delay: seen.append((type(exc).__name__, attempt, delay))
+    with caplog.at_level("WARNING", logger="marcarr.common.clients"):
+        got = c.get("/r", params={"apikey": "SECRET"})
+    assert got == {"ok": 1}
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 2
+    assert "retry 1 of 2" in lines[0] and "GET /r" in lines[0]
+    assert "SECRET" not in " ".join(lines)
+    assert seen == [("ServerError", 1, 0.5), ("RateLimitedError", 2, 3.0)]
+    caplog.clear()
+    responses.add("GET", f"{S}/q", status=503)
+    responses.add("GET", f"{S}/q", json={})
+    quiet = BaseClient(S)
+    quiet.log_retries = False
+    quiet.get("/q")
+    assert caplog.records == []
+
+
+@responses.activate
+def test_a_failing_on_retry_hook_does_not_break_the_call():
+    responses.add("GET", f"{S}/h", status=503)
+    responses.add("GET", f"{S}/h", json={"ok": 1})
+    c = BaseClient(S)
+
+    def boom(*a):
+        raise RuntimeError("hook")
+
+    c.on_retry = boom
+    got = c.get("/h")
+    assert got == {"ok": 1}

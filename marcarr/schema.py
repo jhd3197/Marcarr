@@ -368,4 +368,11 @@ def _v7() -> str:
     """
 
 
-MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7]
+def _v8() -> str:
+    """An app can ask for its backfill progress in the modules.changed calls."""
+    return """
+        ALTER TABLE apps ADD COLUMN webhook_progress INTEGER NOT NULL DEFAULT 0;
+    """
+
+
+MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8]

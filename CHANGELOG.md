@@ -3,6 +3,38 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## 0.3.1
+
+The shared code and app registry pick up what Doblarr needed after adopting 0.3.0:
+registration can be stopped and watched while it retries, a refused callback falls back
+instead of failing, file writes follow the umask so other accounts can read them, and
+`BaseClient` can upload files. No breaking changes: upgrade with `pip install -U "marcarr[all]"`
+or pull the new image. The database gains one migration (`apps.webhook_progress`), applied on start.
+
+- File writes without `mode=` now keep the replaced file's mode or follow the umask, instead of
+  always being owner-only. Marcarr's `config.yaml` stays `0600`. Pass `mode=0o600` for secrets.
+- `__version__` is `0.3.1`.
+
+### Added
+
+- **clients:** `BaseClient.request(files=...)` (and `post`, `put`, ...) sends multipart uploads;
+  `map_error()` is a hook for per-service messages or error classes; each retry is logged
+  (`log_retries`) and reaches `on_retry`.
+- **fileio:** writes take `mode=` and, without it, keep the mode of the file they replace or
+  follow the umask, instead of always being owner-only (media servers and Kometa could not read
+  them). Marcarr's `config.yaml` stays `0600`. `write_json` / `atomic_write_json` take
+  `newline=False`.
+- **logs:** `setup(format=, datefmt=, env_wins=)`; `env_wins=True` lets `<NAME>_LOG_LEVEL` /
+  `LOG_LEVEL` override `verbose=` and `level=`.
+- **register_app:** `stop=` (a `threading.Event`) ends the first-registration retries and
+  waits at once with `RegistrationStopped`, and stops the heartbeat; `on_attempt_failed(attempt,
+  error, next_delay)`; with `retries=None` a non-JSON `200` and a `404` are retried too;
+  `on_reply(reply, handle)` for callbacks that take a second parameter (one-argument
+  callbacks are unchanged), delivered once the handle is whole; `fallback=True` registers
+  again without `base_url="auto"` / `webhook_url` when Marcarr refuses them (`handle.fallback`,
+  `handle.dropped`); `webhook_progress=True` puts the app's backfill progress in its
+  `modules.changed` calls (a new `apps.webhook_progress` column, migration 8).
+
 ## 0.3.0
 
 Apps get a registry (FansCut, Doblarr tell Marcarr which analysis modules they need, and hear

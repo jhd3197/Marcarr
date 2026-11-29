@@ -3,13 +3,17 @@ retry on transient errors, typed errors (AuthError, ForbiddenError, ...)."""
 
 from __future__ import annotations
 
+import logging
 import time
+from collections.abc import Callable
 from typing import Any, Literal
 
 import requests
 
 from ..errors import ClientConnectError, ClientError, ClientTimeoutError, error_for_status
 from ..net import apply_proxy
+
+log = logging.getLogger("marcarr.common.clients")
 
 MAX_IMAGE = 20_000_000  # bytes; a bigger "poster" is not one
 IDEMPOTENT = frozenset({"GET", "HEAD", "PUT", "DELETE", "OPTIONS"})
@@ -19,6 +23,26 @@ Expect = Literal["json", "bytes", "text", "response", "none"]
 def is_transient(exc: ClientError) -> bool:
     """Worth trying again: unreachable, timed out, rate limited or a server error."""
     return exc.status is None or exc.status == 429 or exc.status >= 500
+
+
+def _one_line(text: object) -> str:
+    """For a log line: no line breaks, so a value cannot forge another entry."""
+    return str(text).replace("\r", " ").replace("\n", " ")
+
+
+def _file_positions(files: Any) -> list[tuple[Any, int]]:
+    """The file objects in a `files=` argument (a dict or a list of pairs, whose values are
+    a file, bytes or a (name, file, type...) tuple) with where each one is now."""
+    found: list[tuple[Any, int]] = []
+    items = files.values() if isinstance(files, dict) else [v for _, v in files or []]
+    for v in items:
+        f = v[1] if isinstance(v, tuple | list) and len(v) > 1 else v
+        if hasattr(f, "seek") and hasattr(f, "tell"):
+            try:
+                found.append((f, f.tell()))
+            except (OSError, ValueError):
+                continue
+    return found
 
 
 def read_capped(resp: requests.Response, limit: int) -> bytes | None:
@@ -39,6 +63,9 @@ class BaseClient:
     max_retries = 2
     backoff = 0.5
     max_wait = 30.0
+    log_retries = True  # one WARNING line per retry (service, call, error, wait; no query)
+    # called as on_retry(error, attempt, delay) before each retry sleep
+    on_retry: Callable[[ClientError, int, float], Any] | None = None
 
     def __init__(self, base_url: str, timeout: float = 30, headers: dict[str, str] | None = None,
                  *, network: Any = None):
@@ -61,18 +88,29 @@ class BaseClient:
             resp = self.session.get(f"{self.base_url}{path}", params=params, timeout=self.timeout,
                                     headers={"Accept": "image/*"}, stream=True)
         except requests.Timeout as exc:
-            raise ClientTimeoutError(f"{self.service} unreachable: {exc.__class__.__name__}") from exc
+            err: ClientError = ClientTimeoutError(
+                f"{self.service} unreachable: {exc.__class__.__name__}")
+            raise self.map_error(err, None, "GET", path) from exc
         except requests.RequestException as exc:
-            raise ClientConnectError(f"{self.service} unreachable: {exc.__class__.__name__}") from exc
+            err = ClientConnectError(f"{self.service} unreachable: {exc.__class__.__name__}")
+            raise self.map_error(err, None, "GET", path) from exc
         with resp:
             if resp.status_code == 429 or resp.status_code >= 500:
-                raise self._error(resp, "GET")
+                raise self.map_error(self._error(resp, "GET"), resp, "GET", path)
             ctype = resp.headers.get("Content-Type", "")
             if resp.status_code != 200 or not ctype.startswith("image/"):
                 return None
             return read_capped(resp, MAX_IMAGE) or None
 
     # -- requests --------------------------------------------------------------------
+    def map_error(self, exc: ClientError, resp: requests.Response | None, method: str,
+                  path: str) -> ClientError:
+        """Override to change every error this client raises: reword the message, read
+        the service's own error body from `resp` (None when nothing came back: unreachable,
+        timed out), or return an instance of your own ClientError subclass (keep the
+        status and retry_after, which retrying reads). The default returns `exc`."""
+        return exc
+
     def _error(self, resp: requests.Response, method: str) -> ClientError:
         status = resp.status_code
         if status == 401:
@@ -85,39 +123,47 @@ class BaseClient:
         return error_for_status(msg, status, resp.headers.get("Retry-After"))
 
     def _send(self, method: str, path: str, *, params: Any = None, json: Any = None,
-              data: Any = None, headers: dict[str, str] | None = None,
+              data: Any = None, files: Any = None, headers: dict[str, str] | None = None,
               timeout: float | None = None, expect: Expect = "json") -> Any:
         url = f"{self.base_url}{path}"
         wait = self.timeout if timeout is None else timeout
+        resp: requests.Response | None = None
         try:
-            resp = self.session.request(method, url, params=params, json=json, data=data,
-                                        headers=headers, timeout=wait)
-        except requests.Timeout as exc:
-            raise ClientTimeoutError(
-                f"{self.service} unreachable: {exc.__class__.__name__} "
-                f"(no answer within {wait:g} s)") from exc
-        except requests.RequestException as exc:
-            raise ClientConnectError(
-                f"{self.service} unreachable: {exc.__class__.__name__}") from exc
-        if resp.status_code >= 400:
-            raise self._error(resp, method)
-        if expect == "response":
-            return resp
-        if expect == "none":
-            return None
-        if expect == "bytes":
-            return resp.content
-        if expect == "text":
-            return resp.text
-        if not resp.content:
-            return {}
-        try:
-            return resp.json()
-        except ValueError as exc:
-            raise ClientError(f"{self.service} sent a non-JSON reply", resp.status_code) from exc
+            try:
+                resp = self.session.request(method, url, params=params, json=json, data=data,
+                                            files=files, headers=headers, timeout=wait)
+            except requests.Timeout as exc:
+                raise ClientTimeoutError(
+                    f"{self.service} unreachable: {exc.__class__.__name__} "
+                    f"(no answer within {wait:g} s)") from exc
+            except requests.RequestException as exc:
+                raise ClientConnectError(
+                    f"{self.service} unreachable: {exc.__class__.__name__}") from exc
+            if resp.status_code >= 400:
+                raise self._error(resp, method)
+            if expect == "response":
+                return resp
+            if expect == "none":
+                return None
+            if expect == "bytes":
+                return resp.content
+            if expect == "text":
+                return resp.text
+            if not resp.content:
+                return {}
+            try:
+                return resp.json()
+            except ValueError as exc:
+                raise ClientError(f"{self.service} sent a non-JSON reply",
+                                  resp.status_code) from exc
+        except ClientError as err:
+            mapped = self.map_error(err, resp, method, path)
+            if mapped is err:
+                raise
+            raise mapped from err.__cause__
 
     def request(self, method: str, path: str, *, params: Any = None, json: Any = None,
-                data: Any = None, headers: dict[str, str] | None = None,
+                data: Any = None, files: Any = None, headers: dict[str, str] | None = None,
                 timeout: float | None = None, expect: Expect = "json",
                 retry: bool | None = None) -> Any:
         """One call to the service; `path` is relative to base_url.
@@ -129,22 +175,46 @@ class BaseClient:
         idempotent verbs (GET, HEAD, PUT, DELETE, OPTIONS), so a POST is never sent twice
         unless retry=True. Raises the typed ClientError subclasses (AuthError on 401,
         ForbiddenError on 403, RemoteNotFoundError, RateLimitedError, ServerError,
-        ClientConnectError, ClientTimeoutError)."""
+        ClientConnectError, ClientTimeoutError).
+
+        files: a multipart upload, as for requests (``{"file": fh}``, ``{"file": (name, fh,
+        content_type)}`` or a list of such pairs; `data` carries the other form fields).
+        A POST is still sent once unless retry=True; when it is retried, file objects are
+        rewound first. data=/json= with a stream is not rewound.
+
+        Every error goes through map_error() (override it to reword or re-class errors),
+        and each retry is logged at WARNING (log_retries) and passed to on_retry."""
         method = method.upper()
         if retry is None:
             retry = method in IDEMPOTENT
         tries = self.max_retries + 1 if retry else 1
+        start = _file_positions(files) if files and tries > 1 else []
         for attempt in range(tries):
             try:
                 return self._send(method, path, params=params, json=json, data=data,
-                                  headers=headers, timeout=timeout, expect=expect)
+                                  files=files, headers=headers, timeout=timeout, expect=expect)
             except ClientError as exc:
                 if not is_transient(exc) or attempt == tries - 1:
                     raise
                 delay = self.backoff * 2**attempt
-                if exc.retry_after and exc.retry_after.isdigit():
+                if exc.retry_after and str(exc.retry_after).isdigit():
                     delay = max(delay, float(exc.retry_after))
-                time.sleep(min(delay, self.max_wait))
+                delay = min(delay, self.max_wait)
+                if self.log_retries:
+                    log.warning("%s %s %s failed (%s); retry %d of %d in %.1fs",
+                                _one_line(self.service), method, _one_line(path),
+                                _one_line(exc), attempt + 1, tries - 1, delay)
+                if self.on_retry is not None:
+                    try:
+                        self.on_retry(exc, attempt + 1, delay)
+                    except Exception:  # noqa: BLE001 - a hook must not break the call
+                        log.exception("on_retry hook failed")
+                for f, pos in start:
+                    try:
+                        f.seek(pos)
+                    except (OSError, ValueError):
+                        raise exc from None  # cannot rewind an upload: do not resend it
+                time.sleep(delay)
         raise AssertionError("unreachable")  # pragma: no cover
 
     def get(self, path: str, params: Any = None, *, timeout: float | None = None,

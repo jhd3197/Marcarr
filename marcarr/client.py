@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import hmac
+import inspect
 import logging
 import threading
 import time
@@ -28,7 +29,7 @@ from collections.abc import Callable, Collection, Iterator, Sequence
 from typing import Any, Generic, Literal, TypeVar
 
 import requests
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import __version__
 from .common.errors import ClientError
@@ -278,6 +279,7 @@ class RegisteredApp(Model):
     needs: list[str] = Field(default_factory=list)
     base_url: str = ""
     webhook_url: str = ""
+    webhook_progress: bool = False  # modules.changed calls carry the backfill progress
     source: str = "http"  # or "entry_point"
     status: str = "active"  # or "stale"
     first_seen: str | None = None
@@ -417,6 +419,13 @@ class APIError(ClientError):
                  retry_after: str | None = None):
         super().__init__(message, status, retry_after)
         self.detail = detail
+
+
+class RegistrationStopped(APIError):
+    """register_app(stop=...) was set while it was still trying (``status`` is None)."""
+
+    def __init__(self, message: str = "registration stopped before Marcarr answered"):
+        super().__init__(message, None)
 
 
 def verify_signature(body: bytes, secret: str, header: str | None) -> bool:
@@ -701,18 +710,26 @@ class MarcarrClient:
     # -- apps ---------------------------------------------------------------------------
     def register_app(self, name: str, needs: Sequence[str] = (), *, version: str = "",
                      base_url: str = "", webhook_url: str = "",
-                     port: int | None = None) -> Registration:
+                     port: int | None = None, webhook_progress: bool = False) -> Registration:
         """Tell Marcarr who this app is and which modules it needs (key scope
         "apps:register"). Idempotent: send it again as the heartbeat. See
         :func:`register_app` for a heartbeat thread.
 
         base_url="auto" with `port`: Marcarr uses the address the call comes from. A
-        webhook_url that starts with "/" is joined to base_url."""
+        webhook_url that starts with "/" is joined to base_url. webhook_progress=True: the
+        modules.changed calls to webhook_url also carry the app's backfill progress."""
         body: dict[str, Any] = {"name": name, "version": version, "needs": list(needs),
                                 "base_url": base_url, "webhook_url": webhook_url}
         if port is not None:
             body["port"] = port
-        return Registration.model_validate(self.request("POST", "/apps/register", json=body))
+        if webhook_progress:
+            body["webhook_progress"] = True
+        reply = self.request("POST", "/apps/register", json=body)
+        try:
+            return Registration.model_validate(reply)
+        except ValidationError as exc:  # a 200 that is not Marcarr's register reply
+            raise APIError("Marcarr's register reply was not understood (is this Marcarr, and "
+                           "a version with the app registry?)", 200) from exc
 
     def app_modules(self, name: str) -> AppModules:
         """An app's modules as the register reply would say (its own apps:register key
@@ -819,7 +836,20 @@ class MarcarrClient:
         return dict(self.request("POST", f"/webhooks/{hid}/test"))
 
 
-ReplyHook = Callable[[Registration], Any]
+ReplyHook = Callable[..., Any]  # (reply) or (reply, handle)
+AttemptHook = Callable[[int, APIError, "float | None"], Any]
+
+
+def _wants_handle(hook: Callable[..., Any]) -> bool:
+    """True for a callback with a second positional parameter that has no default (or is
+    named ``handle``): it is given the AppHandle too. One-argument callbacks, and ones whose
+    extra parameters have defaults, get the reply alone, as before."""
+    try:
+        params = [p for p in inspect.signature(hook).parameters.values()
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    except (TypeError, ValueError):
+        return False
+    return len(params) >= 2 and (params[1].default is inspect.Parameter.empty or params[1].name == "handle")
 
 
 class AppHandle:
@@ -827,31 +857,42 @@ class AppHandle:
 
     ``reply`` is Marcarr's latest answer, ``last_heartbeat`` when it came (UTC),
     ``last_error`` the last failed heartbeat (None once one works again). ``on_reply``
-    (settable at any time) is called with each new reply, the first included."""
+    (settable at any time) is called with each new reply, the first included, once the
+    handle is complete; a callback with a second parameter is given the handle too.
+
+    ``fallback`` is empty, or says why the app registered without the parts Marcarr
+    refused (``dropped``: "base_url", "webhook_url"): then no modules.changed calls come,
+    and the heartbeat keeps registering without them."""
 
     def __init__(self, client: MarcarrClient, manifest: dict[str, Any], reply: Registration,
-                 interval: float | None, *, on_reply: ReplyHook | None = None):
+                 interval: float | None, *, on_reply: ReplyHook | None = None,
+                 stop: threading.Event | None = None, fallback: str = "",
+                 dropped: Sequence[str] = ()):
         self.client = client
         self.manifest = manifest
         self.reply = reply
         self.last_error: Exception | None = None
         self.last_heartbeat: _dt.datetime = _dt.datetime.now(_dt.UTC)
         self.on_reply = on_reply
-        self._stop = threading.Event()
+        self.fallback = fallback
+        self.dropped: tuple[str, ...] = tuple(dropped)
+        self._stop = stop if stop is not None else threading.Event()
         self.thread: threading.Thread | None = None
-        if on_reply is not None:
-            self._tell(reply)
         if interval is not None:
             self.thread = threading.Thread(target=self._beat, args=(interval,), daemon=True,
                                            name=f"marcarr-heartbeat-{reply.app.name}")
             self.thread.start()
+        self._tell(reply)  # last: the handle is whole, so the callback may use it
 
     def _tell(self, reply: Registration) -> None:
         hook = self.on_reply
         if hook is None:
             return
         try:
-            hook(reply)
+            if _wants_handle(hook):
+                hook(reply, self)
+            else:
+                hook(reply)
         except Exception:  # noqa: BLE001 - the app's callback must not stop the heartbeat
             _log.exception("marcarr on_reply callback failed")
 
@@ -874,6 +915,10 @@ class AppHandle:
                 wait = min(interval, 300.0)
                 _log.warning("marcarr heartbeat failed (retrying in %.0fs): %s", wait, exc)
 
+    @property
+    def stopped(self) -> bool:
+        return self._stop.is_set()
+
     def stop(self) -> None:
         self._stop.set()
         if self.thread is not None and self.thread is not threading.current_thread():
@@ -886,36 +931,88 @@ class AppHandle:
         self.stop()
 
 
+def _one_line(text: object) -> str:
+    return " ".join(str(text).split())[:300]
+
+
+def _callback_parts(manifest: dict[str, Any]) -> list[str]:
+    """What a refused registration can be retried without: an "auto" base_url and the
+    webhook_url (an explicit base_url is kept)."""
+    out = []
+    if str(manifest.get("base_url", "")).strip().lower() == "auto":
+        out.append("base_url")
+    if str(manifest.get("webhook_url", "")).strip():
+        out.append("webhook_url")
+    return out
+
+
 def _first_register(c: MarcarrClient, manifest: dict[str, Any], retries: int | None,
-                    backoff: float, max_backoff: float,
-                    retry_statuses: Collection[int]) -> Registration:
-    attempt = 0
-    while True:
+                    backoff: float, max_backoff: float, retry_statuses: Collection[int],
+                    stop: threading.Event | None = None,
+                    on_attempt_failed: AttemptHook | None = None,
+                    fallback: bool = True) -> tuple[Registration, dict[str, Any], str, list[str]]:
+    """The first registration: (reply, the manifest that worked, fallback reason, dropped)."""
+    failed = 0     # every failed call, for the callback
+    retried = 0    # the ones that count against `retries` and set the backoff
+    reason = ""
+    dropped: list[str] = []
+
+    def tell(exc: APIError, delay: float | None) -> None:
+        if on_attempt_failed is None:
+            return
         try:
-            return c.register_app(**manifest)
+            on_attempt_failed(failed, exc, delay)
+        except Exception:  # noqa: BLE001 - the app's callback must not break registering
+            _log.exception("marcarr on_attempt_failed callback failed")
+
+    while True:
+        if stop is not None and stop.is_set():
+            raise RegistrationStopped()
+        try:
+            return c.register_app(**manifest), manifest, reason, dropped
         except APIError as exc:
+            failed += 1
             st = exc.status
+            parts = _callback_parts(manifest)
+            if fallback and st in (400, 422) and parts:
+                reason = (f"Marcarr refused the registration with {', '.join(parts)} "
+                          f"({_one_line(exc.detail or exc)}); registered without "
+                          f"{'it' if len(parts) == 1 else 'them'}")
+                _log.warning("marcarr: %s", reason)
+                dropped = parts
+                manifest = {**manifest, **{k: "" for k in parts}}
+                tell(exc, 0.0)
+                continue
             again = st is None or st == 429 or st >= 500 or st in retry_statuses
-            if not again or (retries is not None and attempt >= retries):
+            if retries is None and st is not None and (st < 300 or st == 404):
+                again = True  # not JSON (a proxy, a page) or no such route (an older Marcarr)
+            if not again or (retries is not None and retried >= retries):
+                tell(exc, None)
                 raise
-            delay = backoff * 2**attempt
+            delay = backoff * 2**retried
             if exc.retry_after and exc.retry_after.isdigit():
                 delay = max(delay, float(exc.retry_after))
             delay = min(delay, max_backoff)
             _log.warning("marcarr register failed (%s); trying again in %.0fs", exc, delay)
-            time.sleep(delay)
-            attempt += 1
+            tell(exc, delay)
+            retried += 1
+            if stop is None:
+                time.sleep(delay)
+            elif stop.wait(delay):
+                raise RegistrationStopped() from exc
 
 
 def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL,
                  api_key: str | None = None, client: MarcarrClient | None = None,
                  version: str = "", base_url: str = "", webhook_url: str = "",
-                 port: int | None = None,
+                 port: int | None = None, webhook_progress: bool = False,
                  heartbeat: bool = False, interval: float | None = None,
                  timeout: float | None = None, retries: int | None = 3,
                  backoff: float = 1.0, max_backoff: float = 60.0,
                  retry_statuses: Collection[int] = (),
-                 on_reply: ReplyHook | None = None) -> AppHandle:
+                 on_reply: ReplyHook | None = None,
+                 on_attempt_failed: AttemptHook | None = None,
+                 stop: threading.Event | None = None, fallback: bool = True) -> AppHandle:
     """Register an app with Marcarr (docs/APPS.md) and, with ``heartbeat=True``, keep
     it registered from a daemon thread: every ``interval`` seconds, by default what
     Marcarr asks for (6 hours). A failed heartbeat is logged and retried within 5
@@ -923,11 +1020,31 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
 
     The first call is retried when Marcarr cannot be reached, times out, is busy (429)
     or fails (5xx): up to ``retries`` times (None: until it works, for a background
-    thread), waiting ``backoff`` seconds and doubling up to ``max_backoff``. A refusal
-    is raised at once as ``APIError``: 401 (wrong key), 403 (the key lacks the
-    apps:register scope), 409 (the name belongs to another key), 400 (bad manifest),
-    unless its status is in ``retry_statuses``. ``timeout`` (seconds) applies to every
-    call, heartbeats included. ``on_reply(reply)`` is called with each reply.
+    thread), waiting ``backoff`` seconds and doubling up to ``max_backoff``. With
+    ``retries=None`` a reply that is not JSON (a proxy or login page) and a 404 (a
+    Marcarr older than the app registry) are retried too, as they may be a start in
+    progress or an upgrade. A refusal is raised at once as ``APIError``: 401 (wrong key),
+    403 (the key lacks the apps:register scope), 409 (the name belongs to another key),
+    400 (bad manifest), unless its status is in ``retry_statuses``. ``timeout`` (seconds)
+    applies to every call, heartbeats included.
+
+    ``stop``: a threading.Event; set it and the retries and the waits between them end
+    at once with ``RegistrationStopped`` (a call already on the wire ends within
+    ``timeout``). The handle's heartbeat uses it too, so one event stops everything;
+    handle.stop() sets it.
+
+    ``on_attempt_failed(attempt, error, next_delay)`` is called after each failed call
+    (attempt counts from 1; next_delay is the wait before the next one, 0.0 for the
+    fallback below, None when it gives up and raises).
+
+    ``on_reply(reply)`` is called with each reply, the first once the handle is whole;
+    a callback taking a second parameter is called ``(reply, handle)``.
+
+    ``fallback`` (default True): when Marcarr answers 400/422 to a registration that asked
+    for ``base_url="auto"`` or a ``webhook_url`` (it refuses the address), register again
+    without them: a warning is logged and the handle's ``fallback`` and ``dropped`` say so.
+    fallback=False raises instead. ``webhook_progress=True`` asks for the app's backfill
+    progress in the modules.changed calls.
 
         app = register_app("doblarr", ["subtitles", "scenes"], url=..., api_key=...,
                            version=__version__, heartbeat=True)
@@ -945,19 +1062,26 @@ def register_app(name: str, needs: Sequence[str] = (), *, url: str = DEFAULT_URL
                                 "base_url": base_url, "webhook_url": webhook_url}
     if port is not None:
         manifest["port"] = port
-    reply = _first_register(c, manifest, retries, backoff, max_backoff, retry_statuses)
+    if webhook_progress:
+        manifest["webhook_progress"] = True
+    if heartbeat and interval is not None and interval <= 0:
+        raise ValueError("interval must be more than 0 seconds")
+    reply, manifest, reason, dropped = _first_register(
+        c, manifest, retries, backoff, max_backoff, retry_statuses, stop, on_attempt_failed,
+        fallback)
     every = None
     if heartbeat:
         every = float(interval if interval is not None else reply.heartbeat_seconds)
         if every <= 0:
             raise ValueError("interval must be more than 0 seconds")
-    return AppHandle(c, manifest, reply, every, on_reply=on_reply)
+    return AppHandle(c, manifest, reply, every, on_reply=on_reply, stop=stop, fallback=reason,
+                     dropped=dropped)
 
 
 __all__ = [
     "ANALYSIS_FORMAT", "APIError", "AppHandle", "AppModules", "AppProgress", "Analysis", "AnalysisFace", "AnalysisPerson", "AnalysisScene",
     "AnalysisTitle", "AnalysisVideo", "CustomTag", "CustomTagDeleted", "CustomTagScope",
     "CutRange", "CutVersion", "Evidence", "EvidenceAt", "Face", "Job", "Line", "MarcarrClient",
-    "ModuleInfo", "ModuleStatus", "Page", "RegisteredApp", "Registration", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
+    "ModuleInfo", "ModuleStatus", "Page", "RegisteredApp", "Registration", "RegistrationStopped", "RunResult", "Scene", "Shot", "Signal", "StateLine", "Tag", "TagRef", "TitleCuts",
     "TitleSummary", "Webhook", "register_app", "verify_signature", "verify_webhook",
 ]
