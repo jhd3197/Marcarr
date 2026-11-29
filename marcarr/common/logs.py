@@ -52,31 +52,50 @@ def _as_level(level: int | str | None) -> int | None:
     return getattr(logging, name) if name in LEVELS else None
 
 
+def env_level(name: str = "marcarr") -> int | None:
+    """The level <NAME>_LOG_LEVEL or LOG_LEVEL asks for, or None when neither is set to a
+    valid name."""
+    for var in (f"{name.upper()}_LOG_LEVEL", "LOG_LEVEL"):
+        found = os.environ.get(var, "").strip().upper()
+        if found in LEVELS:
+            return int(getattr(logging, found))
+    return None
+
+
 def resolve_level(name: str = "marcarr", *, verbose: bool = False,
-                  level: int | str | None = None) -> int:
+                  level: int | str | None = None, env_wins: bool = False) -> int:
     """The level setup() uses: verbose, then `level`, then <NAME>_LOG_LEVEL, then
-    LOG_LEVEL, then INFO."""
+    LOG_LEVEL, then INFO. With env_wins the environment comes first, so a deployment can
+    quiet a --verbose app."""
+    if env_wins:
+        from_env = env_level(name)
+        if from_env is not None:
+            return from_env
     if verbose:
         return logging.DEBUG
     given = _as_level(level)
     if given is not None:
         return given
-    return level_from_env(f"{name.upper()}_LOG_LEVEL", level_from_env("LOG_LEVEL"))
+    found = env_level(name)
+    return logging.INFO if found is None else found
 
 
 def setup(data_dir: Path | str | None, name: str = "marcarr", *, verbose: bool = False,
           max_bytes: int = 5_000_000, backups: int = 3, path: Path | str | None = None,
-          level: int | str | None = None, uvicorn: bool = False) -> int:
+          level: int | str | None = None, uvicorn: bool = False, format: str = FORMAT,
+          datefmt: str | None = None, env_wins: bool = False) -> int:
     """Console logging, plus a rotating file: `path` when given, else
     <data_dir>/<name>.log when data_dir is given. Returns the level in use.
 
     Calling it again adds nothing twice (a new file path replaces the old file
     handler), so tests and re-entrant CLIs are safe. uvicorn=True folds uvicorn's
-    loggers into these handlers (see fold_uvicorn)."""
+    loggers into these handlers (see fold_uvicorn). `format` / `datefmt` are the line
+    format (logging's %-style; default FORMAT). env_wins=True lets <NAME>_LOG_LEVEL /
+    LOG_LEVEL beat verbose=True and level=."""
     root = logging.getLogger()
-    lvl = resolve_level(name, verbose=verbose, level=level)
+    lvl = resolve_level(name, verbose=verbose, level=level, env_wins=env_wins)
     root.setLevel(lvl)
-    fmt = logging.Formatter(FORMAT)
+    fmt = logging.Formatter(format, datefmt)
     tag = f"_{name}_log"
     if not any(getattr(h, tag, "") == "console" for h in root.handlers):
         console = logging.StreamHandler()

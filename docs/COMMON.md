@@ -127,11 +127,18 @@ from marcarr.common import fileio
 
 fileio.write_json(path, data)          # atomic; also write_text, atomic_write(path, bytes)
 fileio.atomic_write(path, text, mode=0o600, backup=True)   # keeps <name>.bak
+fileio.write_json(path, data, newline=False)   # no trailing newline
 state = fileio.read_json(path)         # {} when missing, unreadable, not JSON or not an object
 fileio.read_json(path, default=[], object_only=False)
 fileio.sha256_file(path)               # hex, read a megabyte at a time; sha256_bytes(data)
 fileio.inside(path, roots)             # symlinks resolved, case-blind on Windows
 ```
+
+**File modes.** Without `mode=` a write keeps the mode of the file it replaces, or, for a new
+file, what the umask gives (0o644 usually), so Kometa, a media server or another account can
+still read it. Marcarr's own `config.yaml` and its backups are written with `mode=0o600`
+explicitly; pass `mode=0o600` for anything secret in your app. (Before 0.3.1 a write without
+`mode=` was always owner-only.)
 
 ## Logging
 
@@ -143,10 +150,13 @@ logs.setup(None, "doblarr", path=cfg.log_file)       # a file of your choosing
 logs.setup(cfg.data_dir, "doblarr", uvicorn=True)    # then uvicorn.run(app, log_config=None)
 stop = logs.subscribe(lambda line: bus.publish("log", line), level="INFO")
 logs.recent(100)                                     # the last lines, for a page opened late
+logs.setup(None, "doblarr", path=p, format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
+           datefmt="%Y-%m-%d %H:%M:%S", verbose=args.verbose, env_wins=True)
 ```
 
 The level is the first of: `verbose=True` (DEBUG), `level=`, `<NAME>_LOG_LEVEL`,
-`LOG_LEVEL`, INFO. With `uvicorn=True` (or `fold_uvicorn(level)`) uvicorn's loggers lose
+`LOG_LEVEL`, INFO. With `env_wins=True` the two environment variables come first, so a
+deployment can quiet a `--verbose` app. `format=` and `datefmt=` set the line layout. With `uvicorn=True` (or `fold_uvicorn(level)`) uvicorn's loggers lose
 their own handlers and go through yours, scrubbed; access lines (one per request) are
 kept only at DEBUG. Calling `setup` again adds nothing twice; a different `path`
 replaces the file.
