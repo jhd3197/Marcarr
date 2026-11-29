@@ -6,7 +6,7 @@ from __future__ import annotations
 import inspect
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 import requests
@@ -91,14 +91,17 @@ class BaseClient:
     on_retry: Callable[..., Any] | None = None
     retry_post = False  # when True, POST is retried like an idempotent verb unless retry=False
     strict_json = False  # when True, an empty body with expect="json" raises instead of {}
+    # method or (method, path-prefix) -> expect; a per-call expect= still wins
+    expect_for: Mapping[str | tuple[str, str], Expect] = {}
 
     def __init__(self, base_url: str, timeout: float = 30, headers: dict[str, str] | None = None,
                  *, network: Any = None, retry_post: bool | None = None,
-                 strict_json: bool | None = None):
+                 strict_json: bool | None = None,
+                 expect_for: Mapping[str | tuple[str, str], Expect] | None = None):
         """`network`: a proxy URL or a NetworkCfg-like object (see marcarr.common.net);
         a local server skips the proxy unless proxy_bypass_local is off.
 
-        retry_post/strict_json override the class attributes for this instance."""
+        retry_post/strict_json/expect_for override the class attributes for this instance."""
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
@@ -110,6 +113,32 @@ class BaseClient:
             self.retry_post = retry_post
         if strict_json is not None:
             self.strict_json = strict_json
+        if expect_for is not None:
+            self.expect_for = dict(expect_for)
+
+    def _expect_for(self, method: str, path: str) -> Expect:
+        """The expect= value for this call: an exact (method, path), else the longest
+        (method, prefix) the path starts with, else the method, else 'json'."""
+        table = getattr(self, "expect_for", None) or {}
+        method = method.upper()
+        path = path or ""
+        if (method, path) in table:
+            return table[method, path]
+        best: Expect | None = None
+        best_len = -1
+        method_default: Expect | None = None
+        for key, val in table.items():
+            if isinstance(key, tuple) and len(key) == 2:
+                meth, prefix = str(key[0]).upper(), str(key[1])
+                if meth == method and path.startswith(prefix) and len(prefix) > best_len:
+                    best, best_len = val, len(prefix)
+            elif isinstance(key, str) and key.upper() == method:
+                method_default = val
+        if best is not None:
+            return best
+        if method_default is not None:
+            return method_default
+        return "json"
 
     def get_image(self, path: str, params: dict[str, Any] | None = None) -> bytes | None:
         """An image's bytes, or None when the server has none (no retries: art is optional).
@@ -171,7 +200,8 @@ class BaseClient:
               timeout: float | None = None, expect: Expect = "json",
               strict: bool = False) -> Any:
         url = f"{self.base_url}{path}"
-        wait = self.timeout if timeout is None else timeout
+        # None or 0: the client's default. A positive number is this call only.
+        wait = timeout if timeout else self.timeout
         resp: requests.Response | None = None
         try:
             try:
@@ -211,14 +241,16 @@ class BaseClient:
 
     def request(self, method: str, path: str, *, params: Any = None, json: Any = None,
                 data: Any = None, files: Any = None, headers: dict[str, str] | None = None,
-                timeout: float | None = None, expect: Expect = "json",
+                timeout: float | None = None, expect: Expect | None = None,
                 retry: bool | None = None, strict_json: bool | None = None) -> Any:
         """One call to the service; `path` is relative to base_url.
 
         expect: "json" (the parsed body; an empty body is {}), "bytes", "text",
-        "response" (the requests.Response) or "none". An empty JSON body is {} unless
-        strict_json is set on the client or this call. timeout: seconds for this call
-        (default: the client's). Transient failures (unreachable, timeout, 429, 5xx) are
+        "response" (the requests.Response) or "none". When omitted, `expect_for` is
+        consulted (a method, or a (method, path) prefix; the longest prefix wins), then
+        "json". An empty JSON body is {} unless strict_json is set on the client or this
+        call. timeout: seconds for this call; None or 0 means the client's default (a
+        positive number is this call only). Transient failures (unreachable, timeout, 429, 5xx) are
         retried with backoff, honouring Retry-After up to max_wait; by default only for
         idempotent verbs (GET, HEAD, PUT, DELETE, OPTIONS), so a POST is never sent twice
         unless retry=True (or the client has retry_post=True). Raises the typed ClientError
@@ -233,6 +265,8 @@ class BaseClient:
         Every error goes through map_error() (override it to reword or re-class errors),
         and each retry is logged at WARNING (log_retries) and passed to on_retry."""
         method = method.upper()
+        if expect is None:
+            expect = self._expect_for(method, path)
         if retry is None:
             retry = method in IDEMPOTENT or (method == "POST" and self.retry_post)
         strict = self.strict_json if strict_json is None else strict_json

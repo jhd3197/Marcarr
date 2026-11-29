@@ -259,12 +259,13 @@ ends the retries and the waits between them at once with `RegistrationStopped` (
 `APIError` with `status` None). A call already on the wire ends within `timeout`. The
 handle's heartbeat uses the same event, and `app.stop()` sets it, so one event stops
 everything. `on_attempt_failed(attempt, error, next_delay)` is called after each failed call
-(`attempt` from 1; `next_delay` is the wait before the next one, `0.0` for the fallback
-below, `None` when it gives up and raises), so the app can show "HTTP 401, trying again in
-8 s". The same callback is used for failed heartbeats (`next_delay` is the wait before the
+(`attempt` from 1; `error` is a `BaseException`, typically `APIError`; `next_delay` is the
+wait before the next one, `0.0` for the fallback below, `None` when it gives up and raises),
+so the app can show "HTTP 401, trying again in 8 s". The same callback is used for failed
+heartbeats (`error` is whatever the heartbeat raised; `next_delay` is the wait before the
 next automatic beat, or `None` when you called `beat()` yourself); `beat()` also sets
-`app.last_error` (and clears it when a beat succeeds). An exception in the callback is
-logged and ignored.
+`app.last_error` (`BaseException | None`, and clears it when a beat succeeds). An exception
+in the callback is logged and ignored.
 
 ```python
 stop = threading.Event()
