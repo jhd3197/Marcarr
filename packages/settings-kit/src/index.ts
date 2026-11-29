@@ -14,9 +14,11 @@ export {
   SecretField,
   NumberField,
   ToggleField,
+  ToggleSwitch,
   SelectField,
   PathField,
   UrlField,
 } from './fields.js';
+export type { ToggleSwitchProps } from './fields.js';
 export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 export { useDraft, sectionFromSearch, searchWithSection } from './hooks.js';

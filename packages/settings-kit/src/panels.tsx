@@ -6,6 +6,7 @@ import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnection
 const PILL: Record<ModuleRunStatus, string> = {
   effective: 'msk-pill msk-pill-effective',
   on: 'msk-pill msk-pill-on',
+  pending: 'msk-pill msk-pill-pending',
   blocked: 'msk-pill msk-pill-blocked',
   degraded: 'msk-pill msk-pill-degraded',
   off: 'msk-pill msk-pill-off',
@@ -14,6 +15,7 @@ const PILL: Record<ModuleRunStatus, string> = {
 const PILL_LABEL: Record<ModuleRunStatus, string> = {
   effective: 'Effective',
   on: 'On',
+  pending: 'Pending',
   blocked: 'Blocked',
   degraded: 'Degraded',
   off: 'Off',
@@ -174,6 +176,8 @@ export function MarcarrConnectionPanel({
   status,
   modules = [],
   reset = 0,
+  extra,
+  children,
 }: {
   url: string;
   apiKey: string;
@@ -185,6 +189,9 @@ export function MarcarrConnectionPanel({
   status?: ReactNode;
   modules?: ModuleRow[];
   reset?: number;
+  /** App-specific fields (register toggle, app address, timeout) rendered inside the section. */
+  extra?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <SettingsSection id="marcarr" title="Marcarr">
@@ -217,6 +224,8 @@ export function MarcarrConnectionPanel({
       ) : null}
       {status ? <Field label="Status">{typeof status === 'string' ? <span className="msk-hint">{status}</span> : status}</Field> : null}
       {modules.map((m) => <ModuleStatusRow key={m.name} {...m} />)}
+      {extra}
+      {children}
     </SettingsSection>
   );
 }

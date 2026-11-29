@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Field, Segmented } from './Field.js';
-import { SecretField, UrlField } from './fields.js';
+import { SecretField, TextField, ToggleField, ToggleSwitch, UrlField } from './fields.js';
 import { sectionFromSearch, searchWithSection, useDraft } from './hooks.js';
-import { ModuleStatusRow } from './panels.js';
+import { MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 import { SettingsShell } from './SettingsShell.js';
 
 afterEach(() => cleanup());
@@ -147,12 +147,52 @@ describe('fields', () => {
         <ModuleStatusRow name="scenes" status="effective" />
         <ModuleStatusRow name="tags" status="blocked" reason="Needs AI" />
         <ModuleStatusRow name="faces" status="degraded" reason="Models missing" />
+        <ModuleStatusRow name="ai" status="pending" reason="Waiting for approval in Marcarr" />
       </>,
     );
     expect(screen.getByText('Effective')).toBeTruthy();
     expect(screen.getByText('Blocked')).toBeTruthy();
     expect(screen.getByText('Needs AI')).toBeTruthy();
     expect(screen.getByText('Degraded')).toBeTruthy();
+    expect(screen.getByText('Pending')).toBeTruthy();
+    expect(screen.getByText('Waiting for approval in Marcarr')).toBeTruthy();
+    expect(screen.getByText('Pending').className).toContain('msk-pill-pending');
+  });
+
+  it('disables inputs and the URL test button, and marks a field read-only', () => {
+    render(
+      <>
+        <TextField label="Listen address" value="0.0.0.0" onChange={() => {}} disabled />
+        <TextField label="Data folder" value="/data" onChange={() => {}} readOnly />
+        <UrlField
+          label="Server"
+          value="http://127.0.0.1:32400"
+          onChange={() => {}}
+          onTest={() => {}}
+          disabled
+        />
+        <SecretField label="API key" value="••••" onChange={() => {}} disabled />
+      </>,
+    );
+    expect((screen.getByLabelText('Listen address') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Data folder') as HTMLInputElement).readOnly).toBe(true);
+    expect((screen.getByRole('button', { name: 'Test' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Change' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('renders an inline toggle without a label column, using the label as aria-label', () => {
+    render(
+      <span>
+        <ToggleField inline label="Search closely" on={false} onChange={() => {}} />
+        <ToggleSwitch on aria-label="Use action tags" onChange={() => {}} />
+      </span>,
+    );
+    const close = screen.getByRole('switch', { name: 'Search closely' });
+    expect(close).toBeTruthy();
+    expect(close.closest('.msk-field')).toBeNull();
+    expect(close.closest('.msk-toggle-inline')).toBeTruthy();
+    expect(screen.queryByText('Search closely')).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Use action tags' }).getAttribute('aria-checked')).toBe('true');
   });
 });
 
@@ -171,5 +211,24 @@ describe('Field and Segmented', () => {
     expect(screen.getByText('Theme').getAttribute('for')).toBe('theme');
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     expect(screen.getByText('light')).toBeTruthy();
+  });
+});
+
+describe('MarcarrConnectionPanel', () => {
+  it('renders children and the extra slot inside the Marcarr section', () => {
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="••••"
+        onChange={() => {}}
+        extra={<span>Register toggle</span>}
+      >
+        <span>App address and timeout</span>
+      </MarcarrConnectionPanel>,
+    );
+    const section = screen.getByRole('region', { name: 'Marcarr' });
+    expect(section.textContent).toContain('Register toggle');
+    expect(section.textContent).toContain('App address and timeout');
+    expect(screen.getByLabelText('URL')).toBeTruthy();
   });
 });
