@@ -70,15 +70,37 @@ export const SECRET_MASK = '••••';
  * A mask (`••••` or any run of bullets) falls back to `savedSecret` only when
  * `draftUrl` equals `savedUrl`. If the URL changed, the stored key is not
  * sent to the new host (the function returns `""`). An empty draft means the
- * key was cleared. Any other draft is used as-is.
+ * key was cleared. Any other draft is used as-is. URL equality ignores a
+ * trailing slash and the case of the scheme and host.
  */
+/** Compare two URLs ignoring trailing slashes and the case of the scheme and host. */
+export function urlsMatch(a: string, b: string): boolean {
+  return normalizeUrl(a) === normalizeUrl(b);
+}
+
+export function normalizeUrl(s: string): string {
+  const raw = s.trim();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    const protocol = u.protocol.toLowerCase();
+    const host = u.hostname.toLowerCase();
+    const port = u.port ? `:${u.port}` : '';
+    let path = u.pathname || '/';
+    if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+    return `${protocol}//${host}${port}${path}${u.search}${u.hash}`;
+  } catch {
+    return raw.replace(/\/+$/, '') || raw;
+  }
+}
+
 export function secretForTest(
   draftSecret: string,
   opts: { savedSecret?: string; draftUrl: string; savedUrl: string },
 ): string {
   if (!draftSecret) return '';
   if (/^•+$/.test(draftSecret)) {
-    if (opts.draftUrl === opts.savedUrl) return opts.savedSecret ?? '';
+    if (urlsMatch(opts.draftUrl, opts.savedUrl)) return opts.savedSecret ?? '';
     return '';
   }
   return draftSecret;

@@ -10,8 +10,11 @@ before 1.0 a minor version (0.x.0) may break things.
 - Settings uses the kit’s `UnsavedChangesDialog` (not `window.confirm`)
   when leaving with unsaved changes, and `ConfirmDialog` for Connected
   apps, Registered apps, and webhook confirmations.
-- `@marcarr/settings-kit` 0.1.5 (unreleased, not tagged): optional
-  `AboutPanel` Uptime row. See
+- `@marcarr/settings-kit` 0.1.5 (unreleased, not tagged): themeable
+  accent (`--kit-accent` and friends, falling back to the host accent
+  then Marcarr yellow); optional `AboutPanel` Uptime row and
+  `updatesHint`; `AboutLink` `onClick`; custom connection-panel labels;
+  `ConfirmDialog` honours `danger`. See
   [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
 
 ### Fixed

@@ -38,8 +38,36 @@ as an alias (`sectionFromSearch` / `searchWithSection` in the kit).
 
 Use the kit tokens (`@marcarr/settings-kit/tokens.css`) or the same CSS
 variables Marcarr already sets on `.t-dark` / `.t-light`. Fonts are DM Sans,
-DM Mono, and Outfit, with a system-ui fallback. The accent is the shared
-yellow (`#f5d547`). Do not introduce a second palette on the settings page.
+DM Mono, and Outfit, with a system-ui fallback.
+
+Kit chrome that uses an accent (toggles, primary buttons including **Save
+changes** and **Leave**, focus rings, unsaved-changes text, and the
+narrow-screen active section underline) is coloured with `--kit-accent`,
+`--kit-accent-hover`, and `--kit-accent-contrast`. Those resolve in this
+order: a `--kit-*` value the host set, then the host's `--accent` /
+`--accent-h` / `--ink` (what Marcarr sets), then `--color-accent` /
+`--color-accent-700` / `--color-on-accent` (what Doblarr sets), then
+Marcarr's yellow (`#f5d547`) and ink (`#171b20`). `--kit-accent-soft` is a
+translucent tint of the accent, for host chrome such as a star-the-repo
+card border.
+
+Do not hard-code a second accent on kit controls. A host with its own
+accent can override just the kit:
+
+```css
+.msk-page, .msk-dialog-backdrop {
+  --kit-accent: var(--color-accent);
+  --kit-accent-hover: var(--color-accent-700);
+  --kit-accent-contrast: var(--color-on-accent);
+}
+```
+
+Or set `--accent` (and `--accent-h`, `--ink`) on a parent; the chain
+picks those up. Importing `tokens.css` no longer writes `--accent` onto
+`.t-dark` / `.t-light`, so a host that reuses those class names keeps its
+own accent. Add `.msk-theme-dark` or `.msk-theme-light` only when you want
+the kit file's yellow accent. Destructive confirms use `--kit-danger`
+(from `--bad` or `--danger`), not the accent.
 
 ## Fields
 

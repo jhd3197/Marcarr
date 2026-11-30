@@ -15,12 +15,38 @@ release). Until then, depend on this folder or stay on 0.1.4.
   rendered after Version and before Updates. The row is omitted when
   `uptime` is unset, so existing apps stay unchanged. See
   `docs/SETTINGS-SPEC.md`.
+- The kit accent is themeable through `--kit-accent`,
+  `--kit-accent-hover`, `--kit-accent-contrast`, and `--kit-accent-soft`.
+  They fall back to the host's `--accent` / `--accent-h` / `--ink`, then
+  `--color-accent` / `--color-accent-700` / `--color-on-accent`, then
+  Marcarr's yellow (`#f5d547`). Hosts can set the `--kit-*` variables
+  directly. `tokens.css` no longer writes `--accent` onto `.t-dark` /
+  `.t-light`; use `.msk-theme-dark` / `.msk-theme-light` for the kit
+  yellow palette. See `docs/SETTINGS-SPEC.md`.
+- `MarcarrConnectionPanel` accepts `urlLabel`, `apiKeyLabel`, and
+  `registerKeyLabel`.
+- `AboutPanel` accepts `updatesHint`, and each `AboutLink` may pass
+  `onClick` (the link still navigates unless the handler prevents it).
+
+### Changed
+
+- `ConfirmDialog` honours `danger`: the confirm button uses
+  `--kit-danger` (from `--bad` or `--danger`), not the accent.
+  `UnsavedChangesDialog` Leave stays on the accent style.
+- Unsaved-changes text uses `--kit-accent`, same as **Save changes**.
 
 ### Fixed
 
 - `npm run build` copies CSS with a small Node script, so the kit builds on
   Windows (the old `cp src/*.css dist/` step failed in cmd.exe). The
   published 0.1.4 tarball already contains `dist/` and is unchanged.
+- `MarcarrConnectionPanel` no longer defaults `testing` to `false`, which
+  hid the field's own “Testing…” state when the host omitted the prop.
+- `TextAreaField` keeps its help text under the box even when the hint is
+  short (`.msk-textarea-wrap` takes a full row).
+- `secretForTest` treats URLs as equal after normalizing a trailing slash
+  and the case of the scheme and host, so a masked key is not dropped
+  when the draft only differs in those ways.
 
 ## 0.1.4
 

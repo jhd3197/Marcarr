@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field, Segmented, SettingsSection } from './Field.js';
 import { NumberField, PathField, SecretField, SelectField, TextAreaField, TextField, ToggleField, ToggleSwitch, UrlField, parseJsonText, prettyJson } from './fields.js';
 import { isSamePageNavigation, sectionFromSearch, searchWithSection, useDraft, useUnsavedGuard } from './hooks.js';
-import { UnsavedChangesDialog } from './dialogs.js';
+import { ConfirmDialog, UnsavedChangesDialog } from './dialogs.js';
 import { AboutPanel, AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 import { SettingsShell } from './SettingsShell.js';
-import { SECRET_MASK, secretForTest } from './types.js';
+import { SECRET_MASK, normalizeUrl, secretForTest } from './types.js';
 
 afterEach(() => cleanup());
 
@@ -709,7 +709,9 @@ describe('kit 0.1.4 Doblarr findings', () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog');
     expect(dialog).toBeTruthy();
-    fireEvent.click(dialog.querySelector('.msk-dialog-actions .msk-pri') as HTMLButtonElement);
+    const confirmBtn = dialog.querySelector('.msk-dialog-actions .msk-danger') as HTMLButtonElement;
+    expect(confirmBtn).toBeTruthy();
+    fireEvent.click(confirmBtn);
     expect(onRevoke).toHaveBeenCalledWith('k1');
     confirmSpy.mockRestore();
   });
@@ -770,5 +772,92 @@ describe('kit 0.1.4 Doblarr findings', () => {
     expect(secretForTest('••••', { savedSecret: 'stored', draftUrl: 'http://b', savedUrl: 'http://a' })).toBe('');
     expect(secretForTest('', { savedSecret: 'stored', draftUrl: 'http://a', savedUrl: 'http://a' })).toBe('');
     expect(secretForTest('new-key', { savedSecret: 'stored', draftUrl: 'http://b', savedUrl: 'http://a' })).toBe('new-key');
+  });
+
+  it('treats URLs as equal after normalizing trailing slashes and scheme/host case', () => {
+    expect(normalizeUrl('HTTP://Host.Example/path/')).toBe('http://host.example/path');
+    expect(secretForTest('••••', {
+      savedSecret: 'stored',
+      draftUrl: 'HTTP://Host.Example/path/',
+      savedUrl: 'http://host.example/path',
+    })).toBe('stored');
+    expect(secretForTest('••••', {
+      savedSecret: 'stored',
+      draftUrl: 'http://host.example/path',
+      savedUrl: 'http://host.example/other/',
+    })).toBe('');
+  });
+
+  it('honours ConfirmDialog danger with the danger style, not the accent', () => {
+    render(
+      <ConfirmDialog
+        open
+        title="Remove this key?"
+        danger
+        confirmLabel="Remove"
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const btn = screen.getByRole('button', { name: 'Remove' });
+    expect(btn.className).toContain('msk-danger');
+    expect(btn.className).not.toContain('msk-pri');
+  });
+
+  it('keeps the UnsavedChangesDialog Leave button on the accent style', () => {
+    render(<UnsavedChangesDialog transaction={{ proceed: () => {}, reset: () => {} }} />);
+    const leave = screen.getByRole('button', { name: 'Leave' });
+    expect(leave.className).toContain('msk-pri');
+    expect(leave.className).not.toContain('msk-danger');
+  });
+
+  it('accepts custom MarcarrConnectionPanel row labels', () => {
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="••••"
+        registerKey="••••"
+        urlLabel="Marcarr URL"
+        apiKeyLabel="Marcarr API key"
+        registerKeyLabel="Register-only key"
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByLabelText('Marcarr URL')).toBeTruthy();
+    expect(screen.getByText('Marcarr API key')).toBeTruthy();
+    expect(screen.getByText('Register-only key')).toBeTruthy();
+  });
+
+  it('lets MarcarrConnectionPanel drive Testing… when testing is omitted', async () => {
+    let finish: (v: { ok: boolean; text: string }) => void = () => {};
+    const onTest = vi.fn(() => new Promise<{ ok: boolean; text: string }>((resolve) => { finish = resolve; }));
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="••••"
+        onChange={() => {}}
+        onTest={onTest}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByRole('button', { name: 'Testing…' })).toBeTruthy();
+    finish({ ok: true, text: 'Connected' });
+    expect(await screen.findByText('Connected')).toBeTruthy();
+  });
+
+  it('shows an Updates hint and fires a Star link onClick', () => {
+    const onStar = vi.fn();
+    render(
+      <AboutPanel
+        version="0.3.5"
+        updatesHref="https://example.test/releases"
+        updatesHint="Asks GitHub only when you press Check."
+        dataFolder="/var/marcarr"
+        links={[{ label: 'Star on GitHub', href: 'https://github.com/jhd3197/marcarr', onClick: onStar }]}
+      />,
+    );
+    expect(screen.getByText('Asks GitHub only when you press Check.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Star on GitHub' }));
+    expect(onStar).toHaveBeenCalledTimes(1);
   });
 });

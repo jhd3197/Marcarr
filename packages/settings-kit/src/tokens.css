@@ -1,23 +1,35 @@
 /* Shared theme tokens for Marcarr, FansCut, and Doblarr.
    Apps that already define these on .t-dark / .t-light can skip this file.
-   Fonts (DM Sans, DM Mono, Outfit) are optional; the stack falls back to system fonts. */
+   Fonts (DM Sans, DM Mono, Outfit) are optional; the stack falls back to system fonts.
+
+   Accent colours (--accent, --accent-h, --ink, --mark) are set only on
+   .msk-theme-dark / .msk-theme-light, so a host that reuses .t-dark / .t-light
+   and has its own accent (for example Doblarr's --color-accent) is not
+   overwritten with Marcarr yellow. Add .msk-theme-dark or .msk-theme-light
+   when you want the kit's yellow accent from this file. */
 .t-dark, .msk-theme-dark, .msk-root.msk-theme-dark {
   --bg:#171b20;--side:#101317;--panel:#1e2329;--raised:#282e35;--hover:#323941;
   --border:#3b434c;--line:#2a3037;--well:#111418;--text:#f7f6ef;--dim:#bcc2c5;
-  --faint:#929a9d;--accent:#f5d547;--ink:#171b20;--accent-h:#f8df73;--mark:#f5d547;
+  --faint:#929a9d;
   --ok:#5ec26a;--warn:#f0a04b;--bad:#f0706a;--pending:#6fa8ff;
   --f-place:#6fa8ff;--f-action:#e57fd2;--f-beat:#a991ff;--f-mood:#f4a3b5;
   --f-occasion:#56c7e8;--f-weather:#9db4c8;--f-time:#e8956f;--f-people:#d9b08c;
   --f-creature:#5fcfc0;--f-content:#a3a8b8;--f-element:#c2c48a;
   color-scheme: dark;
 }
+.msk-theme-dark, .msk-root.msk-theme-dark {
+  --accent:#f5d547;--ink:#171b20;--accent-h:#f8df73;--mark:#f5d547;
+}
 .t-light, .msk-theme-light, .msk-root.msk-theme-light {
   --bg:#f7f6ef;--side:#171b20;--panel:#ffffff;--raised:#efede4;--hover:#e5e2d6;
   --border:#d3d0c4;--line:#e3e0d5;--well:#efede4;--text:#171b20;--dim:#4b5359;
-  --faint:#687075;--accent:#f5d547;--ink:#171b20;--accent-h:#edc92c;--mark:#7a6200;
+  --faint:#687075;
   --ok:#1b7a33;--warn:#9c5607;--bad:#c5352e;--pending:#2563c9;
   --f-place:#2563c9;--f-action:#a8328f;--f-beat:#6246d9;--f-mood:#b54760;
   --f-occasion:#0d7ea0;--f-weather:#54708a;--f-time:#b0502a;--f-people:#94673d;
   --f-creature:#12877a;--f-content:#5c6274;--f-element:#77791f;
   color-scheme: light;
+}
+.msk-theme-light, .msk-root.msk-theme-light {
+  --accent:#f5d547;--ink:#171b20;--accent-h:#edc92c;--mark:#7a6200;
 }

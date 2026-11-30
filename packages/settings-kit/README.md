@@ -33,6 +33,30 @@ const SECTIONS = [
 
 Wrap the page in `SettingsShell` (sidebar, header, sticky save bar, optional restart badge, optional `error` slot). Put each section's fields in `SettingsSection`. Import `tokens.css` if the host app does not already define the same CSS variables (Marcarr does, in `ui/src/styles/base.css`).
 
+### Accent
+
+Toggles, primary buttons (**Save changes**, **Leave**), focus rings, and
+unsaved-changes text use `--kit-accent`, `--kit-accent-hover`, and
+`--kit-accent-contrast`. The fallback chain is the host's `--accent` /
+`--accent-h` / `--ink`, then `--color-accent` / `--color-accent-700` /
+`--color-on-accent`, then Marcarr yellow (`#f5d547`) and ink (`#171b20`).
+`--kit-accent-soft` is a tint for host chrome such as a star-the-repo
+card. Set the `--kit-*` variables to override the chain; Marcarr needs no
+change because it already sets `--accent`:
+
+```css
+.msk-page, .msk-dialog-backdrop {
+  --kit-accent: var(--color-accent);
+  --kit-accent-hover: var(--color-accent-700);
+  --kit-accent-contrast: var(--color-on-accent);
+}
+```
+
+`tokens.css` does not set `--accent` on `.t-dark` / `.t-light`. Add
+`.msk-theme-dark` or `.msk-theme-light` only when you want the yellow
+accent from that file. Destructive confirms use `--kit-danger`, not the
+accent.
+
 Peer dependencies: `react` and `react-dom` >= 18. There is no hard dependency on react-router.
 
 ### Secrets
@@ -123,7 +147,7 @@ The last published tarball is `settings-kit-v0.1.4` (part of the Marcarr 0.3.4 r
 
 ## Changes
 
-- 0.1.5: optional `AboutPanel` Uptime row (`uptime`, `uptimeHint`), after Version and before Updates, omitted when unset. Backward compatible with 0.1.1–0.1.4. Not tagged yet.
+- 0.1.5: themeable accent (`--kit-accent` and friends); optional `AboutPanel` Uptime row and `updatesHint`; `AboutLink` `onClick`; `MarcarrConnectionPanel` custom row labels; `ConfirmDialog` honours `danger`; `testing` no longer defaults to `false` on the connection panel; `TextAreaField` short-hint layout; `secretForTest` URL normalization. Backward compatible with 0.1.1–0.1.4. Not tagged yet.
 - 0.1.4: `MarcarrConnectionPanel` per-field `disabled` / `readOnly` and custom hints; Test hook may return a result; `useUnsavedGuard` `wrapNavigate` and built-in `UnsavedChangesDialog`; `PathField` `onTest`; `SecretField` Cancel; `UrlField` `relatedKey`; `aria-label` on every field; empty JSON is valid unset; `AuthPanel` uses `ConfirmDialog`; `AboutPanel` is the shared About layout; `secretForTest` masked-key rule. Backward compatible with 0.1.1–0.1.3. Tagged with Marcarr 0.3.4.
 - 0.1.3: Clear on `SecretField`; `UrlField` `onTest` may return ok/message; `TextAreaField` (optional JSON mode); `SettingsShell` `error` slot; `AuthPanel` children/extra/hints; ReactNode labels; unsaved-changes guard; spacing, dirty-on-Change, page colours, and `useDraft` identity fixes. Backward compatible with 0.1.1 and 0.1.2.
 - 0.1.2: `MarcarrConnectionPanel` accepts `children` and `extra` for app-specific fields; every field supports `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline` variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill. Backward compatible with 0.1.1.
