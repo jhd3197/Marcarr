@@ -152,7 +152,12 @@ class ResearchCfg(BaseModel):
 
 class TagsCfg(BaseModel):
     families_off: list[str] = Field(default_factory=list)
-    search_closely: list[str] = Field(default_factory=lambda: ["christmas", "halloween"])
+    # Tags to search for closely on every film. Empty: the occasions a film's TMDB
+    # keywords name, or its subtitles say aloud, are searched for anyway.
+    search_closely: list[str] = Field(default_factory=list)
+    # An occasion tag (Christmas, Halloween...) less sure than this is kept only when
+    # one of its see cues was seen and one of its hear cues said around it. 0 = off.
+    occasion_floor: float = Field(default=0.7, ge=0, le=1)
 
     @field_validator("families_off")
     @classmethod

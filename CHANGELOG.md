@@ -14,6 +14,51 @@ before 1.0 a minor version (0.x.0) may break things.
   `AboutPanel` Uptime row. See
   [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
 
+### Fixed
+
+- Tags step: far fewer false Christmas and Halloween proposals. An audit of a
+  real library found Christmas proposed on snow alone (8 times in one
+  snowy-battle film), Halloween on bats and a pumpkin patch, all at 0.47-0.60
+  confidence.
+  - The occasion cues are stricter. Snow is no longer a Christmas cue, and bats,
+    bare pumpkins, black cats, cobwebs and witch hats are no longer Halloween
+    cues. Bare "presents", "Santa" and "carol" are no longer heard as Christmas.
+    The other occasions lost their generic cues too ("I do", "fair", "midnight",
+    "turkey" and the like). Each occasion's hint now says what alone is not it.
+  - A see cue counts only when the vision model names the whole cue as a
+    phrase ("tree" is not "Christmas tree"). Before, any word that a cue
+    contained, or that contained a cue, counted.
+  - Searching closely no longer looks at every scene of 8 s or more. It looks
+    only at the scenes around lines that say one of the tag's hear cues. A
+    focused look answers no unless it sees one of the tag's own cues.
+  - The look step may confirm an occasion the dialogue proposed but never adds
+    one itself. The "always check the weather" rule applies to weather and
+    time-of-day tags only. With nothing proposed, the look prompt no longer
+    says "tag what you see".
+  - The dialogue prompt no longer asks for 2 to 6 tags per stretch. A
+    stretch with no tags is now preferred over filler.
+  - A stretch around one generic word said aloud starts at 0.2 instead of 0.4.
+    The occasion's own name, a phrase, or several cues close together still
+    start it at 0.4.
+  - New `tags.occasion_floor` setting (default 0.7; 0 turns it off). An
+    occasion tag less sure than this is kept only when one of its see cues was
+    seen and one of its hear cues was said around it.
+  - `tags.search_closely` now defaults to `[]`. Occasions that a film's TMDB
+    keywords name, or that its subtitles say aloud, are still searched for.
+    A config that lists tags explicitly keeps them.
+
+### Added
+
+- Each tag now records which pass of the tags step proposed it, in `found_by`:
+  `dialogue`, `look-add`, `hear-hit`, `search-closely-dialogue` or
+  `search-closely-scene`. The value is in the tag API and `tag.proposed`
+  events. Database migration 9 adds the column with a default of `""`, so
+  older rows and tags added by people or apps read as `""`.
+- A tagging eval (`tests/fixtures/tagging_eval.json`) of synthetic cases with
+  mocked model replies, run in CI with no media and no model calls. The
+  audit's false positives are negatives, and true Christmas, Yule Ball and
+  jack-o'-lantern scenes are positives.
+
 ## 0.3.5
 
 Fixes a crash on the settings page in 0.3.4, where the shipped UI bundle

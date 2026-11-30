@@ -148,6 +148,16 @@ def test_cues_of_the_tag_list() -> None:
     rain = vocab.get("rain")
     assert label.cue_seen(rain, ["rain"]) and label.cue_seen(rain, ["people under umbrellas"])
     assert not label.cue_seen(rain, ["two people talking in a kitchen"])
+    # a word of a cue is not the cue: the bidirectional match let these through
+    christmas, halloween = vocab.get("christmas"), vocab.get("halloween")
+    assert not label.cue_seen(christmas, ["snow"])
+    assert not label.cue_seen(halloween, ["bats"])
+    assert not label.cue_seen(christmas, ["tree"])
+    assert not label.cue_seen(rain, ["drops"]) and not label.cue_seen(rain, ["a window"])
+    # every occasion's hint says what alone is not the occasion
+    for t in vocab.content_tags():
+        if t["family"] == "occasion" and t["id"] not in {"party", "concert"}:
+            assert "alone" in t["hint"], t["id"]
     doc = {"lines": [{"start": 5.0, "end": 7.0, "text": "I'm so sorry, it was my fault."}]}
     assert set(label.cue_hits(doc, vocab.content_tags())) == {"apology"}
 
@@ -175,14 +185,16 @@ def test_measured_signals_line() -> None:
     assert "Measured" in label.LOOK_SYSTEM and "never" in label.LOOK_SYSTEM
 
 
-def _fake_tagging(core, analysed, monkeypatch, look_tags, seen, keywords=None, sent=None):
+def _fake_tagging(core, analysed, monkeypatch, look_tags, seen, keywords=None, sent=None,
+                  closely=None, texts=None):
     """Run the tags step with the models replaced; returns the look calls and TMDB calls.
-    *sent* collects the tag list each dialogue read was given."""
+    *sent* collects the tag list each dialogue read was given, *texts* the tags of
+    the focused dialogue reads; *closely* is the search_closely setting."""
     from marcarr import config as cfgmod
     from marcarr.stages import cast, label
 
     update = {"ai": {"enabled": True, "model": "fake/model", "auto_accept": 0.5},
-              "tags": {"search_closely": []}}
+              "tags": {"search_closely": list(closely or [])}}
     if keywords is not None:
         update["catalogues"] = {"tmdb_api_key": "test-key"}
     core.save_config(cfgmod.merge_update(core.cfg, update))
@@ -209,12 +221,42 @@ def _fake_tagging(core, analysed, monkeypatch, look_tags, seen, keywords=None, s
     monkeypatch.setattr(label, "read", read)
     monkeypatch.setattr(label, "look", look)
     monkeypatch.setattr(cast, "fetch_keywords", fetch_keywords)
-    monkeypatch.setattr("marcarr.stages.tagger.text_pass", lambda *a, **k: [])
+    def text_pass(cfg, doc, title, tag, meaning, cast):
+        if texts is not None:
+            texts.append(tag)
+        return []
+
+    monkeypatch.setattr("marcarr.stages.tagger.text_pass", text_pass)
     core.pipeline.submit(analysed, ["tags"])
     core.worker.run_pending("heavy")
     rows = core.store.step_rows(analysed)
     assert rows["tags"]["state"] == "done", rows["tags"]["detail"]
     return looks, fetched
+
+
+def test_search_closely_looks_only_near_what_is_said(core, analysed, monkeypatch) -> None:
+    """A tag picked in Settings is looked for in the scenes around a line that names
+    it (the film says "Merry Christmas" at 0:02), not in every scene of the film, and
+    the look is told it is a focused search."""
+    looks, _ = _fake_tagging(core, analysed, monkeypatch, ["snow"], ["snow on the ground"],
+                             closely=["christmas", "halloween"])
+    close = [c for c in looks if c["cand"].get("look_for")]
+    assert close and all(c["ids"] == ["christmas"] for c in close)
+    assert all(c["cand"]["found_by"] == "search-closely-scene" and c["cand"]["focus"] == "christmas"
+               for c in close)
+    hit = [c for c in looks if c["cand"].get("found_by") == "hear-hit"]
+    assert hit and hit[0]["cand"]["confidence"] == 0.4  # "Merry Christmas" is specific
+
+
+def test_the_look_never_adds_an_occasion(core, analysed, monkeypatch) -> None:
+    """Snow seen on a sheet proposed for snow doesn't make it Christmas, and each
+    proposal keeps which pass found it."""
+    _fake_tagging(core, analysed, monkeypatch, ["snow", "christmas"], ["snow on the ground", "Christmas tree"])
+    rows = {t["tag"]: t for t in core.store.tags(video=analysed)}
+    # proposed by the dialogue: snow; christmas only added by the look, so dropped from
+    # the main pass. The focused look around "Merry Christmas" proposes it and keeps it.
+    assert rows["snow"]["found_by"] == "dialogue"
+    assert rows["christmas"]["found_by"] == "hear-hit"
 
 
 def test_subjective_tags_are_never_auto_accepted(core, analysed, monkeypatch) -> None:
@@ -231,13 +273,15 @@ def test_a_tag_with_see_cues_needs_one_seen(core, analysed, monkeypatch) -> None
 
 
 def test_tmdb_keywords_join_the_close_search(core, analysed, monkeypatch) -> None:
+    texts: list[str] = []
     looks, fetched = _fake_tagging(core, analysed, monkeypatch, ["snow"], ["snow on the ground"],
-                                   keywords=["halloween", "boarding school"])
+                                   keywords=["halloween", "boarding school"], texts=texts)
     assert fetched == [("test-key", 1)]
     assert core.store.kv("keywords:movie:tmdb:1") == ["halloween", "boarding school"]
-    # every scene the pass didn't tag halloween is looked at for it
-    close = [c for c in looks if c["cand"].get("look_for")]
-    assert close and all(c["ids"] == ["halloween"] for c in close)
+    # the keyword gets its focused dialogue read...
+    assert texts == ["halloween", "christmas"]  # and christmas, which the film says
+    # ...but nobody says Halloween, so no scene is looked at for it
+    assert not [c for c in looks if c["cand"].get("look_for")]
     # a rerun reads the kept keywords instead of asking TMDB again
     core.pipeline.submit(analysed, ["tags"])
     core.worker.run_pending("heavy")

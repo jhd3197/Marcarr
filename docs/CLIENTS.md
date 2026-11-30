@@ -82,6 +82,9 @@ POST /api/v1/videos/{id}/tags
 `people` are the characters seen on screen; `mentioned` the ones only named in
 the dialogue. An evidence item is a short text, or `{"text", "at"}` with the
 second of the video that shows it, so a reviewer can jump straight there.
+A tag read back also has `found_by`: the pass of Marcarr's own tags step that
+proposed it (`dialogue`, `look-add`, `hear-hit`, `search-closely-dialogue`,
+`search-closely-scene`), or `""` for a tag a person or an app added.
 
 The source is the key's app name (`doblarr`). Kept and dropped tags fire
 `tag.kept` / `tag.dropped`.

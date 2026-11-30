@@ -393,9 +393,13 @@ class Store:
     def add_tag(self, vid: str, title_id: str, tag: str, start: float, end: float, *,
                 status: str = "proposed", source: str = "person", confidence: float | None = None,
                 people: list[str] | None = None, evidence: dict[str, list[Any]] | None = None,
-                summary: str = "", mentioned: list[str] | None = None) -> dict[str, Any]:
+                summary: str = "", mentioned: list[str] | None = None,
+                found_by: str = "") -> dict[str, Any]:
         """A tag over one range. `people` are the characters seen in it; `mentioned`
-        the ones only named in the dialogue (someone seen is never also mentioned)."""
+        the ones only named in the dialogue (someone seen is never also mentioned).
+        `found_by` is the tags-step pass that proposed it ("dialogue", "look-add",
+        "hear-hit", "search-closely-dialogue", "search-closely-scene"); "" for a tag a
+        person or an app added, and for AI tags from before it was kept."""
         if status not in STATUSES:
             raise MarcarrError(f"status must be one of {', '.join(STATUSES)}")
         tid = "tag_" + uuid.uuid4().hex[:10]
@@ -404,11 +408,11 @@ class Store:
         named = [p for p in dict.fromkeys(mentioned or []) if p not in seen][:40]
         self.db.execute(
             "INSERT INTO tags (id, video_id, title_id, tag, start, end, status, source, confidence,"
-            " people, mentioned, evidence, summary, created_at, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " people, mentioned, evidence, summary, found_by, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (tid, vid, title_id, tag, start, end, status, source[:80], confidence,
              dumps(seen), dumps(named), dumps(clean_evidence(evidence)),
-             (summary or "")[:MAX_SUMMARY], stamp, stamp))
+             (summary or "")[:MAX_SUMMARY], (found_by or "")[:40], stamp, stamp))
         return self.tag(tid)
 
     def tag(self, tid: str) -> dict[str, Any]:

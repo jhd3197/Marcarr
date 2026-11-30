@@ -354,9 +354,19 @@ def test_label_schemas_only_take_listed_ids():
                                              "tags": ["quidditch"]}]})
 
 
+def mood_tag():
+    return next(t for t in vocab.content_tags() if t["family"] == "mood")
+
+
 def test_cues_mark_what_is_said_and_seen():
     halloween = vocab.get("halloween")
-    assert "pumpkins" in halloween["cues"]["see"] and "trick or treat" in halloween["cues"]["hear"]
+    assert "jack-o'-lanterns" in halloween["cues"]["see"] and "trick or treat" in halloween["cues"]["hear"]
+    # bare pumpkins, bats and snow are not an occasion's cues any more
+    christmas = vocab.get("christmas")
+    assert "pumpkins" not in halloween["cues"]["see"] and "bats" not in halloween["cues"]["see"]
+    assert "snow" not in christmas["cues"]["see"]
+    assert not {"presents", "Santa", "carol"} & set(christmas["cues"]["hear"])
+    assert "Winter, snow" in christmas["hint"] and "alone is not Christmas" in christmas["hint"]
     occasions = [t for t in vocab.content_tags() if t["family"] == "occasion"]
     assert all(t.get("cues", {}).get("see") and t["cues"].get("hear") for t in occasions)
     doc = {"lines": [{"start": 10, "end": 12, "text": "Happy Halloween, everyone!"},
@@ -366,16 +376,36 @@ def test_cues_mark_what_is_said_and_seen():
     assert [t for t, _ in hits["halloween"]] == [10]  # whole words only
     assert hits["birthday"] == [(50, "Make a wish")]
     assert label.heard_in(hits, 0, 60) == "halloween ('Halloween'), birthday ('Make a wish')"
-    assert "see: pumpkins" in label.list_text([halloween])
+    assert "see: jack-o'-lanterns" in label.list_text([halloween])
     assert label.keyword_tags(["christmas", "boarding school"], occasions) == ["christmas"]
     scenes = {"scenes": [{"start": 0, "end": 5}, {"start": 5, "end": 40}, {"start": 40, "end": 90}]}
-    got = label.scenes_to_look(scenes, ["halloween", "snow"],
-                               [{"start": 50, "end": 60, "tags": ["halloween", "snow"]},
-                                {"start": 10, "end": 20, "tags": ["christmas", "halloween"]}])
+    rows = [{"start": 50, "end": 60, "tags": ["halloween", "snow"]},
+            {"start": 10, "end": 20, "tags": ["christmas", "halloween"]}]
+    said = {"halloween": [(30.0, "Halloween")], "snow": [(30.0, "snow")]}
+    got = label.scenes_to_look(scenes, ["halloween", "snow"], rows, said)
     # a scene tagged halloween is still looked at for snow; a scene with both is done
     assert [(c["start"], c["end"], c["look_for"]) for c in got] == [(5, 40, ["snow"])]
+    assert got[0]["tags"] == ["snow"] and got[0]["found_by"] == "search-closely-scene"
+    # nobody says it: no scene is looked at, however long; said far away: not this scene
+    assert label.scenes_to_look(scenes, ["halloween", "snow"], rows) == []
+    assert label.scenes_to_look(scenes, ["snow"], rows, {"snow": [(500.0, "snow")]}) == []
+    # one generic word starts a stretch lower than the occasion's name or a phrase
+    weak = label.around_hits({}, [(100.0, "turkey")], "christmas")
+    strong = label.around_hits({}, [(100.0, "Christmas"), (300.0, "Merry Christmas")], "christmas")
+    assert weak[0]["confidence"] == label.HIT_CONF_WEAK < 0.4
+    assert [c["confidence"] for c in strong] == [label.HIT_CONF, label.HIT_CONF]
+    assert strong[0]["found_by"] == "hear-hit" and strong[0]["focus"] == "christmas"
     assert label.cue_seen(halloween, ["carved pumpkins on the tables"])
+    assert label.cue_seen(halloween, ["a Jack-o-lantern"])  # singular, own spelling
     assert not label.cue_seen(halloween, ["Halloween feast", "night"])
+    assert not label.cue_seen(halloween, ["a pumpkin patch", "pumpkins"])  # Hagrid's patch
+    # only the whole cue counts, never a word of it or something it contains
+    assert not label.cue_seen(christmas, ["snow"])
+    assert not label.cue_seen(halloween, ["bats"])
+    assert not label.cue_seen(christmas, ["tree"])
+    assert not label.cue_seen(christmas, ["snow on the ground", "a tall tree", "presents"])
+    assert label.cue_seen(christmas, ["decorated Christmas trees"]) and label.cue_seen(christmas, ["Christmas feast"])
+    assert label.cue_named(christmas, ["Christmas tree"]) and not label.cue_named(mood_tag(), ["anything"])
     # v2 gave place tags cues too, so a cue-less tag is a mood one
     mood = next(t for t in vocab.content_tags() if t["family"] == "mood")
     assert not mood.get("cues", {}).get("see") and label.cue_seen(mood, [])  # no cues: nothing to prove

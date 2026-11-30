@@ -218,7 +218,7 @@ class Views:
             **self.tag_ref(r), "video": r["video_id"], "title": r["title_id"], "start": r["start"],
             "end": r["end"], "source": source_kind(r["source"]), "source_detail": r["source"],
             "confidence": r["confidence"], "people": r["people"], "mentioned": r.get("mentioned") or [],
-            "evidence": r["evidence"],
+            "evidence": r["evidence"], "found_by": r.get("found_by") or "",
             "summary": r["summary"], "created_at": r["created_at"], "updated_at": r["updated_at"],
         }
 

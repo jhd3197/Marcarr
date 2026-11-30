@@ -34,7 +34,8 @@ ai:
 
 tags:
   families_off: []        # e.g. [content, mood]
-  search_closely: [christmas, halloween]
+  search_closely: []      # tags searched for closely on every film, e.g. [christmas]
+  occasion_floor: 0.7     # an occasion less sure needs a cue seen and a cue said (0 = off)
 
 faces:
   enabled: true           # needs opencv-python-headless and the two models (Settings > Faces)
