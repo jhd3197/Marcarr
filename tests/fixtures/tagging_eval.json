@@ -1,0 +1,92 @@
+{
+ "about": "Synthetic tagging eval: scenes from a read-only audit of a real library, rebuilt as subtitles plus the replies a text and a vision model gave (or could give). No media, no model calls. Negatives must not get the occasion tag; positives must.",
+ "settings": {"search_closely": ["christmas", "halloween"], "auto_accept": 1.0},
+ "cases": [
+  {
+   "name": "BotFA: snowy battle on the frozen falls",
+   "film": "The Hobbit: The Battle of the Five Armies (2014)",
+   "tag": "christmas",
+   "expect": false,
+   "also": {"snow": true},
+   "scenes": [[0, 60], [60, 150], [150, 210]],
+   "lines": [[20, 23, "Ravenhill. Azog is up there."], [70, 73, "Hold the line!"], [160, 163, "Thorin! Thorin!"]],
+   "read": [{"start": 60, "end": 150, "tags": ["christmas", "battle"], "why": "a winter battle in the snow", "confidence": 0.5}],
+   "text_pass": [{"start": 60, "end": 150, "why": "cold, snowy winter scene", "confidence": 0.5}],
+   "look": {"tags": ["christmas", "snow", "battle"], "seen": ["snow", "snow on the ground", "a frozen waterfall", "a tree"], "confidence": 0.6}
+  },
+  {
+   "name": "BotFA: snowfall over Dale, nothing said",
+   "film": "The Hobbit: The Battle of the Five Armies (2014)",
+   "tag": "christmas",
+   "expect": false,
+   "scenes": [[0, 80], [80, 160]],
+   "lines": [[90, 93, "The people of Dale are freezing."]],
+   "read": [],
+   "look": {"tags": ["christmas", "snow"], "seen": ["snow falling", "snowy roofs", "fairy lights"], "confidence": 0.55}
+  },
+  {
+   "name": "The Hobbit: bats over the cliffs",
+   "film": "The Hobbit: The Battle of the Five Armies (2014)",
+   "tag": "halloween",
+   "expect": false,
+   "scenes": [[0, 50], [50, 120]],
+   "lines": [[55, 58, "Bats! Giant bats from Gundabad!"], [70, 73, "They're bred for one purpose: war."]],
+   "read": [{"start": 50, "end": 120, "tags": ["halloween", "monster"], "why": "giant bats at night", "confidence": 0.5}],
+   "text_pass": [{"start": 50, "end": 120, "why": "bats", "confidence": 0.5}],
+   "look": {"tags": ["halloween", "monster", "night"], "seen": ["bats", "black bats", "a cliff", "skeletons"], "confidence": 0.6}
+  },
+  {
+   "name": "PoA: Hagrid's pumpkin patch",
+   "film": "Harry Potter and the Prisoner of Azkaban (2004)",
+   "tag": "halloween",
+   "expect": false,
+   "scenes": [[0, 40], [40, 110], [110, 170]],
+   "lines": [[45, 48, "Hagrid's pumpkins are huge this year."], [120, 123, "The Hogsmeade trip is on Halloween."]],
+   "read": [{"start": 40, "end": 110, "tags": ["halloween"], "why": "pumpkins by Hagrid's hut", "confidence": 0.5}],
+   "text_pass": [{"start": 110, "end": 170, "why": "someone mentions Halloween", "confidence": 0.5}],
+   "look": {"tags": ["halloween"], "seen": ["pumpkins", "a pumpkin patch", "Hagrid's hut"], "confidence": 0.6}
+  },
+  {
+   "name": "CoS: snowy Privet Drive",
+   "film": "Harry Potter and the Chamber of Secrets (2002)",
+   "tag": "christmas",
+   "expect": false,
+   "scenes": [[0, 70], [70, 140]],
+   "lines": [[10, 13, "No presents this year, boy."], [75, 78, "Harry Potter must not go back to Hogwarts."]],
+   "read": [{"start": 0, "end": 70, "tags": ["christmas"], "why": "a snowy street and talk of presents", "confidence": 0.5}],
+   "look": {"tags": ["christmas", "snow"], "seen": ["snowy roofs", "snow on the ground", "a tree", "presents"], "confidence": 0.55}
+  },
+  {
+   "name": "SS: the Christmas feast",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": true,
+   "found_by": "dialogue",
+   "scenes": [[0, 60], [60, 140]],
+   "lines": [[65, 68, "Happy Christmas, Ron!"], [70, 73, "Happy Christmas, Harry."]],
+   "read": [{"start": 60, "end": 140, "tags": ["christmas"], "why": "Christmas morning and the feast", "confidence": 0.6}],
+   "look": {"tags": ["christmas"], "seen": ["Christmas trees", "wrapped presents", "a Christmas feast"], "confidence": 0.65}
+  },
+  {
+   "name": "GoF: the Yule Ball",
+   "film": "Harry Potter and the Goblet of Fire (2005)",
+   "tag": "christmas",
+   "expect": true,
+   "also": {"school-dance": true},
+   "scenes": [[0, 50], [50, 160]],
+   "lines": [[55, 58, "The Yule Ball has been a tradition of the Triwizard Tournament."], [60, 63, "On Christmas Eve we will gather in the Great Hall."]],
+   "read": [{"start": 50, "end": 160, "tags": ["school-dance", "christmas"], "why": "the Yule Ball on Christmas night", "confidence": 0.8}],
+   "look": {"tags": ["school-dance", "christmas", "dancing"], "seen": ["couples dancing in formal wear", "Christmas decorations", "Christmas trees"], "confidence": 0.85}
+  },
+  {
+   "name": "SS: jack-o'-lanterns at the Halloween feast",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "halloween",
+   "expect": true,
+   "scenes": [[0, 40], [40, 120]],
+   "lines": [[45, 48, "Troll! In the dungeon!"]],
+   "read": [{"start": 40, "end": 120, "tags": ["halloween"], "why": "the feast with floating pumpkins", "confidence": 0.8}],
+   "look": {"tags": ["halloween"], "seen": ["Jack-o-lanterns floating over the tables"], "confidence": 0.9}
+  }
+ ]
+}

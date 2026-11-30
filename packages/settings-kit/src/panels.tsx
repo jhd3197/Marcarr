@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { ConfirmDialog } from './dialogs.js';
 import { Field, SettingsCard, SettingsSection } from './Field.js';
 import { PathField, SecretField, UrlField, type UrlTestFn } from './fields.js';
@@ -207,7 +207,7 @@ export function MarcarrConnectionPanel({
   registerKey,
   onChange,
   onTest,
-  testing = false,
+  testing,
   result,
   status,
   modules = [],
@@ -226,6 +226,9 @@ export function MarcarrConnectionPanel({
   urlHint,
   apiKeyHint,
   registerKeyHint,
+  urlLabel = 'URL',
+  apiKeyLabel = 'API key',
+  registerKeyLabel = 'Register key',
 }: {
   url: string;
   apiKey: string;
@@ -249,6 +252,10 @@ export function MarcarrConnectionPanel({
   urlHint?: ReactNode;
   apiKeyHint?: ReactNode;
   registerKeyHint?: ReactNode;
+  /** Row labels. Defaults are URL, API key, and Register key. */
+  urlLabel?: ReactNode;
+  apiKeyLabel?: ReactNode;
+  registerKeyLabel?: ReactNode;
   /** Per-field overrides, combined with the panel-level flags (either one disables). */
   urlDisabled?: boolean;
   urlReadOnly?: boolean;
@@ -260,7 +267,7 @@ export function MarcarrConnectionPanel({
   return (
     <SettingsSection id="marcarr" title="Marcarr">
       <UrlField
-        label="URL"
+        label={urlLabel}
         id="msk-marcarr-url"
         value={url}
         placeholder="http://127.0.0.1:7470"
@@ -274,7 +281,7 @@ export function MarcarrConnectionPanel({
         readOnly={readOnly || urlReadOnly}
       />
       <SecretField
-        label="API key"
+        label={apiKeyLabel}
         id="msk-marcarr-key"
         value={apiKey}
         reset={reset}
@@ -285,7 +292,7 @@ export function MarcarrConnectionPanel({
       />
       {registerKey !== undefined ? (
         <SecretField
-          label="Register key"
+          label={registerKeyLabel}
           id="msk-marcarr-register"
           value={registerKey}
           reset={reset}
@@ -306,14 +313,25 @@ export function MarcarrConnectionPanel({
 export type AboutLink = {
   label: string;
   href: string;
+  /** Fires on click; the link still navigates unless the handler calls preventDefault. */
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 };
 
 export type AboutPanelProps = {
   version: ReactNode;
   /** Extra text on the Version row (for example “This is the version that’s running.”). */
   versionHint?: ReactNode;
+  /**
+   * Optional Uptime row, rendered after Version and before Updates.
+   * Omit it when the app has no uptime / started-at value.
+   */
+  uptime?: ReactNode;
+  /** Extra text on the Uptime row. */
+  uptimeHint?: ReactNode;
   /** Status or notes on the Updates row, next to Check. */
   updates?: ReactNode;
+  /** Extra text on the Updates row (for example when the last check ran). */
+  updatesHint?: ReactNode;
   /** Called when Check is clicked. Prefer this when the app has an updates API. */
   onCheckUpdates?: () => void | Promise<void>;
   /** If `onCheckUpdates` is omitted, Check is a link to this URL (for example GitHub Releases). */
@@ -334,13 +352,17 @@ export type AboutPanelProps = {
 };
 
 /**
- * The one About layout for Marcarr, FansCut, and Doblarr: Version, Updates
- * (with a Check button), Data folder, Logs, and Links / Support, in that order.
+ * The one About layout for Marcarr, FansCut, and Doblarr: Version, optional
+ * Uptime, Updates (with a Check button), Data folder, Logs, and Links /
+ * Support, in that order.
  */
 export function AboutPanel({
   version,
   versionHint,
+  uptime,
+  uptimeHint,
   updates,
+  updatesHint,
   onCheckUpdates,
   updatesHref,
   checkingUpdates = false,
@@ -386,16 +408,25 @@ export function AboutPanel({
           : version}
         {versionHint ? <span className="msk-hint">{versionHint}</span> : null}
       </Field>
+      {uptime != null && uptime !== '' ? (
+        <Field label="Uptime">
+          {typeof uptime === 'string' || typeof uptime === 'number'
+            ? <span className="msk-mono">{uptime}</span>
+            : uptime}
+          {uptimeHint ? <span className="msk-hint">{uptimeHint}</span> : null}
+        </Field>
+      ) : null}
       <Field label="Updates">
         {updates}
         {check}
+        {updatesHint ? <span className="msk-hint">{updatesHint}</span> : null}
       </Field>
       <PathField label="Data folder" value={dataFolder} onCopy={onCopyDataFolder} />
       {logsRow}
       {showLinks ? (
         <Field label="Links">
           {links.map((l) => (
-            <a key={`${l.label}:${l.href}`} href={l.href} target="_blank" rel="noreferrer" className="msk-btn msk-sm">{l.label}</a>
+            <a key={`${l.label}:${l.href}`} href={l.href} target="_blank" rel="noreferrer" className="msk-btn msk-sm" onClick={l.onClick}>{l.label}</a>
           ))}
           {support}
         </Field>

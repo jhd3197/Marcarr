@@ -3,6 +3,7 @@
 // it current with its heartbeat. Below it, the modules apps need: a costly one (tags)
 // waits for one click here, unless "Allow without asking" is on.
 import { useState } from 'react';
+import { ConfirmDialog } from '@marcarr/settings-kit';
 import { api } from '../../api/client';
 import type { ModuleInfo, RegisteredApp } from '../../api/types';
 import { css, Empty, ErrorBox, Loading, Switch } from '../../components/kit';
@@ -56,17 +57,16 @@ function Modules({ reloadApps }: { reloadApps: () => void }) {
   const mods = useApi(() => api.modules(), []);
   const settings = useApi(() => api.settings(), []);
   const [busy, setBusy] = useState('');
+  const [pending, setPending] = useState<null | { kind: 'allow'; module: ModuleInfo; app: string } | { kind: 'auto' }>(null);
   const asked = (mods.data || []).filter((m) => m.requested_by.length || m.approved_for.length);
   const auto = !!settings.data?.apps?.auto_approve_costly;
 
   const allow = async (m: ModuleInfo, app: string, on: boolean) => {
-    if (on && !window.confirm(`Let ${app} turn on ${m.module}? It uses your AI model and costs money, up to the monthly limit in Settings > AI.`)) return;
     setBusy(m.module + app);
     try { await api.approveModule(m.module, app, on); mods.reload(); reloadApps(); } catch (e) { toast(errText(e), true); }
     setBusy('');
   };
   const setAuto = async (on: boolean) => {
-    if (on && !window.confirm('Let every app turn on modules that cost AI money, without asking? The monthly AI limit still applies.')) return;
     setBusy('auto');
     try {
       const apps = settings.data?.apps;
@@ -89,7 +89,7 @@ function Modules({ reloadApps }: { reloadApps: () => void }) {
             <span style={css(pill + (m.state === 'on' ? ';color:var(--ok)' : m.state === 'needs_approval' || m.state === 'unavailable' || m.state === 'blocked' ? ';color:var(--warn)' : ''))}>{STATE[m.state]}</span>
             <span style={{ flex: '1 1 200px', fontSize: 12.5, color: 'var(--dim)' }}>{m.detail || (m.requested_by.length ? 'Needed by ' + m.requested_by.join(', ') : '')}</span>
             {m.waiting_for_approval.map((a) => (
-              <button key={a} type="button" className="btn sm" disabled={busy === m.module + a} onClick={() => allow(m, a, true)}>Allow for {a}</button>
+              <button key={a} type="button" className="btn sm" disabled={busy === m.module + a} onClick={() => setPending({ kind: 'allow', module: m, app: a })}>Allow for {a}</button>
             ))}
             {m.approved_for.map((a) => (
               <button key={a} type="button" className="btn sm" disabled={busy === m.module + a} onClick={() => allow(m, a, false)}>Stop for {a}</button>
@@ -100,10 +100,33 @@ function Modules({ reloadApps }: { reloadApps: () => void }) {
       <div className="fr">
         <span className="fl">Allow without asking</span>
         <div className="fc">
-          <Switch on={auto} label="Let apps turn on modules that cost AI money without asking" onChange={(v) => { if (busy !== 'auto') setAuto(v); }} />
+          <Switch on={auto} label="Let apps turn on modules that cost AI money without asking" onChange={(v) => { if (busy === 'auto') return; if (v) setPending({ kind: 'auto' }); else void setAuto(false); }} />
           <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>Modules that cost AI money (tags) turn on for any app. Off: each app waits for your OK. Free modules always turn on; turning a step off in Settings &gt; Analysis wins over every app.</span>
         </div>
       </div>
+      <ConfirmDialog
+        open={pending?.kind === 'allow'}
+        title={pending?.kind === 'allow' ? `Let ${pending.app} turn on ${pending.module.module}?` : 'Allow this module?'}
+        message="It uses your AI model and costs money, up to the monthly limit in Settings > AI."
+        confirmLabel="Allow"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending?.kind !== 'allow') { setPending(null); return; }
+          const { module, app } = pending;
+          setPending(null);
+          void allow(module, app, true);
+        }}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'auto'}
+        title="Let every app turn on modules that cost AI money, without asking?"
+        message="The monthly AI limit still applies."
+        confirmLabel="Allow without asking"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => { setPending(null); void setAuto(true); }}
+      />
     </div>
   );
 }

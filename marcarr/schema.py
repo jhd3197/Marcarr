@@ -375,4 +375,13 @@ def _v8() -> str:
     """
 
 
-MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8]
+def _v9() -> str:
+    """Which pass of the tags step proposed a tag ("dialogue", "look-add", "hear-hit",
+    "search-closely-dialogue", "search-closely-scene"). Rows from before stay "":
+    nothing recorded it then."""
+    return """
+        ALTER TABLE tags ADD COLUMN found_by TEXT NOT NULL DEFAULT '';
+    """
+
+
+MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9]

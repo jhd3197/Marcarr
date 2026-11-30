@@ -113,8 +113,12 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
         sheet = contact_sheet(v["path"], times=times, cols=cols, rows=rows, tile_height=tile_h)
         stats["looks"] += 1
         check = label_mod.look(cfg.ai, sheet, title, c, allowed, cast, signals)
+        proposed = set(c["tags"])
         keep = list(dict.fromkeys(check.tags))[: label_mod.MAX_KEEP]
         keep = [x for x in keep if x not in by_id or label_mod.cue_seen(by_id[x], check.seen)]
+        # the look may confirm an occasion, never add one: snow is not Christmas
+        keep = [x for x in keep if x in proposed or x not in by_id
+                or by_id[x]["family"] != label_mod.OCCASION]
         if not check.match or not keep:
             stats["turned_down"] += 1
             return
@@ -124,6 +128,7 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
             stats["turned_down"] += 1
             return
         conf = round((c["confidence"] + check.confidence) / 2, 2)
+        floor = cfg.tags.occasion_floor
         first = min(max(check.first_tile, 1), len(times)) - 1 if times else 0
         seen_at = round(max(a, min(b, times[first])), 2) if times else round(a, 2)
         # The look names who is on screen; the dialogue pass only who is talked about.
@@ -138,6 +143,12 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
             for when, w in hear.get(tag, []):
                 if a <= when < b:
                     heard.setdefault(w, round(when, 2))
+            said = any(a - label_mod.CUE_PAD <= when < b + label_mod.CUE_PAD
+                       for when, _ in hear.get(tag, []))
+            if tag in by_id and not label_mod.occasion_ok(by_id[tag], list(check.seen), said, conf, floor):
+                stats["turned_down"] += 1
+                continue
+            found_by = (c.get("found_by") or "dialogue") if tag in proposed else "look-add"
             # a matter of opinion, or the person's own tag: a person decides
             decides = by_id[tag]["family"] in views.SUBJECTIVE or by_id[tag].get("custom")
             sure = conf >= cfg.ai.auto_accept and not decides
@@ -147,7 +158,7 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
                                 evidence={"heard": [{"text": w, "at": at} for w, at in heard.items()],
                                           "seen": [{"text": w, "at": seen_at}
                                                    for w in dict.fromkeys(check.seen)]},
-                                summary=check.summary or c.get("why") or "")
+                                summary=check.summary or c.get("why") or "", found_by=found_by)
             stats["proposed" if status == "proposed" else "kept"] += 1
             if status == "proposed":
                 core.events.emit("tag.proposed", {"tag": views.Views(core).tag_view(row)})
@@ -175,7 +186,7 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
         x = by_id[tag]
         progress(0.75 + 0.15 * n / max(1, len(focus)), f"searching for {x['name']}")
         found = tagger.text_pass(cfg.ai, doc, title, tag, label_mod.focus_text(x), cast)
-        found = [{**c, "tags": [tag]} for c in found]
+        found = [{**c, "tags": [tag], "found_by": "search-closely-dialogue", "focus": tag} for c in found]
         found += label_mod.around_hits(doc, hits.get(tag, []), tag)
         for c in label_mod.merge(found):
             ctx.check()
@@ -185,7 +196,8 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
     if picked:
         rows = [{"start": r["start"], "end": r["end"], "tags": [r["tag"]]}
                 for r in store.tags(video=vid, status=["proposed", "accepted"])]
-        scenes = label_mod.scenes_to_look(doc, picked, rows)
+        # only the scenes around lines that name the tag: never every scene of the film
+        scenes = label_mod.scenes_to_look(doc, picked, rows, label_mod.cue_hits(doc, [by_id[x] for x in picked]))
         for i, c in enumerate(scenes):
             ctx.check()
             progress(0.9 + 0.1 * i / max(1, len(scenes)), f"looking closely {i + 1} of {len(scenes)}")

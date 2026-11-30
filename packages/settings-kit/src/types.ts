@@ -70,15 +70,50 @@ export const SECRET_MASK = '••••';
  * A mask (`••••` or any run of bullets) falls back to `savedSecret` only when
  * `draftUrl` equals `savedUrl`. If the URL changed, the stored key is not
  * sent to the new host (the function returns `""`). An empty draft means the
- * key was cleared. Any other draft is used as-is.
+ * key was cleared. Any other draft is used as-is. URL equality ignores a
+ * trailing slash and the case of the scheme and host.
  */
+/** Compare two URLs ignoring trailing slashes and the case of the scheme and host. */
+export function urlsMatch(a: string, b: string): boolean {
+  return normalizeUrl(a) === normalizeUrl(b);
+}
+
+export function normalizeUrl(s: string): string {
+  const raw = s.trim();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    const protocol = u.protocol.toLowerCase();
+    const host = u.hostname.toLowerCase();
+    const port = u.port ? `:${u.port}` : '';
+    let path = u.pathname || '/';
+    if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+    return `${protocol}//${host}${port}${path}${u.search}${u.hash}`;
+  } catch {
+    // Strip trailing slashes without a regex: /\/+$/ on uncontrolled input
+    // was flagged as a polynomial-time pattern (CodeQL js/polynomial-redos).
+    let trimmed = raw;
+    while (trimmed.endsWith('/')) trimmed = trimmed.slice(0, -1);
+    return trimmed || raw;
+  }
+}
+
+/** True when the value is a bullet mask (•••• or any run of •), not a real secret. */
+export function isSecretMask(s: string): boolean {
+  if (!s) return false;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '•') return false;
+  }
+  return true;
+}
+
 export function secretForTest(
   draftSecret: string,
   opts: { savedSecret?: string; draftUrl: string; savedUrl: string },
 ): string {
   if (!draftSecret) return '';
-  if (/^•+$/.test(draftSecret)) {
-    if (opts.draftUrl === opts.savedUrl) return opts.savedSecret ?? '';
+  if (isSecretMask(draftSecret)) {
+    if (urlsMatch(opts.draftUrl, opts.savedUrl)) return opts.savedSecret ?? '';
     return '';
   }
   return draftSecret;
