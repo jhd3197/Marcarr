@@ -9,7 +9,8 @@
 #           .app next to the tar on osx-*), ROOT_DIR / PROJECT_DIR (caller repo;
 #           default is the current directory, not this script's repo),
 #           CONFIG_PREFIX (default: PACKAGE_NAME uppercased), DEFAULT_PORT (7470),
-#           BUILD_JOBS (default 1 on musl, unset otherwise)
+#           BUILD_JOBS (default 1 on musl, unset otherwise),
+#           DATA_DIR_ENV (default: <PYTHON_MODULE upper>_DATA_DIR)
 set -euo pipefail
 
 file_sha256() {
@@ -47,8 +48,9 @@ CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '
 DEFAULT_PORT=${DEFAULT_PORT:-7470}
 BUILD_JOBS=${BUILD_JOBS:-}
 # DATA_DIR_ENV: env var the launcher sets for the data folder
-# (default <CONFIG_PREFIX>_DATA_DIR, e.g. DOBLARR_DATA_DIR).
-DATA_DIR_ENV=${DATA_DIR_ENV:-${CONFIG_PREFIX}_DATA_DIR}
+# (default <PYTHON_MODULE upper>_DATA_DIR, e.g. DOBLARR_DATA_DIR).
+MODULE_PREFIX=$(printf '%s' "$PYTHON_MODULE" | tr '[:lower:]-' '[:upper:]_')
+DATA_DIR_ENV=${DATA_DIR_ENV:-${MODULE_PREFIX}_DATA_DIR}
 case "$DATA_DIR_ENV" in
   [A-Za-z_]*) ;;
   *) echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1 ;;
@@ -206,12 +208,15 @@ if [ -d "\$HERE/lib" ]; then
   LD_LIBRARY_PATH="\$HERE/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
   export LD_LIBRARY_PATH
 fi
-# Prefer an already-set config; otherwise use a config folder next to this file.
+# Prefer already-set config / data-dir values; otherwise use a folder next to this file.
+# These are independent: a pre-set CONFIG must not skip exporting the data dir.
 if [ -z "\${${CONFIG_PREFIX}_CONFIG:-}" ]; then
   export ${CONFIG_PREFIX}_CONFIG="\$HERE/config/config.yaml"
-  export ${DATA_DIR_ENV}="\${${DATA_DIR_ENV}:-\$HERE/config/data}"
-  mkdir -p "\$HERE/config"
 fi
+if [ -z "\${${DATA_DIR_ENV}:-}" ]; then
+  export ${DATA_DIR_ENV}="\$HERE/config/data"
+fi
+mkdir -p "\$HERE/config"
 exec "\$HERE/python/bin/python" -I -m ${PYTHON_MODULE} "\$@"
 LAUNCH
   chmod +x "$cmd"

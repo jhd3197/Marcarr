@@ -77,3 +77,48 @@ def test_fixture_serves_health_ui_and_config(tmp_path: Path) -> None:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_fixture_honors_data_dir_env_alias(tmp_path: Path) -> None:
+    """The packaged smoke test sets data_dir_env: FIXTURE_DATA_HOME, not FIXTUREAPP_DATA_DIR."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    config = tmp_path / "config.yaml"
+    data = tmp_path / "home-data"
+    other = tmp_path / "default-data"
+    env = _env()
+    env["FIXTUREAPP_CONFIG"] = str(config)
+    env["FIXTURE_DATA_HOME"] = str(data)
+    env["FIXTUREAPP_DATA_DIR"] = str(other)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "fixtureapp", "serve", "--host", "127.0.0.1", "--port", str(port)],
+        cwd=FIXTURE,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        body = None
+        for _ in range(50):
+            if proc.poll() is not None:
+                err = proc.stderr.read().decode() if proc.stderr else ""
+                raise AssertionError(f"fixtureapp exited early: {err}")
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/fixture-health", timeout=1) as resp:
+                    body = json.loads(resp.read().decode())
+                break
+            except OSError:
+                time.sleep(0.1)
+        assert body is not None
+        assert body["data_dir"] == str(data)
+        assert data.is_dir()
+        assert not other.exists()
+        assert config.is_file()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()

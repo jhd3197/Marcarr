@@ -32,11 +32,60 @@ export type UseUnsavedGuardOptions = {
 };
 
 /**
- * Warns before unload when `when` is true. For in-app navigation, pass a
- * router-agnostic `blocker` and `onBlock`. This package does not depend on
- * react-router; see the README for a useBlocker adapter.
+ * A navigate-like function (react-router `navigate`, or any `(to, options?)`
+ * / history-delta wrapper). The kit does not depend on react-router.
  */
-export function useUnsavedGuard({ when, onBlock, blocker }: UseUnsavedGuardOptions) {
+export type NavigateLike = {
+  (to: number): void;
+  (to: unknown, options?: unknown): void;
+};
+
+export type WrapNavigate = <T extends NavigateLike>(navigate: T) => T;
+
+/**
+ * True when `to` stays on this page (search/hash only, including `?section=`).
+ * A history delta (`navigate(-1)`) is not same-page.
+ */
+export function isSamePageNavigation(to: unknown): boolean {
+  if (typeof to === 'number') return false;
+  if (typeof to === 'string') {
+    const s = to.trim();
+    if (s === '' || s.startsWith('?') || s.startsWith('#')) return true;
+    try {
+      const url = new URL(s, window.location.href);
+      return url.origin === window.location.origin && url.pathname === window.location.pathname;
+    } catch {
+      return false;
+    }
+  }
+  if (to && typeof to === 'object') {
+    const loc = to as { pathname?: string };
+    if (loc.pathname == null || loc.pathname === '') return true;
+    try {
+      const url = new URL(loc.pathname, window.location.href);
+      return url.origin === window.location.origin && url.pathname === window.location.pathname;
+    } catch {
+      return loc.pathname === window.location.pathname;
+    }
+  }
+  return false;
+}
+
+function callNavigate(navigate: NavigateLike, to: unknown, options?: unknown) {
+  if (typeof to === 'number') navigate(to);
+  else navigate(to, options);
+}
+
+/**
+ * Warns before unload when `when` is true. For in-app navigation, pass a
+ * router-agnostic `blocker` and `onBlock` (data routers / `useBlocker`).
+ * For a plain `BrowserRouter` (no `useBlocker`), wrap `useNavigate()` with
+ * the returned `wrapNavigate` so programmatic `navigate()` is also guarded.
+ * This package does not depend on react-router; see the README for adapters.
+ */
+export function useUnsavedGuard({ when, onBlock, blocker }: UseUnsavedGuardOptions): {
+  wrapNavigate: WrapNavigate;
+} {
   useEffect(() => {
     if (!when) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
@@ -59,6 +108,26 @@ export function useUnsavedGuard({ when, onBlock, blocker }: UseUnsavedGuardOptio
     };
     onBlockRef.current?.(tx);
   }, [blocker]);
+
+  const whenRef = useRef(when);
+  whenRef.current = when;
+
+  const wrapNavigate = useCallback<WrapNavigate>((navigate) => {
+    const guarded = ((to: unknown, options?: unknown) => {
+      if (!whenRef.current || isSamePageNavigation(to)) {
+        callNavigate(navigate, to, options);
+        return;
+      }
+      const tx: UnsavedGuardTransaction = {
+        proceed: () => callNavigate(navigate, to, options),
+        reset: () => {},
+      };
+      onBlockRef.current?.(tx);
+    }) as typeof navigate;
+    return guarded;
+  }, []);
+
+  return { wrapNavigate };
 }
 
 export type UseDraftOptions = {

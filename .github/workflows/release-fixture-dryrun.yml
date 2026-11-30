@@ -7,9 +7,16 @@ name: Release fixture dry run
 #
 # Manual only (workflow_dispatch). Not on pull_request or push, so everyday
 # CI is not duplicated. The full Marcarr matrix is the Release workflow.
+# simulate_dev_push (dry-run only) skips the standalone matrix and builds
+# the fixture image for linux/amd64 without pushing.
 
 on:
   workflow_dispatch:
+    inputs:
+      simulate_dev_push:
+        description: "Dry-run the docker-only dev-image path (fixture image built, not pushed). Default: full standalone matrix, no image."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,19 +36,28 @@ jobs:
       project_dir: tests/fixtures/release-app
       extras: ""
       publish_pypi: false
-      publish_ghcr: false
+      # publish_ghcr stays off unless simulate_dev_push, so a normal fixture
+      # dry run keeps the full standalone matrix and builds no image.
+      publish_ghcr: ${{ inputs.simulate_dev_push }}
       # Even if flipped, dry_run below must keep this from pushing.
       publish_dev_images: true
-      # Keep the full fixture matrix on dev too (a dev-image run would
-      # otherwise be docker-only, and the fixture publishes no image).
+      # Keep the full fixture matrix on dev too, unless simulate_dev_push
+      # (the reusable workflow then forces the docker-only path).
       dev_docker_only: false
+      simulate_dev_push: ${{ inputs.simulate_dev_push }}
+      dockerfile: tests/fixtures/release-app/Dockerfile
+      docker_platforms: linux/amd64
       dry_run: true
-      asset_branch: ${{ github.ref_name }}
+      # Long name on purpose: Inno Setup used to hit MAX_PATH.
+      asset_branch: feat-kit-0.1.4-pipeline-long-branch-name-for-inno-max-path
       health_path: /fixture-health
       ui_path: web
+      # "." used to produce ././package-lock.json for setup-node.
+      ui_package_dir: "."
       ui_dir: fixtureapp/static
-      # Non-npm UI build (no package.json): copy the static page into dist.
-      ui_build_command: 'mkdir -p "$UI_DIST" && cp index.html "$UI_DIST/index.html"'
+      # Static UI: copy the page into dist. cwd is ui_package_dir (the fixture
+      # root, "."), so take index.html from the UI folder, not cwd.
+      ui_build_command: 'mkdir -p "$UI_DIST" && cp "$(dirname "$UI_DIST")/index.html" "$UI_DIST/index.html"'
       data_dir_env: FIXTURE_DATA_HOME
       expected_config: true
       default_port: "8099"

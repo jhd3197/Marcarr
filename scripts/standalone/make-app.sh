@@ -28,9 +28,11 @@ ASSET_BRANCH=${ASSET_BRANCH:?}
 PLATFORM=${PLATFORM:?}
 OUT=${OUT:?}
 PACKAGE_NAME=${PACKAGE_NAME:?}
+PYTHON_MODULE=${PYTHON_MODULE:-$PACKAGE_NAME}
 CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
 DEFAULT_PORT=${DEFAULT_PORT:-7470}
-DATA_DIR_ENV=${DATA_DIR_ENV:-${CONFIG_PREFIX}_DATA_DIR}
+MODULE_PREFIX=$(printf '%s' "$PYTHON_MODULE" | tr '[:lower:]-' '[:upper:]_')
+DATA_DIR_ENV=${DATA_DIR_ENV:-${MODULE_PREFIX}_DATA_DIR}
 case "$DATA_DIR_ENV" in
   [A-Za-z_]*) ;;
   *) echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1 ;;
@@ -98,9 +100,11 @@ HERE=\$(CDPATH= cd -- "\$(dirname "\$0")/../Resources" && pwd)
 export PATH="\$HERE/ffmpeg:\$PATH"
 if [ -z "\${${CONFIG_PREFIX}_CONFIG:-}" ]; then
   export ${CONFIG_PREFIX}_CONFIG="\$HERE/config/config.yaml"
-  export ${DATA_DIR_ENV}="\${${DATA_DIR_ENV}:-\$HERE/config/data}"
-  mkdir -p "\$HERE/config"
 fi
+if [ -z "\${${DATA_DIR_ENV}:-}" ]; then
+  export ${DATA_DIR_ENV}="\$HERE/config/data"
+fi
+mkdir -p "\$HERE/config"
 # Open the UI once the server is likely up. The unsigned .app typically runs
 # without a terminal window.
 (sleep 4; open "http://127.0.0.1:${DEFAULT_PORT}") &

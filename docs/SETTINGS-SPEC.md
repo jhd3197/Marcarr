@@ -19,7 +19,9 @@ Every settings page is a `SettingsShell`:
   not. Warn before unload if there are unsaved changes. Also block in-app
   navigation (a link to another page in the app) with `useUnsavedGuard` and
   your router’s blocker; see the kit README for a react-router `useBlocker`
-  adapter. Do not block moving between `?section=` values on the settings page.
+  adapter. With a plain `BrowserRouter` (no data router / `useBlocker`), wrap
+  `useNavigate()` with `wrapNavigate` so programmatic `navigate()` is also
+  guarded. Do not block moving between `?section=` values on the settings page.
 - **Error slot:** pass load or save errors to `SettingsShell`’s `error` prop
   so they appear in the shell. A failed save keeps the draft dirty.
 
@@ -43,16 +45,16 @@ Use the kit field components, not a one-off row layout:
 | Kind | Component | Notes |
 | --- | --- | --- |
 | Label + control row | `Field` | 190px label, control on the right |
-| Text | `TextField` | `disabled` and `readOnly` mute the control (token colour, default cursor) |
-| Secret | `SecretField` | Masked as `••••` until Change / Set; Clear sets `""`. Clicking Change does not mark the draft dirty until a value is typed. A reload or Discard closes the editor. `disabled` / `readOnly` disable Change, Set and Clear. Labels accept a `ReactNode` (pass `aria-label` when the label is not a string) |
-| Number | `NumberField` | `disabled` and `readOnly` as on Text |
+| Text | `TextField` | `disabled` and `readOnly` mute the control (token colour, default cursor). Accepts `aria-label` |
+| Secret | `SecretField` | Masked as `••••` until Change / Set; Clear sets `""`. Cancel (once editing) restores the masked value and closes the editor. Clicking Change does not mark the draft dirty until a value is typed. A reload or Discard closes the editor. `disabled` / `readOnly` disable Change, Set, Clear and Cancel. Labels accept a `ReactNode`. Every field type accepts `aria-label` as its accessible name |
+| Number | `NumberField` | `disabled` and `readOnly` as on Text. Accepts `aria-label` |
 | Toggle | `ToggleField` | Pass `inline` for a switch with no label column (uses `label` / `aria-label`). `ToggleSwitch` is the same bare switch, and requires `aria-label` when no `label` is passed. Labels accept a `ReactNode` |
-| Select | `SelectField` | `disabled` and `readOnly` (read-only uses `disabled` on the native `<select>`) |
-| Path | `PathField` | Monospace; optional Copy path. `disabled` also disables Copy path. Omitting `onChange` is still display-only, as in 0.1.1 |
-| URL + test | `UrlField` | Test button and a green/red status. `onTest` is an app-supplied hook (not only Marcarr’s test endpoint) and may return `{ ok, text }` or `{ ok, message }`. `disabled` also disables Test |
+| Select | `SelectField` | `disabled` and `readOnly` (read-only uses `disabled` on the native `<select>`). Accepts `aria-label` |
+| Path | `PathField` | Monospace; optional Copy path. Optional `onTest` (same shape as `UrlField`) shows a Test button and status. `disabled` also disables Copy path and Test. Omitting `onChange` is still display-only, as in 0.1.1. Accepts `aria-label` |
+| URL + test | `UrlField` | Test button and a green/red status. `onTest` is an app-supplied hook (not only Marcarr’s test endpoint) and may return `{ ok, text }` or `{ ok, message }` for the field to render. `disabled` also disables Test. Pass `relatedKey` (for example the API key) so a hook-driven result is cleared when that value changes, not only when the URL changes. Accepts `aria-label` |
 | Two- or three-way choice | `Segmented` | Use this for **2–3** options |
 | Four or more choices | `SelectField` | Use a dropdown, not a segmented control, when there are **4 or more** options |
-| Multi-line / JSON | `TextAreaField` | Optional `json` mode validates, shows a parse error, and pretty-formats |
+| Multi-line / JSON | `TextAreaField` | Optional `json` mode validates, shows a parse error, and pretty-formats. Empty or whitespace-only text is valid (unset), not an error. Accepts `aria-label` |
 | Section heading | `SettingsSection` | |
 | Card | `SettingsCard` | |
 
@@ -82,7 +84,8 @@ The server distinguishes an unchanged secret from a cleared one:
 - **Discard** resets the draft to the last saved copy and closes any open
   secret editors. Leaving the page with a dirty draft triggers the browser's
   unload warning and should be blocked for in-app navigation
-  (`useUnsavedGuard`).
+  (`useUnsavedGuard`, including `wrapNavigate` when there is no data-router
+  blocker, and the built-in `UnsavedChangesDialog` Leave / Cancel prompt).
 - **Errors:** pass load and save errors to `SettingsShell`’s `error` slot. A
   failed save keeps the draft dirty and shows the server's message; nothing
   is half-applied on the page. `useDraft` does not reset when the loaded
@@ -93,11 +96,15 @@ The server distinguishes an unchanged secret from a cleared one:
   `SettingsShell` so the header shows the **Restart required** badge until the
   process restarts. Marcarr currently applies every field live and never shows
   the badge.
-- **Test connection** buttons (`UrlField`) test the draft value without
-  saving it. Pass your own `onTest` hook (a Radarr/Sonarr/Plex check, not
-  only Marcarr’s). Fall back to the stored secret when the draft is still
-  `••••`; if the user pressed Clear, test with an empty secret (do not put
-  the stored one back).
+- **Test connection** buttons (`UrlField`, and `PathField` when you pass
+  `onTest`) test the draft value without saving it. Pass your own `onTest`
+  hook (a Radarr/Sonarr/Plex check, or a folder check, not only Marcarr’s).
+  Fall back to the stored secret when the draft is still `••••` **only
+  if the URL equals the saved URL**. If the URL changed, do not send the
+  stored key to the new host (treat it as empty). If the user pressed
+  Clear, test with an empty secret (do not put the stored one back). The
+  kit’s `secretForTest(draftSecret, { savedSecret, draftUrl, savedUrl })`
+  helper implements this rule.
 
 ## Module status
 
@@ -141,7 +148,7 @@ section (for example do not call General “Preferences”, or Marcarr
 | 12 | `advanced` | Advanced | Defined slot **just before** Notifications / Backup / About. Doblarr’s Advanced section lives here (not at the end of the page). Omit the section if the app has no advanced settings. |
 | 13 | `notify` | Notifications | Webhooks and similar |
 | 14 | `backup` | Backup | Export/import, where the app has it. Immediately before About. |
-| 15 | `about` | About | **Every app, always last.** Version, links, update status, and a support / star prompt. Logs and the data folder may sit here too. |
+| 15 | `about` | About | **Every app, always last.** Rendered with `AboutPanel` only: Version, Updates (with Check), Data folder, Logs, Links / Support, in that order. |
 
 App-specific feature sections stay in a stable order inside slot 11:
 
@@ -158,26 +165,47 @@ App-specific feature sections stay in a stable order inside slot 11:
 
 The `AuthPanel` and `MarcarrConnectionPanel` components implement the Access
 and Marcarr sections. `AuthPanel` also accepts `children`, `extra`, `hint`
-and `adminHint`. Put Marcarr’s own API keys in Connected apps (`apps`),
+and `adminHint`. Renewing an admin key or revoking a key uses the kit’s
+`ConfirmDialog`, not `window.confirm()`. Put Marcarr’s own API keys in Connected apps (`apps`),
 which already exists; an `access` section is optional there.
 
 `MarcarrConnectionPanel` covers URL, API key, optional register key, Test,
-status, and module rows. Pass app-specific fields such as a register toggle,
-the app address, and a timeout as `children` or `extra`; they render inside
-the same section, after the module rows. Do not put those fields in a second
-card below the panel.
+status, and module rows. Pass custom hint text with `hint` (under the URL,
+or under every field whose per-field hint is unset), `urlHint`,
+`apiKeyHint`, and `registerKeyHint`. The Test hook (`onTest`) may return
+`{ ok, text }` or `{ ok, message }` for the panel to render; changing the
+API key also clears a hook-driven result. Pass app-specific fields such as
+a register toggle, the app address, and a timeout as `children` or `extra`;
+they render inside the same section, after the module rows. Do not put
+those fields in a second card below the panel. Env-locked or otherwise
+fixed values use per-field
+`urlDisabled` / `urlReadOnly`, `apiKeyDisabled` / `apiKeyReadOnly`, and
+`registerKeyDisabled` / `registerKeyReadOnly`, or panel-level `disabled` /
+`readOnly` to apply to every built-in field.
 
 **Connections vs Plex.** An app’s own Plex, Radarr or Sonarr server is a
 Connections row (or a Sources row in FansCut). The shared `plex` section is
 only Marcarr’s own Plex server. Naming a Doblarr or FansCut Plex URL
 section “Plex” would collide with that meaning.
 
-**About and Backup.** Every app ends with **About** (`about`): the running
-version, links (source, docs, releases), update status (a “Check for
-updates” control is enough), and a short support / star prompt (for example
-a “Star on GitHub” link). If the app can export or import a backup, a
-**Backup** (`backup`) section sits immediately before About. Do not fold
-About into Backup, and do not end the sidebar on Advanced.
+**About and Backup.** Every app ends with **About** (`about`), rendered
+with the kit’s `AboutPanel`. This is the only About layout for Marcarr,
+FansCut, and Doblarr. The rows, in this order, are:
+
+1. **Version** — the running version, plus an optional hint.
+2. **Updates** — status text and a **Check** control. Prefer
+   `onCheckUpdates` when the app has an updates API; otherwise pass
+   `updatesHref` (for example GitHub Releases) so Check is a link.
+3. **Data folder** — the data-directory path, with an optional Copy path
+   button.
+4. **Logs** — open / download buttons and/or a logs path.
+5. **Links / Support** — source, docs, and a short support / star prompt
+   (for example “Star on GitHub”). Do not invent a separate “Star the
+   repo” card or a different Support row.
+
+If the app can export or import a backup, a **Backup** (`backup`) section
+sits immediately before About. Do not fold About into Backup, and do not
+end the sidebar on Advanced.
 
 **Choices.** Use `Segmented` when a field has two or three options (theme,
 clock, language when there are only a few, a 1 / 2 / 4 concurrency
@@ -187,10 +215,9 @@ control). Use `SelectField` (a dropdown) when there are four or more.
 
 1. Depend on a tagged kit:  
    `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.3/marcarr-settings-kit-0.1.3.tgz`  
-   (The `settings-kit-v0.1.3` tag is cut as part of the Marcarr 0.3.3 release.
-   Until then, 0.1.1 / 0.1.2 remain the last published tarballs; this repo’s
-   UI uses the local `packages/settings-kit` folder. 0.1.3 is backward
-   compatible with both.)
+   (The last published tarball is `settings-kit-v0.1.3`, cut as part of the
+   Marcarr 0.3.3 release. 0.1.4 lives in this repo’s `packages/settings-kit`
+   folder and is backward compatible, but is not tagged yet.)
 2. Import `tokens.css` (or confirm the host already uses the same variables)
    and `settings.css`.
 3. Wrap the settings page in `SettingsShell`. Switch `?tab=` / hash

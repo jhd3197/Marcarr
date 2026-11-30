@@ -234,7 +234,10 @@ publishes to PyPI. Copy `.github/release.yml` (note categories) and the pull
 request template reminder about labels.
 
 The Windows launcher, installer name, Start Menu / desktop shortcuts, and
-install directory all come from `app_name` (for example `FansCut.bat`). An
+install directory all come from `app_name` (for example `FansCut.bat`). The
+installer is compiled from a short staging path (`C:\b` or `%RUNNER_TEMP%\b`)
+so long branch names and versions do not hit Windows' 260-character path
+limit; the finished file is then renamed to the full asset name. An
 explicit empty `extras` value means *no* extras (`pip install the.whl`), not
 `[all]`. `[all]` is only the default when the caller omits the input.
 
@@ -266,8 +269,13 @@ on:
       dry_run: ${{ github.event_name != 'push' }}
 ```
 
-Marcarr's own Release workflow has a `simulate_dev_push` dispatch checkbox that
-runs this path as a dry run on the current branch (image built, not pushed).
+Callers can dry-run that docker-only path from a feature branch without
+waiting for a push to `dev`: pass `simulate_dev_push: true` together with
+`dry_run: true` (and `publish_ghcr: true`). The reusable workflow treats
+the current ref as a dev-image run, builds the image, and never logs in or
+pushes. `simulate_dev_push` is dry-run only: a run with `dry_run: false`
+fails fast. Marcarr's Release and Release fixture dry-run workflows expose
+this as a dispatch checkbox.
 
 ### Copy-paste caller workflow
 
@@ -290,6 +298,10 @@ on:
         description: "Build and smoke-test standalone assets as artifacts. No tag, GitHub release, PyPI, or GHCR publish."
         type: boolean
         default: true
+      simulate_dev_push:
+        description: "Dry-run only: exercise the docker-only dev-image path on this branch (image built, not pushed)."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -321,6 +333,7 @@ jobs:
       # dev_branch: dev
       # dev_docker_only: true           # dev-image runs build only the image (skip standalone, SUMS, PyPI, release)
       dry_run: ${{ github.event_name != 'push' }}
+      simulate_dev_push: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
       asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
       # main_branch: main
       # require_verified_commit: true
@@ -363,11 +376,12 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `publish_pypi`, `publish_ghcr`, `dry_run` | inputs | what a tag push publishes; a dry run publishes nothing |
 | `publish_dev_images`, `dev_branch` | inputs | optional GHCR `dev` and `{next}.devN` tags from the dev branch; off by default, skipped on a dry run |
 | `dev_docker_only` | input | default true: a dev-image run builds/pushes only the container and skips standalone legs, SHA256SUMS, PyPI and the release; a dry run builds the image without pushing |
+| `simulate_dev_push` | input | dry-run only: treat this run as a docker-only dev-image build on the current branch (image built, never pushed). Fails if `dry_run` is false. |
 | `asset_branch` | input | branch segment of asset names (`main` for tag pushes) |
 | `health_path` | input | URL the smoke tests poll after starting the app (no fallback to `/api/v1/status`) |
 | `ui_path` | input | web UI folder built into the wheel (empty to skip). A directory without `package.json` but with `index.html` is copied as a static UI. |
 | `ui_dir` | input | destination inside the package (default `<python_module>/ui`) |
-| `npm_cache_dependency_path` | input | lockfiles for `setup-node` cache. Empty: use only paths that exist. |
+| `npm_cache_dependency_path` | input | lockfiles for `setup-node` cache. Empty: use only paths that exist, with `.` segments stripped so `ui_package_dir: "."` is valid. |
 | `project_dir` | input | subdirectory that contains the Python project (empty: repo root) |
 | `pipeline_ref` | input | Consistency check against the reusable workflow SHA (the default). Must match `uses:` unless `allow_pipeline_ref_override` is true, which skips the check but still runs scripts from the workflow SHA. |
 | `platforms` | input | comma-separated list of `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-arm64`, `osx-x64`, `win-x64`, or `all` |
@@ -375,9 +389,9 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `default_port` | input | port the packaged launcher and `.app` open (default 7470) |
 | `smoke_imports` | input | extra modules the smoke test imports (comma-separated) |
 | `ui_build_command` | input | shell command that builds the UI instead of `npm ci && npm run build`. Runs in `ui_package_dir` and must leave `<ui_path>/dist/index.html` (`$UI_DIST` points there). Lets an app with no `ui/package.json` drop its shim. |
-| `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. |
+| `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. Joined paths are normalized (`.` segments stripped), so `ui_package_dir: "."` becomes `package-lock.json`, not `././package-lock.json` (which `setup-node` rejects). |
 | `expected_config` | input | default `true`: the smoke tests (bash and PowerShell, as `EXPECT_CONFIG`) fail unless the app creates its config file at `$<PREFIX>_CONFIG`. `false` skips the check. |
-| `data_dir_env` | input | env var the launchers (`<app>`, `.bat`, `.app`) and the smoke tests set for the data folder (default `<PREFIX>_DATA_DIR`). An already-set value wins in the launcher. |
+| `data_dir_env` | input | env var the launchers (`<app>`, `.bat`, `.app`) and the smoke tests set for the data folder (default `<PYTHON_MODULE uppercased>_DATA_DIR`, e.g. `DOBLARR_DATA_DIR`). An already-set value wins, independently of whether the config path is already set. The smoke tests fail unless the app creates that folder, and if health JSON has `data_dir` it must match. |
 | `installer_app_id` | input | Inno Setup AppId (Marcarr default is the existing GUID; other apps get a stable id from `app_name`) |
 | `main_branch`, `require_verified_commit` | inputs | tag checks (defaults `main`, `true`) |
 | `pypi_environment` | input | GitHub environment holding `PYPI_TOKEN` (default `pypi`) |
