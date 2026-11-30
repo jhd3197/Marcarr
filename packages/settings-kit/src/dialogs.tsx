@@ -7,7 +7,7 @@ export type ConfirmDialogProps = {
   message?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  /** When true, the confirm button uses the primary/accent style. */
+  /** When true, the confirm button uses the danger style (`--kit-danger`), not the accent. */
   danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -20,7 +20,7 @@ export function ConfirmDialog({
   message,
   confirmLabel = 'OK',
   cancelLabel = 'Cancel',
-  danger: _danger = false,
+  danger = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -59,7 +59,7 @@ export function ConfirmDialog({
           <button
             ref={confirmRef}
             type="button"
-            className="msk-btn msk-pri"
+            className={danger ? "msk-btn msk-danger" : "msk-btn msk-pri"}
             onClick={onConfirm}
           >
             {confirmLabel}

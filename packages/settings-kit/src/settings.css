@@ -1,5 +1,26 @@
 /* Settings chrome and fields. Relies on the theme tokens in tokens.css
-   (or the same variables already set by the host app). */
+   (or the same variables already set by the host app).
+
+   Accent colours come from --kit-accent and friends, so a host can theme the
+   kit without a second hard-coded palette. The fallback chain keeps Marcarr's
+   yellow as the last default:
+     --kit-accent:          --accent, then --color-accent, then #f5d547
+     --kit-accent-hover:    --accent-h, then --color-accent-700, then the accent
+     --kit-accent-contrast: --ink, then --color-on-accent, then #171b20
+     --kit-accent-soft:     a translucent tint of --kit-accent
+     --kit-danger:          --bad, then --danger, then #f0706a
+   A host may set the --kit-* variables directly to override the chain.
+   Defined on the page and on the dialog backdrop, because ConfirmDialog is
+   often rendered beside SettingsShell rather than inside it. */
+.msk-page, .msk-dialog-backdrop {
+  --kit-accent: var(--accent, var(--color-accent, #f5d547));
+  --kit-accent-hover: var(--accent-h, var(--color-accent-700, var(--kit-accent)));
+  --kit-accent-contrast: var(--ink, var(--color-on-accent, #171b20));
+  --kit-accent-soft: color-mix(in srgb, var(--kit-accent) 28%, transparent);
+  --kit-danger: var(--bad, var(--danger, #f0706a));
+  --kit-danger-contrast: #fff;
+}
+
 .msk-page{display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;flex:1 1 auto;background:var(--bg);color:var(--text)}
 .msk-header{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding-bottom:16px}
 .msk-header h1{margin:0;flex:1 1 200px;font:700 30px/1.1 'Outfit','DM Sans',system-ui,sans-serif;text-wrap:balance}
@@ -21,7 +42,7 @@
 .msk-hint{color:var(--dim);font-size:13px}
 .msk-error{margin:0 0 16px;padding:10px 12px;border-radius:8px;border:1px solid var(--bad);background:var(--panel);color:var(--bad);font-size:13.5px}
 .msk-field-error{color:var(--bad);font-size:13px}
-.msk-textarea-wrap{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.msk-textarea-wrap{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:8px}
 .msk-textarea{width:100%;min-height:80px;height:auto;padding:8px 12px;line-height:1.45;resize:vertical;font:400 13px 'DM Sans',system-ui,sans-serif}
 .msk-textarea-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .msk-input,.msk-select{height:36px;box-sizing:border-box;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--well);color:var(--text);font:400 13px 'DM Sans',system-ui,sans-serif;max-width:100%}
@@ -38,13 +59,15 @@
 .msk-btn{height:36px;padding:0 15px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text);font:600 13px 'DM Sans',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;text-decoration:none;box-sizing:border-box}
 .msk-btn:hover{background:var(--hover)}
 .msk-btn.msk-sm{height:28px;padding:0 10px;font-size:12px}
-.msk-btn.msk-pri{background:var(--accent);border-color:var(--accent);color:var(--ink)}
-.msk-btn.msk-pri:hover{background:var(--accent-h)}
+.msk-btn.msk-pri{background:var(--kit-accent);border-color:var(--kit-accent);color:var(--kit-accent-contrast)}
+.msk-btn.msk-pri:hover{background:var(--kit-accent-hover)}
+.msk-btn.msk-danger{background:var(--kit-danger);border-color:var(--kit-danger);color:var(--kit-danger-contrast)}
+.msk-btn.msk-danger:hover{filter:brightness(1.08)}
 .msk-btn[disabled]{opacity:.5;cursor:default}
 .msk-toggle{flex:none;position:relative;width:34px;height:20px;padding:0;border:0;border-radius:10px;cursor:pointer;background:var(--border)}
 .msk-toggle i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--panel)}
-.msk-toggle[aria-checked="true"]{background:var(--accent)}
-.msk-toggle[aria-checked="true"] i{left:16px;background:var(--ink)}
+.msk-toggle[aria-checked="true"]{background:var(--kit-accent)}
+.msk-toggle[aria-checked="true"] i{left:16px;background:var(--kit-accent-contrast)}
 .msk-toggle[disabled],.msk-toggle[aria-readonly="true"]{opacity:.5;cursor:default}
 .msk-toggle-inline{display:inline-flex;align-items:center;gap:8px;flex:none}
 .msk-seg{display:inline-flex;padding:3px;border-radius:9px;background:var(--raised)}
@@ -63,18 +86,18 @@
 .msk-pill-off{background:var(--raised);color:var(--dim);border:1px solid var(--border)}
 .msk-pill-pending{background:var(--pending);color:var(--bg)}
 .msk-save{position:sticky;bottom:0;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0;margin-top:16px;background:var(--bg);border-top:1px solid var(--border);z-index:5}
-.msk-save-dirty{color:var(--warn);font-size:13px;font-weight:600}
+.msk-save-dirty{color:var(--kit-accent);font-size:13px;font-weight:600}
 .msk-mask{letter-spacing:.1em;font-family:'DM Mono',ui-monospace,monospace}
 .msk-field button:focus-visible,.msk-field a:focus-visible,.msk-field input:focus-visible,.msk-field select:focus-visible,
 .msk-nav button:focus-visible,.msk-save button:focus-visible,.msk-header button:focus-visible{
-  outline:2px solid var(--accent);outline-offset:2px
+  outline:2px solid var(--kit-accent);outline-offset:2px
 }
 @media (max-width:760px){
   .msk-header h1{font-size:24px}
   .msk-body{flex-direction:column;gap:12px}
   .msk-nav{flex:none;position:static;flex-direction:row;overflow-x:auto;width:100%;padding-bottom:4px;border-bottom:1px solid var(--border)}
   .msk-nav button{flex:none;height:42px;border-radius:0;border-bottom:3px solid transparent;margin-bottom:-1px}
-  .msk-nav button[aria-current="page"]{background:transparent;border-bottom-color:var(--accent)}
+  .msk-nav button[aria-current="page"]{background:transparent;border-bottom-color:var(--kit-accent)}
   .msk-label{flex-basis:100%}
 }
 .msk-dialog-backdrop{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -82,4 +105,4 @@
 .msk-dialog-title{margin:0 0 8px;font:600 18px/1.25 'Outfit','DM Sans',system-ui,sans-serif}
 .msk-dialog-body{margin:0 0 16px;color:var(--dim);font-size:13.5px;line-height:1.45}
 .msk-dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-.msk-dialog button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msk-dialog button:focus-visible{outline:2px solid var(--kit-accent);outline-offset:2px}
