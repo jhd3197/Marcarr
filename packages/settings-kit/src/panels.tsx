@@ -312,6 +312,13 @@ export type AboutPanelProps = {
   version: ReactNode;
   /** Extra text on the Version row (for example “This is the version that’s running.”). */
   versionHint?: ReactNode;
+  /**
+   * Optional Uptime row, rendered after Version and before Updates.
+   * Omit it when the app has no uptime / started-at value.
+   */
+  uptime?: ReactNode;
+  /** Extra text on the Uptime row. */
+  uptimeHint?: ReactNode;
   /** Status or notes on the Updates row, next to Check. */
   updates?: ReactNode;
   /** Called when Check is clicked. Prefer this when the app has an updates API. */
@@ -334,12 +341,15 @@ export type AboutPanelProps = {
 };
 
 /**
- * The one About layout for Marcarr, FansCut, and Doblarr: Version, Updates
- * (with a Check button), Data folder, Logs, and Links / Support, in that order.
+ * The one About layout for Marcarr, FansCut, and Doblarr: Version, optional
+ * Uptime, Updates (with a Check button), Data folder, Logs, and Links /
+ * Support, in that order.
  */
 export function AboutPanel({
   version,
   versionHint,
+  uptime,
+  uptimeHint,
   updates,
   onCheckUpdates,
   updatesHref,
@@ -386,6 +396,14 @@ export function AboutPanel({
           : version}
         {versionHint ? <span className="msk-hint">{versionHint}</span> : null}
       </Field>
+      {uptime != null && uptime !== '' ? (
+        <Field label="Uptime">
+          {typeof uptime === 'string' || typeof uptime === 'number'
+            ? <span className="msk-mono">{uptime}</span>
+            : uptime}
+          {uptimeHint ? <span className="msk-hint">{uptimeHint}</span> : null}
+        </Field>
+      ) : null}
       <Field label="Updates">
         {updates}
         {check}

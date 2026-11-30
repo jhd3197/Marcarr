@@ -735,6 +735,36 @@ describe('kit 0.1.4 Doblarr findings', () => {
     expect(screen.getByRole('link', { name: 'Star on GitHub' })).toBeTruthy();
   });
 
+  it('inserts an optional Uptime row after Version and omits it when unset', () => {
+    const { rerender } = render(
+      <AboutPanel
+        version="0.3.4"
+        uptime="3h 12m"
+        uptimeHint="Since the process started."
+        updatesHref="https://example.test/releases"
+        dataFolder="/var/marcarr"
+      />,
+    );
+    const about = screen.getByRole('region', { name: 'About' });
+    expect([...about.querySelectorAll('.msk-label')].map((el) => el.textContent)).toEqual(
+      ['Version', 'Uptime', 'Updates', 'Data folder'],
+    );
+    expect(screen.getByText('3h 12m')).toBeTruthy();
+    expect(screen.getByText('Since the process started.')).toBeTruthy();
+
+    rerender(
+      <AboutPanel
+        version="0.3.4"
+        updatesHref="https://example.test/releases"
+        dataFolder="/var/marcarr"
+      />,
+    );
+    expect([...about.querySelectorAll('.msk-label')].map((el) => el.textContent)).toEqual(
+      ['Version', 'Updates', 'Data folder'],
+    );
+    expect(screen.queryByText('3h 12m')).toBeNull();
+  });
+
   it('only falls back to the stored key when the URL equals the saved URL', () => {
     expect(secretForTest('••••', { savedSecret: 'stored', draftUrl: 'http://a', savedUrl: 'http://a' })).toBe('stored');
     expect(secretForTest('••••', { savedSecret: 'stored', draftUrl: 'http://b', savedUrl: 'http://a' })).toBe('');

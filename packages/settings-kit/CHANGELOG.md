@@ -3,7 +3,20 @@
 All notable changes to `@marcarr/settings-kit`. The package is versioned
 separately from Marcarr’s Python releases.
 
-## Unreleased
+## 0.1.5
+
+Backward compatible with 0.1.1–0.1.4. This version is bumped in `dev` but
+not tagged yet (`settings-kit-v0.1.5` will be cut with a later Marcarr
+release). Until then, depend on this folder or stay on 0.1.4.
+
+### Added
+
+- `AboutPanel` accepts an optional `uptime` (and `uptimeHint`) row,
+  rendered after Version and before Updates. The row is omitted when
+  `uptime` is unset, so existing apps stay unchanged. See
+  `docs/SETTINGS-SPEC.md`.
+
+### Fixed
 
 - `npm run build` copies CSS with a small Node script, so the kit builds on
   Windows (the old `cp src/*.css dist/` step failed in cmd.exe). The
@@ -11,9 +24,8 @@ separately from Marcarr’s Python releases.
 
 ## 0.1.4
 
-Backward compatible with 0.1.1–0.1.3. This version is bumped in `dev` but
-not tagged yet (`settings-kit-v0.1.4` will be cut with a later Marcarr
-release). Until then, depend on this folder or stay on 0.1.3.
+Backward compatible with 0.1.1–0.1.3. The `settings-kit-v0.1.4` tag is
+cut as part of the Marcarr 0.3.4 release.
 
 ### Added
 

@@ -1,6 +1,7 @@
 // Settings > Connected apps: API keys. A new key is shown once, with Copy.
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { ConfirmDialog } from '@marcarr/settings-kit';
 import { api } from '../../api/client';
 import type { ApiKey } from '../../api/types';
 import { css, Empty, ErrorBox, Loading } from '../../components/kit';
@@ -29,13 +30,15 @@ function color(name: string) {
 const isMcp = (k: ApiKey) => /mcp|assistant|claude/i.test(k.name);
 const pill = 'font-size:11px;padding:2px 7px;border-radius:10px;border:1px solid var(--border);color:var(--dim)';
 
+type Pending = { kind: 'admin' } | { kind: 'renew'; key: ApiKey } | { kind: 'remove'; key: ApiKey };
+
 export function Apps() {
   const toast = useToast();
   const keys = useApi(() => api.keys(), []);
   const auth = useApi(() => api.authState(), []);
   const [adminKey, setAdminKey] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const renewAdmin = async () => {
-    if (!window.confirm('Make a new admin key? The old one stops working and every other signed-in browser is signed out.')) return;
     setBusy('admin');
     try { setAdminKey((await api.renewAdminKey()).key); keys.reload(); } catch (e) { toast(errText(e), true); }
     setBusy('');
@@ -63,7 +66,6 @@ export function Apps() {
     setBusy('');
   };
   const renew = async (k: ApiKey) => {
-    if (!window.confirm(`Make a new key for ${k.name}? The old key stops working now.`)) return;
     setBusy('n' + k.id);
     try {
       const n = await api.renewKey(k.id);
@@ -73,7 +75,6 @@ export function Apps() {
     setBusy('');
   };
   const remove = async (k: ApiKey) => {
-    if (!window.confirm(`Remove ${k.name}? Its key stops working.`)) return;
     try {
       await api.deleteKey(k.id);
       keys.set((keys.data || []).filter((x) => x.id !== k.id));
@@ -97,7 +98,7 @@ export function Apps() {
             {auth.data?.trust_localhost ? 'This machine itself does not.' : 'This machine signs in too.'}
             {auth.data?.admin_from_env ? ' An admin key is also set by MARCARR_ADMIN_KEY.' : ''}
           </span>
-          <button type="button" className="btn sm" disabled={busy === 'admin'} onClick={renewAdmin}>New admin key</button>
+          <button type="button" className="btn sm" disabled={busy === 'admin'} onClick={() => setPending({ kind: 'admin' })}>New admin key</button>
           {auth.data?.signed_in ? <button type="button" className="btn sm ghost" onClick={signOut}>Sign out</button> : null}
         </div>
       </div>
@@ -151,8 +152,8 @@ export function Apps() {
                 <span style={{ display: 'inline-flex', gap: 4 }}>{k.scopes.map((c) => <span key={c} className="mono" style={css(pill)}>{c}</span>)}</span>
                 <span style={{ flex: '1 1 130px', fontSize: 12.5, color: 'var(--dim)' }}>{k.last_used ? 'Last called ' + ago(k.last_used) : 'Never called'}</span>
                 {shown ? <button type="button" className="btn sm" onClick={() => copy(shown)}>Copy key</button> : null}
-                <button type="button" className="btn sm" disabled={busy === 'n' + k.id} onClick={() => renew(k)}>New key</button>
-                <button type="button" className="btn sm ghost" onClick={() => remove(k)}>Remove</button>
+                <button type="button" className="btn sm" disabled={busy === 'n' + k.id} onClick={() => setPending({ kind: 'renew', key: k })}>New key</button>
+                <button type="button" className="btn sm ghost" onClick={() => setPending({ kind: 'remove', key: k })}>Remove</button>
               </div>
             </div>
             {shown ? (
@@ -165,6 +166,43 @@ export function Apps() {
           </div>
         );
       })}
+      <ConfirmDialog
+        open={pending?.kind === 'admin'}
+        title="Make a new admin key?"
+        message="The old one stops working and every other signed-in browser is signed out."
+        confirmLabel="Make new key"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => { setPending(null); void renewAdmin(); }}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'renew'}
+        title={pending?.kind === 'renew' ? `Make a new key for ${pending.key.name}?` : 'Make a new key?'}
+        message="The old key stops working now."
+        confirmLabel="Make new key"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending?.kind !== 'renew') { setPending(null); return; }
+          const { key } = pending;
+          setPending(null);
+          void renew(key);
+        }}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'remove'}
+        title={pending?.kind === 'remove' ? `Remove ${pending.key.name}?` : 'Remove this app?'}
+        message="Its key stops working."
+        confirmLabel="Remove"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending?.kind !== 'remove') { setPending(null); return; }
+          const { key } = pending;
+          setPending(null);
+          void remove(key);
+        }}
+      />
     </section>
   );
 }

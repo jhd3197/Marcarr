@@ -5,6 +5,15 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ## Unreleased
 
+### Changed
+
+- Settings uses the kit’s `UnsavedChangesDialog` (not `window.confirm`)
+  when leaving with unsaved changes, and `ConfirmDialog` for Connected
+  apps, Registered apps, and webhook confirmations.
+- `@marcarr/settings-kit` 0.1.5 (unreleased, not tagged): optional
+  `AboutPanel` Uptime row. See
+  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
+
 ### Fixed
 
 - Tags step: far fewer false Christmas and Halloween proposals. An audit of a
