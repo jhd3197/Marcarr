@@ -22,11 +22,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the web UI
         if: inputs.build-ui
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -40,12 +40,12 @@ jobs:
           mkdir -p marcarr/ui && cp -r ui/dist/. marcarr/ui/
       - name: Use the UI build from CI
         if: ${{ !inputs.build-ui }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ui-dist
           path: marcarr/ui
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -75,7 +75,7 @@ jobs:
           SMOKE_IMPORTS: marcarr.server,cv2,numpy,PIL,prompture
         run: ./scripts/windows/smoke.ps1 -Root "dist-win/Marcarr-$env:VERSION-windows-x64" -PythonModule marcarr -HealthPath /api/v1/health
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: marcarr-windows-x64
           path: |

@@ -32,6 +32,9 @@ jobs:
       publish_ghcr: false
       # Even if flipped, dry_run below must keep this from pushing.
       publish_dev_images: true
+      # Keep the full fixture matrix on dev too (a dev-image run would
+      # otherwise be docker-only, and the fixture publishes no image).
+      dev_docker_only: false
       dry_run: true
       asset_branch: ${{ github.ref_name }}
       health_path: /fixture-health
