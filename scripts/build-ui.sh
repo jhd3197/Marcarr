@@ -40,6 +40,9 @@ fi
 if [ -f "$PROJECT_DIR/packages/settings-kit/package.json" ]; then
   echo "Building @marcarr/settings-kit"
   (cd "$PROJECT_DIR/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
+  # Leave the built dist/, but drop the kit's own React so Vite resolves the
+  # app's copy. resolve.dedupe in ui/vite.config.ts is the other half of this.
+  rm -rf "$PROJECT_DIR/packages/settings-kit/node_modules"
 fi
 
 pkg_dir=$UI
@@ -84,4 +87,10 @@ elif [ -f "$UI/index.html" ]; then
 else
   echo "No package.json or index.html in $UI" >&2
   exit 1
+fi
+
+# Catch a doubled React in the Vite bundle (the v0.3.4 /settings crash).
+# Static UIs with no React are skipped by the checker.
+if [ -d "$UI/dist" ]; then
+  python3 "$SCRIPT_DIR/check-single-react.py" "$UI/dist"
 fi
