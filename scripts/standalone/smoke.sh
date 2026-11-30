@@ -5,7 +5,10 @@
 # Required env: TREE (path to the unpacked asset folder), PACKAGE_NAME, PYTHON_MODULE
 # Optional: PORT (default 7471), HEALTH_PATH (default /api/v1/health),
 #           SMOKE_IMPORTS (comma-separated extra modules), CHECK_UI (default 1),
-#           EXPECT_CONFIG (default 1), CONFIG_PREFIX (default: PACKAGE_NAME uppercased)
+#           EXPECT_CONFIG (default 1; 0/false skips the config-file check),
+#           CONFIG_PREFIX (default: PACKAGE_NAME uppercased),
+#           DATA_DIR_ENV (data folder env var, default <CONFIG_PREFIX>_DATA_DIR)
+# The server and CLI run with the extracted tree as the working directory.
 set -euo pipefail
 
 TREE=${TREE:?}
@@ -15,7 +18,16 @@ PORT=${PORT:-7471}
 HEALTH_PATH=${HEALTH_PATH:-/api/v1/health}
 CHECK_UI=${CHECK_UI:-1}
 EXPECT_CONFIG=${EXPECT_CONFIG:-1}
+case "$EXPECT_CONFIG" in false|False|no|0) EXPECT_CONFIG=0 ;; *) EXPECT_CONFIG=1 ;; esac
 CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
+DATA_DIR_ENV=${DATA_DIR_ENV:-${CONFIG_PREFIX}_DATA_DIR}
+case "$DATA_DIR_ENV" in
+  [A-Za-z_]*) ;;
+  *) echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1 ;;
+esac
+if printf '%s' "$DATA_DIR_ENV" | grep -q '[^A-Za-z0-9_]'; then
+  echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1
+fi
 TREE=$(CDPATH= cd -- "$TREE" && pwd)
 
 cmd="$TREE/$PACKAGE_NAME"
@@ -32,7 +44,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 config_file="$tmpdir/config.yaml"
 data_dir="$tmpdir/data"
 eval "export ${CONFIG_PREFIX}_CONFIG=\"\$config_file\""
-eval "export ${CONFIG_PREFIX}_DATA_DIR=\"\$data_dir\""
+eval "export ${DATA_DIR_ENV}=\"\$data_dir\""
 export PATH="$TREE/ffmpeg:$PATH"
 # The launchers also set this; the direct `python -I -c import` check below
 # needs it too, or musl trees fail with a missing libjpeg (etc.).
@@ -40,7 +52,8 @@ if [ -d "$TREE/lib" ]; then
   LD_LIBRARY_PATH="$TREE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   export LD_LIBRARY_PATH
 fi
-cd "$tmpdir"
+# Run from the extracted app folder, like a user who unpacked it.
+cd "$TREE"
 
 "$cmd" --version
 
@@ -86,6 +99,9 @@ if [ "$ok" != 1 ]; then
   exit 1
 fi
 echo "health: $(cat "$tmpdir/health.json")"
+if [ -d "$data_dir" ]; then
+  echo "data dir created via \$${DATA_DIR_ENV}: $data_dir"
+fi
 if [ "$CHECK_UI" = "1" ]; then
   page=$(curl -fsS "http://127.0.0.1:${PORT}/")
   if ! printf '%s' "$page" | grep -q 'id="root"'; then

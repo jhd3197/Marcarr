@@ -65,7 +65,8 @@ def test_fixture_serves_health_ui_and_config(tmp_path: Path) -> None:
                 break
             except OSError:
                 time.sleep(0.1)
-        assert body == {"ok": True, "version": "0.0.1"}
+        assert body["ok"] is True and body["version"] == "0.0.1"
+        assert body["data_dir"] == str(data)
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1) as resp:
             page = resp.read().decode()
         assert 'id="root"' in page

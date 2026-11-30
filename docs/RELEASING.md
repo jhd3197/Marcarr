@@ -180,8 +180,18 @@ OpenCV and ffmpeg.
 
 ## GHCR and PyPI
 
-Unchanged in spirit: a multi-arch (`linux/amd64,linux/arm64`) image is pushed
-to `ghcr.io/<owner>/<image>` as `X.Y.Z`, `X.Y`, `latest`, and the git SHA.
+A multi-arch (`linux/amd64,linux/arm64`) image is pushed to
+`ghcr.io/<owner>/<image>`. The tags are the same for every caller (Marcarr,
+FansCut, Doblarr):
+
+| Run | Tags |
+| --- | --- |
+| `vX.Y.Z` tag release | `latest`, `X.Y.Z`, `sha-<full 40-char commit SHA>`, and `X.Y` |
+| dev-image run (`publish_dev_images`) | `dev`, `{next}.devN`, `sha-<full SHA>` |
+
+`X.Y` is kept so existing Marcarr users pinned to `:0.3` keep getting patch
+releases; new deployments should prefer `X.Y.Z` or `latest`. Before 0.3.3 the
+SHA tag was the short `sha-abc1234` form; it is now the full SHA.
 Docker Hub is also pushed when `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` are
 set. The `pypi` environment and `PYPI_TOKEN` secret still upload the wheel and
 sdist. Both jobs are skipped on a dry run.
@@ -326,6 +336,10 @@ jobs:
       # default_port: "7470"             # launcher / .app advertise this port
       # smoke_imports: ""                # extra modules for the smoke import check, e.g. cv2,numpy
       # installer_app_id: ""             # Inno Setup AppId; empty is deterministic from app_name (Marcarr keeps its existing GUID)
+      # ui_build_command: ""             # e.g. 'npm --prefix .. run build:ui'; default npm ci && npm run build in ui_package_dir
+      # ui_package_dir: ""               # dir with package.json, relative to project_dir (default: ui_path)
+      # expected_config: true            # smoke test requires $<PREFIX>_CONFIG to be created (EXPECT_CONFIG)
+      # data_dir_env: ""                 # data folder env var for launchers + smoke, e.g. DOBLARR_DATA_DIR
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -360,6 +374,10 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `build_jobs` | input | musl compile job count (default 1) |
 | `default_port` | input | port the packaged launcher and `.app` open (default 7470) |
 | `smoke_imports` | input | extra modules the smoke test imports (comma-separated) |
+| `ui_build_command` | input | shell command that builds the UI instead of `npm ci && npm run build`. Runs in `ui_package_dir` and must leave `<ui_path>/dist/index.html` (`$UI_DIST` points there). Lets an app with no `ui/package.json` drop its shim. |
+| `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. |
+| `expected_config` | input | default `true`: the smoke tests (bash and PowerShell, as `EXPECT_CONFIG`) fail unless the app creates its config file at `$<PREFIX>_CONFIG`. `false` skips the check. |
+| `data_dir_env` | input | env var the launchers (`<app>`, `.bat`, `.app`) and the smoke tests set for the data folder (default `<PREFIX>_DATA_DIR`). An already-set value wins in the launcher. |
 | `installer_app_id` | input | Inno Setup AppId (Marcarr default is the existing GUID; other apps get a stable id from `app_name`) |
 | `main_branch`, `require_verified_commit` | inputs | tag checks (defaults `main`, `true`) |
 | `pypi_environment` | input | GitHub environment holding `PYPI_TOKEN` (default `pypi`) |
@@ -371,7 +389,30 @@ Scripts that used to hardcode Marcarr (`python -m marcarr`, `[all]`,
 `/api/v1/status`, `Marcarr.bat`) now read `PYTHON_MODULE`, `EXTRAS`,
 `HEALTH_PATH`, `APP_NAME`, and friends from the workflow inputs. Config
 environment variables use the uppercased package name (`FANSCUT_CONFIG`,
-`MARCARR_CONFIG`, `DOBLARR_CONFIG`).
+`MARCARR_CONFIG`, `DOBLARR_CONFIG`). The smoke tests run with the extracted
+app folder as the working directory (bash `cd`, PowerShell `Set-Location` and
+`Start-Process -WorkingDirectory`), so relative config paths resolve as they
+would for a user who unpacked the download.
+
+### Do not let Dependabot bump the pin
+
+Dependabot's `github-actions` ecosystem also updates reusable-workflow `uses:`
+refs. A bump of `release-reusable.yml@<sha>` would not update `pipeline_ref`
+(the drift check then fails), and it pulls in an untested pipeline. Move the
+pin by hand, after a green dry run. In the app's `.github/dependabot.yml`:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Bumped by hand after a dry run (see Marcarr docs/RELEASING.md).
+      - dependency-name: jhd3197/marcarr/.github/workflows/release-reusable.yml
+      - dependency-name: jhd3197/marcarr/*
+```
 
 ## Side tags
 

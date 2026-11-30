@@ -37,6 +37,10 @@ jobs:
       health_path: /fixture-health
       ui_path: web
       ui_dir: fixtureapp/static
+      # Non-npm UI build (no package.json): copy the static page into dist.
+      ui_build_command: 'mkdir -p "$UI_DIST" && cp index.html "$UI_DIST/index.html"'
+      data_dir_env: FIXTURE_DATA_HOME
+      expected_config: true
       default_port: "8099"
       smoke_imports: ""
       # Subset: one gnu, one musl (no OpenCV, should stay fast), Windows, macOS.
