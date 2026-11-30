@@ -92,6 +92,13 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.3).
   reports what it bundled; the musl smoke test also puts `TREE/lib` on
   `LD_LIBRARY_PATH` before a direct `import cv2`.
 
+### Dependencies
+
+- GitHub Actions bumped to current majors (`actions/checkout` 7, `setup-python` 7,
+  `setup-node` 7, `upload-artifact` 7, `download-artifact` 8, docker `setup-buildx` 4,
+  `build-push` 7, `setup-qemu` 4), including the reusable release workflow.
+- Docker build stage on `node:25-slim`; UI `jsdom` 31 and minor/patch updates (`d3-force`).
+
 ## 0.3.2
 
 A real bug is fixed: writing a file no longer briefly sets the process umask to 0, which
