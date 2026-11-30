@@ -5,24 +5,35 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ## Unreleased
 
+## 0.3.6
+
+Settings-page confirm dialogs (#76), fewer false Christmas and Halloween
+tags (#77), and settings kit 0.1.5 with a themeable accent and Doblarr's
+kit gaps (#80). Database migration 9 adds a `found_by` column on tags
+(existing rows stay valid). Upgrade with `pip install -U "marcarr[all]"`
+or pull the new image. The shared settings kit ships separately as
+`@marcarr/settings-kit` 0.1.5.
+
+- `__version__` is `0.3.6`.
+
 ### Changed
 
 - Settings uses the kit’s `UnsavedChangesDialog` (not `window.confirm`)
   when leaving with unsaved changes, and `ConfirmDialog` for Connected
-  apps, Registered apps, and webhook confirmations.
-- `@marcarr/settings-kit` 0.1.5 (unreleased, not tagged): themeable
-  accent (`--kit-accent` and friends, falling back to the host accent
-  then Marcarr yellow); optional `AboutPanel` Uptime row and
-  `updatesHint`; `AboutLink` `onClick`; custom connection-panel labels;
-  `ConfirmDialog` honours `danger`. See
-  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
+  apps, Registered apps, and webhook confirmations (#76).
+- `@marcarr/settings-kit` 0.1.5: themeable accent (`--kit-accent` and
+  friends, falling back to the host accent then Marcarr yellow); optional
+  `AboutPanel` Uptime row and `updatesHint`; `AboutLink` `onClick`; custom
+  connection-panel labels; `ConfirmDialog` honours `danger`. See
+  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md)
+  (#76, #80).
 
 ### Fixed
 
 - Tags step: far fewer false Christmas and Halloween proposals. An audit of a
   real library found Christmas proposed on snow alone (8 times in one
   snowy-battle film), Halloween on bats and a pumpkin patch, all at 0.47-0.60
-  confidence.
+  confidence (#77).
   - The occasion cues are stricter. Snow is no longer a Christmas cue, and bats,
     bare pumpkins, black cats, cobwebs and witch hats are no longer Halloween
     cues. Bare "presents", "Santa" and "carol" are no longer heard as Christmas.
@@ -56,11 +67,11 @@ before 1.0 a minor version (0.x.0) may break things.
   `dialogue`, `look-add`, `hear-hit`, `search-closely-dialogue` or
   `search-closely-scene`. The value is in the tag API and `tag.proposed`
   events. Database migration 9 adds the column with a default of `""`, so
-  older rows and tags added by people or apps read as `""`.
+  older rows and tags added by people or apps read as `""` (#77).
 - A tagging eval (`tests/fixtures/tagging_eval.json`) of synthetic cases with
   mocked model replies, run in CI with no media and no model calls. The
   audit's false positives are negatives, and true Christmas, Yule Ball and
-  jack-o'-lantern scenes are positives.
+  jack-o'-lantern scenes are positives (#77).
 
 ## 0.3.5
 
