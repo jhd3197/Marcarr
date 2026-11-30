@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Field } from './Field.js';
-import { type TestConnectionResult, type UrlTestResult } from './types.js';
-
-const MASK = /^•+$/;
+import { isSecretMask, type TestConnectionResult, type UrlTestResult } from './types.js';
 
 type FieldState = {
   disabled?: boolean;
@@ -102,9 +100,9 @@ export function SecretField({
   useEffect(() => {
     if (!editing) originRef.current = value;
   }, [value, editing]);
-  const masked = !value || MASK.test(value);
+  const masked = !value || isSecretMask(value);
   const locked = !!(disabled || readOnly);
-  const showLocal = editing && (!originRef.current || MASK.test(originRef.current));
+  const showLocal = editing && (!originRef.current || isSecretMask(originRef.current));
   const showClear = !locked && (editing ? !!(originRef.current) : !!(value));
 
   const beginEdit = () => {

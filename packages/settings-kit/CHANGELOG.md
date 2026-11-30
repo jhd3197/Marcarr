@@ -36,6 +36,11 @@ cut as part of the Marcarr 0.3.6 release.
 
 ### Fixed
 
+- `normalizeUrl` trims trailing slashes with a loop instead of `/\/+$/`,
+  so a long run of slashes cannot trip a regex-complexity alert. Behaviour
+  for valid URLs, invalid URLs, and an all-slash string (`|| raw`) is
+  unchanged. Bullet-mask detection (`isSecretMask`) also no longer uses a
+  regular expression.
 - `npm run build` copies CSS with a small Node script, so the kit builds on
   Windows (the old `cp src/*.css dist/` step failed in cmd.exe). The
   published 0.1.4 tarball already contains `dist/` and is unchanged.

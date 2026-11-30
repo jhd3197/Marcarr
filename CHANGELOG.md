@@ -30,6 +30,10 @@ or pull the new image. The shared settings kit ships separately as
 
 ### Fixed
 
+- Settings kit `normalizeUrl` trims trailing slashes with a loop instead of
+  a regular expression, closing a CodeQL alert (`js/polynomial-redos`) on
+  uncontrolled input. A long run of slashes is handled the same way as
+  before (an all-slash string still returns the original).
 - Tags step: far fewer false Christmas and Halloween proposals. An audit of a
   real library found Christmas proposed on snow alone (8 times in one
   snowy-battle film), Halloween on bats and a pumpkin patch, all at 0.47-0.60
