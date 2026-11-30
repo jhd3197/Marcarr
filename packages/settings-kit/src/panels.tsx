@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Field, SettingsCard, SettingsSection } from './Field';
-import { SecretField, UrlField } from './fields';
-import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnectionResult } from './types';
+import { Field, SettingsCard, SettingsSection } from './Field.js';
+import { SecretField, UrlField } from './fields.js';
+import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnectionResult } from './types.js';
 
 const PILL: Record<ModuleRunStatus, string> = {
   effective: 'msk-pill msk-pill-effective',
   on: 'msk-pill msk-pill-on',
+  pending: 'msk-pill msk-pill-pending',
   blocked: 'msk-pill msk-pill-blocked',
   degraded: 'msk-pill msk-pill-degraded',
   off: 'msk-pill msk-pill-off',
@@ -14,6 +15,7 @@ const PILL: Record<ModuleRunStatus, string> = {
 const PILL_LABEL: Record<ModuleRunStatus, string> = {
   effective: 'Effective',
   on: 'On',
+  pending: 'Pending',
   blocked: 'Blocked',
   degraded: 'Degraded',
   off: 'Off',
@@ -40,6 +42,10 @@ export function AuthPanel({
   onCreateKey,
   onRevokeKey,
   description,
+  hint,
+  adminHint,
+  extra,
+  children,
 }: {
   adminSet?: boolean;
   adminFromEnv?: boolean;
@@ -50,6 +56,13 @@ export function AuthPanel({
   onCreateKey?: (name: string, scopes: string[]) => Promise<{ key: string; id: string }>;
   onRevokeKey?: (id: string) => Promise<void>;
   description?: ReactNode;
+  /** Extra hint under the description, or as the description when that is omitted. */
+  hint?: ReactNode;
+  /** Hint on the admin-key row. */
+  adminHint?: ReactNode;
+  /** App-specific rows rendered inside the section, after the key list. */
+  extra?: ReactNode;
+  children?: ReactNode;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState<string | null>(null);
@@ -91,7 +104,8 @@ export function AuthPanel({
   return (
     <SettingsSection id="access" title="Access">
       {description ? <p className="msk-hint">{description}</p> : null}
-      <Field label="Admin key">
+      {hint ? <p className="msk-hint">{hint}</p> : null}
+      <Field label="Admin key" hint={adminHint}>
         <span className="msk-hint">
           {adminSet ? 'An admin key is set.' : 'No admin key yet.'}
           {adminFromEnv ? ' It is also set by the environment.' : ''}
@@ -159,6 +173,8 @@ export function AuthPanel({
         </Field>
       ))}
       {error ? <p style={{ color: 'var(--bad)', fontSize: 13 }}>{error}</p> : null}
+      {extra}
+      {children}
     </SettingsSection>
   );
 }
@@ -174,6 +190,8 @@ export function MarcarrConnectionPanel({
   status,
   modules = [],
   reset = 0,
+  extra,
+  children,
 }: {
   url: string;
   apiKey: string;
@@ -185,6 +203,9 @@ export function MarcarrConnectionPanel({
   status?: ReactNode;
   modules?: ModuleRow[];
   reset?: number;
+  /** App-specific fields (register toggle, app address, timeout) rendered inside the section. */
+  extra?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <SettingsSection id="marcarr" title="Marcarr">
@@ -217,6 +238,8 @@ export function MarcarrConnectionPanel({
       ) : null}
       {status ? <Field label="Status">{typeof status === 'string' ? <span className="msk-hint">{status}</span> : status}</Field> : null}
       {modules.map((m) => <ModuleStatusRow key={m.name} {...m} />)}
+      {extra}
+      {children}
     </SettingsSection>
   );
 }

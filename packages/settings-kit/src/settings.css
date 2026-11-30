@@ -1,6 +1,6 @@
 /* Settings chrome and fields. Relies on the theme tokens in tokens.css
    (or the same variables already set by the host app). */
-.msk-page{display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;flex:1 1 auto}
+.msk-page{display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;flex:1 1 auto;background:var(--bg);color:var(--text)}
 .msk-header{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding-bottom:16px}
 .msk-header h1{margin:0;flex:1 1 200px;font:700 30px/1.1 'Outfit','DM Sans',system-ui,sans-serif;text-wrap:balance}
 .msk-badge{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;background:var(--warn);color:#fff;font:600 11.5px 'DM Sans',system-ui,sans-serif;letter-spacing:.02em}
@@ -11,6 +11,7 @@
 .msk-nav button[aria-current="page"]{background:var(--raised);color:var(--text);font-weight:700}
 .msk-main{flex:1 1 0;min-width:0;max-width:860px}
 .msk-section{margin:0}
+.msk-section + .msk-section{margin-top:34px}
 .msk-section > h2, .msk-sh{margin:0 0 4px;padding-bottom:10px;border-bottom:1px solid var(--border);font:600 20px/1.2 'Outfit','DM Sans',system-ui,sans-serif}
 .msk-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 16px;margin:14px 0}
 .msk-field{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;min-height:36px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -18,10 +19,22 @@
 .msk-label{flex:0 0 190px;font-weight:600;font-size:13.5px}
 .msk-control{flex:1 1 220px;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .msk-hint{color:var(--dim);font-size:13px}
+.msk-error{margin:0 0 16px;padding:10px 12px;border-radius:8px;border:1px solid var(--bad);background:var(--panel);color:var(--bad);font-size:13.5px}
+.msk-field-error{color:var(--bad);font-size:13px}
+.msk-textarea-wrap{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.msk-textarea{width:100%;min-height:80px;height:auto;padding:8px 12px;line-height:1.45;resize:vertical;font:400 13px 'DM Sans',system-ui,sans-serif}
+.msk-textarea-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .msk-input,.msk-select{height:36px;box-sizing:border-box;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--well);color:var(--text);font:400 13px 'DM Sans',system-ui,sans-serif;max-width:100%}
 .msk-input{width:100%}
 .msk-input.msk-mono,.msk-select.msk-mono,.msk-mono{font-family:'DM Mono',ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
 .msk-input::placeholder{color:var(--faint)}
+.msk-input:disabled,.msk-select:disabled,.msk-input[readonly],.msk-select[readonly],
+.msk-field.is-disabled .msk-input,.msk-field.is-disabled .msk-select,
+.msk-field.is-readonly .msk-input,.msk-field.is-readonly .msk-select{
+  color:var(--dim);background:var(--raised);cursor:default
+}
+.msk-field.is-disabled,.msk-field.is-disabled .msk-label,.msk-field.is-disabled .msk-hint{color:var(--dim)}
+.msk-field.is-disabled .msk-mask{color:var(--faint)}
 .msk-btn{height:36px;padding:0 15px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text);font:600 13px 'DM Sans',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;text-decoration:none;box-sizing:border-box}
 .msk-btn:hover{background:var(--hover)}
 .msk-btn.msk-sm{height:28px;padding:0 10px;font-size:12px}
@@ -32,6 +45,8 @@
 .msk-toggle i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--panel)}
 .msk-toggle[aria-checked="true"]{background:var(--accent)}
 .msk-toggle[aria-checked="true"] i{left:16px;background:var(--ink)}
+.msk-toggle[disabled],.msk-toggle[aria-readonly="true"]{opacity:.5;cursor:default}
+.msk-toggle-inline{display:inline-flex;align-items:center;gap:8px;flex:none}
 .msk-seg{display:inline-flex;padding:3px;border-radius:9px;background:var(--raised)}
 .msk-seg button{height:28px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--dim);font:600 12.5px 'DM Sans',sans-serif;cursor:pointer}
 .msk-seg button[aria-pressed="true"]{background:var(--panel);color:var(--text)}
@@ -46,6 +61,7 @@
 .msk-pill-blocked{background:var(--bad);color:#fff}
 .msk-pill-degraded{background:var(--warn);color:#fff}
 .msk-pill-off{background:var(--raised);color:var(--dim);border:1px solid var(--border)}
+.msk-pill-pending{background:var(--pending);color:var(--bg)}
 .msk-save{position:sticky;bottom:0;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0;margin-top:16px;background:var(--bg);border-top:1px solid var(--border);z-index:5}
 .msk-save-dirty{color:var(--warn);font-size:13px;font-weight:600}
 .msk-mask{letter-spacing:.1em;font-family:'DM Mono',ui-monospace,monospace}
