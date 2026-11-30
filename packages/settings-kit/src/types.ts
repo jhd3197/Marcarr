@@ -63,3 +63,23 @@ export type SettingsShellProps = {
 
 /** The mask Marcarr's settings API uses for an unchanged stored secret. */
 export const SECRET_MASK = '••••';
+
+/**
+ * Resolve a masked secret for a test or save.
+ *
+ * A mask (`••••` or any run of bullets) falls back to `savedSecret` only when
+ * `draftUrl` equals `savedUrl`. If the URL changed, the stored key is not
+ * sent to the new host (the function returns `""`). An empty draft means the
+ * key was cleared. Any other draft is used as-is.
+ */
+export function secretForTest(
+  draftSecret: string,
+  opts: { savedSecret?: string; draftUrl: string; savedUrl: string },
+): string {
+  if (!draftSecret) return '';
+  if (/^•+$/.test(draftSecret)) {
+    if (opts.draftUrl === opts.savedUrl) return opts.savedSecret ?? '';
+    return '';
+  }
+  return draftSecret;
+}

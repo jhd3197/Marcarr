@@ -103,12 +103,15 @@ jobs:
       dockerfile: tests/fixtures/release-app/Dockerfile
       docker_platforms: linux/amd64
       dry_run: true
-      asset_branch: ${{ github.ref_name }}
+      # Long name on purpose: Inno Setup used to hit MAX_PATH.
+      asset_branch: feat-kit-0.1.4-pipeline-long-branch-name-for-inno-max-path
       health_path: /fixture-health
       ui_path: web
+      ui_package_dir: "."
       ui_dir: fixtureapp/static
-      # Non-npm UI build (no package.json): copy the static page into dist.
-      ui_build_command: 'mkdir -p "$UI_DIST" && cp index.html "$UI_DIST/index.html"'
+      # Static UI: copy the page into dist. cwd is ui_package_dir (the fixture
+      # root, "."), so take index.html from the UI folder, not cwd.
+      ui_build_command: 'mkdir -p "$UI_DIST" && cp "$(dirname "$UI_DIST")/index.html" "$UI_DIST/index.html"'
       data_dir_env: FIXTURE_DATA_HOME
       expected_config: true
       default_port: "8099"

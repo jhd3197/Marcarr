@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
+import { ConfirmDialog } from './dialogs.js';
 import { Field, SettingsCard, SettingsSection } from './Field.js';
-import { SecretField, UrlField } from './fields.js';
+import { PathField, SecretField, UrlField, type UrlTestFn } from './fields.js';
 import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnectionResult } from './types.js';
 
 const PILL: Record<ModuleRunStatus, string> = {
@@ -70,10 +71,10 @@ export function AuthPanel({
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<null | { kind: 'admin' } | { kind: 'revoke'; id: string; name: string }>(null);
 
   const renew = async () => {
     if (!onRenewAdminKey) return;
-    if (!window.confirm('Make a new admin key? The old one stops working and every other signed-in browser is signed out.')) return;
     setBusy('admin');
     setError(null);
     try {
@@ -111,7 +112,7 @@ export function AuthPanel({
           {adminFromEnv ? ' It is also set by the environment.' : ''}
         </span>
         {onRenewAdminKey ? (
-          <button type="button" className="msk-btn msk-sm" disabled={busy === 'admin'} onClick={() => void renew()}>
+          <button type="button" className="msk-btn msk-sm" disabled={busy === 'admin'} onClick={() => setPending({ kind: 'admin' })}>
             {busy === 'admin' ? 'Working…' : 'New admin key'}
           </button>
         ) : null}
@@ -161,11 +162,7 @@ export function AuthPanel({
               type="button"
               className="msk-btn msk-sm"
               disabled={busy === k.id}
-              onClick={() => {
-                if (!window.confirm(`Revoke “${k.name}”?`)) return;
-                setBusy(k.id);
-                void onRevokeKey(k.id).catch((e) => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(null));
-              }}
+              onClick={() => setPending({ kind: 'revoke', id: k.id, name: k.name })}
             >
               Revoke
             </button>
@@ -175,6 +172,31 @@ export function AuthPanel({
       {error ? <p style={{ color: 'var(--bad)', fontSize: 13 }}>{error}</p> : null}
       {extra}
       {children}
+      <ConfirmDialog
+        open={pending?.kind === 'admin'}
+        title="Make a new admin key?"
+        message="The old one stops working and every other signed-in browser is signed out."
+        confirmLabel="Make new key"
+        cancelLabel="Cancel"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => { setPending(null); void renew(); }}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'revoke'}
+        title={pending?.kind === 'revoke' ? `Revoke “${pending.name}”?` : 'Revoke this key?'}
+        confirmLabel="Revoke"
+        cancelLabel="Cancel"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending?.kind !== 'revoke' || !onRevokeKey) { setPending(null); return; }
+          const { id } = pending;
+          setPending(null);
+          setBusy(id);
+          void onRevokeKey(id).catch((e) => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(null));
+        }}
+      />
     </SettingsSection>
   );
 }
@@ -200,12 +222,16 @@ export function MarcarrConnectionPanel({
   apiKeyReadOnly,
   registerKeyDisabled,
   registerKeyReadOnly,
+  hint,
+  urlHint,
+  apiKeyHint,
+  registerKeyHint,
 }: {
   url: string;
   apiKey: string;
   registerKey?: string;
   onChange: (patch: { url?: string; apiKey?: string; registerKey?: string }) => void;
-  onTest?: () => void | Promise<void>;
+  onTest?: UrlTestFn;
   testing?: boolean;
   result?: TestConnectionResult | null;
   status?: ReactNode;
@@ -218,6 +244,11 @@ export function MarcarrConnectionPanel({
   disabled?: boolean;
   /** Make every built-in field read-only. */
   readOnly?: boolean;
+  /** Hint under the URL field, or under every unset per-field hint. */
+  hint?: ReactNode;
+  urlHint?: ReactNode;
+  apiKeyHint?: ReactNode;
+  registerKeyHint?: ReactNode;
   /** Per-field overrides, combined with the panel-level flags (either one disables). */
   urlDisabled?: boolean;
   urlReadOnly?: boolean;
@@ -234,9 +265,11 @@ export function MarcarrConnectionPanel({
         value={url}
         placeholder="http://127.0.0.1:7470"
         onChange={(v) => onChange({ url: v })}
+        hint={urlHint ?? hint}
         onTest={onTest}
         testing={testing}
         result={result}
+        relatedKey={apiKey}
         disabled={disabled || urlDisabled}
         readOnly={readOnly || urlReadOnly}
       />
@@ -245,6 +278,7 @@ export function MarcarrConnectionPanel({
         id="msk-marcarr-key"
         value={apiKey}
         reset={reset}
+        hint={apiKeyHint}
         onChange={(v) => onChange({ apiKey: v })}
         disabled={disabled || apiKeyDisabled}
         readOnly={readOnly || apiKeyReadOnly}
@@ -256,13 +290,116 @@ export function MarcarrConnectionPanel({
           value={registerKey}
           reset={reset}
           onChange={(v) => onChange({ registerKey: v })}
-          hint="Optional. A key with only the apps:register scope. Blank uses the API key."
+          hint={registerKeyHint ?? 'Optional. A key with only the apps:register scope. Blank uses the API key.'}
           disabled={disabled || registerKeyDisabled}
           readOnly={readOnly || registerKeyReadOnly}
         />
       ) : null}
       {status ? <Field label="Status">{typeof status === 'string' ? <span className="msk-hint">{status}</span> : status}</Field> : null}
       {modules.map((m) => <ModuleStatusRow key={m.name} {...m} />)}
+      {extra}
+      {children}
+    </SettingsSection>
+  );
+}
+
+export type AboutLink = {
+  label: string;
+  href: string;
+};
+
+export type AboutPanelProps = {
+  version: ReactNode;
+  /** Extra text on the Version row (for example “This is the version that’s running.”). */
+  versionHint?: ReactNode;
+  /** Status or notes on the Updates row, next to Check. */
+  updates?: ReactNode;
+  /** Called when Check is clicked. Prefer this when the app has an updates API. */
+  onCheckUpdates?: () => void | Promise<void>;
+  /** If `onCheckUpdates` is omitted, Check is a link to this URL (for example GitHub Releases). */
+  updatesHref?: string;
+  checkingUpdates?: boolean;
+  checkLabel?: string;
+  dataFolder: string;
+  onCopyDataFolder?: (value: string) => void;
+  /** Custom Logs row content (Open / Download buttons, a path, and so on). */
+  logs?: ReactNode;
+  logsPath?: string;
+  onCopyLogs?: (value: string) => void;
+  links?: AboutLink[];
+  /** Extra text or buttons on the Links / Support row. */
+  support?: ReactNode;
+  extra?: ReactNode;
+  children?: ReactNode;
+};
+
+/**
+ * The one About layout for Marcarr, FansCut, and Doblarr: Version, Updates
+ * (with a Check button), Data folder, Logs, and Links / Support, in that order.
+ */
+export function AboutPanel({
+  version,
+  versionHint,
+  updates,
+  onCheckUpdates,
+  updatesHref,
+  checkingUpdates = false,
+  checkLabel = 'Check',
+  dataFolder,
+  onCopyDataFolder,
+  logs,
+  logsPath,
+  onCopyLogs,
+  links = [],
+  support,
+  extra,
+  children,
+}: AboutPanelProps) {
+  const check = onCheckUpdates ? (
+    <button type="button" className="msk-btn msk-sm" disabled={checkingUpdates} onClick={() => void onCheckUpdates()}>
+      {checkingUpdates ? 'Checking…' : checkLabel}
+    </button>
+  ) : updatesHref ? (
+    <a href={updatesHref} target="_blank" rel="noreferrer" className="msk-btn msk-sm">{checkLabel}</a>
+  ) : null;
+
+  const showLogs = logs != null || logsPath != null;
+  const showLinks = links.length > 0 || support;
+
+  const logsRow = logsPath != null && logs == null ? (
+    <PathField label="Logs" value={logsPath} onCopy={onCopyLogs} />
+  ) : showLogs ? (
+    <Field label="Logs">
+      {logsPath != null ? <span className="msk-mono" style={{ overflowWrap: 'anywhere' }}>{logsPath}</span> : null}
+      {logsPath != null && onCopyLogs ? (
+        <button type="button" className="msk-btn msk-sm" onClick={() => onCopyLogs(logsPath)}>Copy path</button>
+      ) : null}
+      {logs}
+    </Field>
+  ) : null;
+
+  return (
+    <SettingsSection id="about" title="About">
+      <Field label="Version">
+        {typeof version === 'string' || typeof version === 'number'
+          ? <span className="msk-mono">{version}</span>
+          : version}
+        {versionHint ? <span className="msk-hint">{versionHint}</span> : null}
+      </Field>
+      <Field label="Updates">
+        {updates}
+        {check}
+      </Field>
+      <PathField label="Data folder" value={dataFolder} onCopy={onCopyDataFolder} />
+      {logsRow}
+      {showLinks ? (
+        <Field label="Links">
+          {links.map((l) => (
+            <a key={`${l.label}:${l.href}`} href={l.href} target="_blank" rel="noreferrer" className="msk-btn msk-sm">{l.label}</a>
+          ))}
+          {support}
+        </Field>
+      ) : null}
       {extra}
       {children}
     </SettingsSection>

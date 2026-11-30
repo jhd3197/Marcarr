@@ -27,6 +27,7 @@ export function TextField({
   hint,
   disabled,
   readOnly,
+  'aria-label': ariaLabel,
 }: {
   label: ReactNode;
   value: string;
@@ -36,15 +37,18 @@ export function TextField({
   mono?: boolean;
   type?: 'text' | 'password' | 'email';
   hint?: ReactNode;
+  'aria-label'?: string;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
+  const name = accessibleName(label, ariaLabel);
   return (
     <Field label={label} htmlFor={inputId} hint={hint} disabled={disabled} readOnly={readOnly}>
       <input
         id={inputId}
         type={type}
         className={mono ? 'msk-input msk-mono' : 'msk-input'}
+        aria-label={name}
         value={value}
         placeholder={placeholder}
         disabled={disabled}
@@ -117,6 +121,13 @@ export function SecretField({
     onChange('');
   };
 
+  const cancelEdit = () => {
+    if (locked) return;
+    setLocal('');
+    setEditing(false);
+    onChange(originRef.current);
+  };
+
   const onType = (next: string) => {
     setLocal(next);
     if (next === '') {
@@ -157,6 +168,9 @@ export function SecretField({
           {showClear ? (
             <button type="button" className="msk-btn msk-sm" disabled={locked} onClick={clear}>Clear</button>
           ) : null}
+          {editing ? (
+            <button type="button" className="msk-btn msk-sm" disabled={locked} onClick={cancelEdit}>Cancel</button>
+          ) : null}
         </>
       )}
     </Field>
@@ -174,6 +188,7 @@ export function NumberField({
   hint,
   disabled,
   readOnly,
+  'aria-label': ariaLabel,
 }: {
   label: ReactNode;
   value: number | '';
@@ -183,15 +198,18 @@ export function NumberField({
   max?: number;
   step?: number;
   hint?: ReactNode;
+  'aria-label'?: string;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
+  const name = accessibleName(label, ariaLabel);
   return (
     <Field label={label} htmlFor={inputId} hint={hint} disabled={disabled} readOnly={readOnly}>
       <input
         id={inputId}
         type="number"
         className="msk-input msk-mono"
+        aria-label={name}
         value={value}
         min={min}
         max={max}
@@ -303,6 +321,7 @@ export function SelectField({
   mono,
   disabled,
   readOnly,
+  'aria-label': ariaLabel,
 }: {
   label: ReactNode;
   value: string;
@@ -311,9 +330,11 @@ export function SelectField({
   id?: string;
   hint?: ReactNode;
   mono?: boolean;
+  'aria-label'?: string;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
+  const name = accessibleName(label, ariaLabel);
   // <select> has no readonly; disable interaction when either is set.
   const locked = !!(disabled || readOnly);
   return (
@@ -321,6 +342,7 @@ export function SelectField({
       <select
         id={inputId}
         className={mono ? 'msk-select msk-mono' : 'msk-select'}
+        aria-label={name}
         value={value}
         disabled={locked}
         aria-readonly={readOnly || undefined}
@@ -352,11 +374,15 @@ function useOwnTest(
   value: string,
   testing: boolean | undefined,
   result: TestConnectionResult | null | undefined,
+  relatedKey?: unknown,
 ) {
   const [ownTesting, setOwnTesting] = useState(false);
   const [ownResult, setOwnResult] = useState<TestConnectionResult | null>(null);
   const isTesting = testing ?? ownTesting;
   const shown = result !== undefined ? result : ownResult;
+  useEffect(() => {
+    if (result === undefined) setOwnResult(null);
+  }, [relatedKey]); // eslint-disable-line react-hooks/exhaustive-deps -- clear only when the related key changes
   const runTest = async () => {
     if (!onTest) return;
     setOwnTesting(true);
@@ -422,6 +448,7 @@ export function PathField({
   result,
   disabled,
   readOnly,
+  'aria-label': ariaLabel,
 }: {
   label: ReactNode;
   value: string;
@@ -434,9 +461,11 @@ export function PathField({
   testLabel?: string;
   testing?: boolean;
   result?: TestConnectionResult | null;
+  'aria-label'?: string;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
+  const name = accessibleName(label, ariaLabel);
   // No onChange remains a display-only path (existing 0.1.1 behaviour).
   const displayOnly = !onChange;
   const isReadOnly = !!readOnly || displayOnly;
@@ -444,12 +473,13 @@ export function PathField({
   return (
     <Field label={label} htmlFor={displayOnly ? undefined : inputId} hint={hint} disabled={disabled} readOnly={isReadOnly}>
       {displayOnly ? (
-        <span className="msk-mono" style={{ overflowWrap: 'anywhere' }}>{value}</span>
+        <span className="msk-mono" aria-label={name} style={{ overflowWrap: 'anywhere' }}>{value}</span>
       ) : (
         <input
           id={inputId}
           type="text"
           className="msk-input msk-mono"
+          aria-label={name}
           value={value}
           placeholder={placeholder}
           disabled={disabled}
@@ -483,8 +513,10 @@ export function UrlField({
   testLabel = 'Test',
   testing,
   result,
+  relatedKey,
   disabled,
   readOnly,
+  'aria-label': ariaLabel,
 }: {
   label: ReactNode;
   value: string;
@@ -496,10 +528,14 @@ export function UrlField({
   testLabel?: string;
   testing?: boolean;
   result?: TestConnectionResult | null;
+  /** When this value changes, a hook-driven test result is cleared (for example the API key). */
+  relatedKey?: unknown;
+  'aria-label'?: string;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
-  const { isTesting, shown, runTest, clearOwn } = useOwnTest(onTest, value, testing, result);
+  const name = accessibleName(label, ariaLabel);
+  const { isTesting, shown, runTest, clearOwn } = useOwnTest(onTest, value, testing, result, relatedKey);
 
   return (
     <Field label={label} htmlFor={inputId} hint={hint} disabled={disabled} readOnly={readOnly}>
@@ -507,6 +543,7 @@ export function UrlField({
         id={inputId}
         type="url"
         className="msk-input msk-mono"
+        aria-label={name}
         value={value}
         placeholder={placeholder}
         disabled={disabled}
@@ -527,7 +564,8 @@ export function UrlField({
 }
 
 export function parseJsonText(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
-  if (!text.trim()) return { ok: false, error: 'Enter JSON' };
+  // Empty / whitespace-only text is valid unset, not an error.
+  if (!text.trim()) return { ok: true, value: undefined };
   try {
     return { ok: true, value: JSON.parse(text) as unknown };
   } catch (e) {
@@ -539,6 +577,7 @@ export function parseJsonText(text: string): { ok: true; value: unknown } | { ok
 export function prettyJson(text: string): string | null {
   const r = parseJsonText(text);
   if (!r.ok) return null;
+  if (!text.trim()) return '';
   return JSON.stringify(r.value, null, 2);
 }
 
@@ -555,6 +594,7 @@ export function TextAreaField({
   mono,
   disabled,
   readOnly,
+  'aria-label': ariaLabel,
 }: {
   label: ReactNode;
   value: string;
@@ -565,9 +605,11 @@ export function TextAreaField({
   rows?: number;
   json?: boolean;
   mono?: boolean;
+  'aria-label'?: string;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
+  const name = accessibleName(label, ariaLabel);
   const parsed = json ? parseJsonText(value) : null;
   const error = parsed && !parsed.ok ? parsed.error : null;
   return (
@@ -576,6 +618,7 @@ export function TextAreaField({
         <textarea
           id={inputId}
           className={['msk-input', 'msk-textarea', (mono || json) ? 'msk-mono' : ''].filter(Boolean).join(' ')}
+          aria-label={name}
           value={value}
           rows={rows}
           placeholder={placeholder}
@@ -589,7 +632,7 @@ export function TextAreaField({
             <button
               type="button"
               className="msk-btn msk-sm"
-              disabled={disabled || readOnly || !parsed || !parsed.ok}
+              disabled={disabled || readOnly || !parsed || !parsed.ok || !value.trim()}
               onClick={() => {
                 const pretty = prettyJson(value);
                 if (pretty != null) onChange(pretty);

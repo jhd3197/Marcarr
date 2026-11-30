@@ -36,7 +36,10 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
-OutputBaseFilename={#AppName}.{#AppBranch}.{#AppVersion}.win-x64-installer
+#ifndef OutputBaseFilename
+  #define OutputBaseFilename AppName + "." + AppBranch + "." + AppVersion + ".win-x64-installer"
+#endif
+OutputBaseFilename={#OutputBaseFilename}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

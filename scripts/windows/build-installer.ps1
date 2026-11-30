@@ -1,6 +1,11 @@
 <#
 .SYNOPSIS
   Wrap a portable Windows tree in an Inno Setup installer.
+
+  ISCC hits Windows MAX_PATH (260) when the source tree lives under a long
+  branch/version asset name. Files are staged under a short path (C:\b or
+  $env:RUNNER_TEMP\b), compiled with a short output name, then copied to the
+  full asset name.
 #>
 param(
     [Parameter(Mandatory)][string]$SourceDir,
@@ -40,22 +45,54 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup (ISCC.exe) is not installed" }
 
+# Prefer C:\b (3 chars) on GitHub-hosted Windows runners; fall back to a
+# short directory under RUNNER_TEMP / TEMP.
+$stageRoot = $null
+foreach ($candidate in @("C:\b", (Join-Path ($env:RUNNER_TEMP) "b"), (Join-Path ($env:TEMP) "b"))) {
+    if (-not $candidate) { continue }
+    try {
+        New-Item -ItemType Directory -Force $candidate | Out-Null
+        $stageRoot = (Resolve-Path $candidate).Path
+        break
+    } catch { }
+}
+if (-not $stageRoot) { throw "could not create a short staging directory for Inno Setup" }
+
+$stageSrc = Join-Path $stageRoot "s"
+$stageOut = Join-Path $stageRoot "o"
+if (Test-Path $stageSrc) { Remove-Item -Recurse -Force $stageSrc }
+if (Test-Path $stageOut) { Remove-Item -Recurse -Force $stageOut }
+New-Item -ItemType Directory -Force $stageSrc, $stageOut | Out-Null
+Write-Host "Staging installer sources at $stageSrc (from $SourceDir) to stay under MAX_PATH"
+Copy-Item -Path (Join-Path $SourceDir "*") -Destination $stageSrc -Recurse -Force
+
+# Short output name during compile; rename to the full asset name afterwards.
+$shortName = "i"
 $defines = @(
     "/DAppName=$AppName",
     "/DAppVersion=$Version",
     "/DAppBranch=$AppBranch",
-    "/DSourceDir=$SourceDir",
-    "/DOutputDir=$Out",
+    "/DSourceDir=$stageSrc",
+    "/DOutputDir=$stageOut",
+    "/DOutputBaseFilename=$shortName",
     "/DAppId={{$($AppId.TrimStart('{'))}",
     "/DLauncher=$Launcher",
     "/DPublisherUrl=$PublisherUrl"
 )
-& $iscc $defines $Iss
-if ($LASTEXITCODE) { throw "ISCC failed" }
+try {
+    & $iscc $defines $Iss
+    if ($LASTEXITCODE) { throw "ISCC failed" }
 
-$stem = "$AppName.$AppBranch.$Version.win-x64-installer"
-$exe = Join-Path $Out "$stem.exe"
-if (-not (Test-Path $exe)) { throw "expected installer $exe" }
+    $built = Join-Path $stageOut "$shortName.exe"
+    if (-not (Test-Path $built)) { throw "expected installer $built" }
+
+    $stem = "$AppName.$AppBranch.$Version.win-x64-installer"
+    $exe = Join-Path $Out "$stem.exe"
+    Copy-Item -Force $built $exe
+} finally {
+    Remove-Item -Recurse -Force $stageRoot -ErrorAction SilentlyContinue
+}
+
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 # LF-only, no BOM: the release job checks these with sha256sum on Linux.
 [System.IO.File]::WriteAllText((Join-Path (Resolve-Path $Out) "$stem.exe.sha256"), "$hash  $stem.exe`n", [System.Text.Encoding]::ASCII)

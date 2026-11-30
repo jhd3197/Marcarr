@@ -8,7 +8,7 @@ export type {
   TestConnectionResult,
   UrlTestResult,
 } from './types.js';
-export { SECRET_MASK } from './types.js';
+export { SECRET_MASK, secretForTest } from './types.js';
 export { SettingsShell } from './SettingsShell.js';
 export { Field, SettingsSection, SettingsCard, Segmented, RestartBadge } from './Field.js';
 export {
@@ -26,7 +26,10 @@ export {
   accessibleName,
 } from './fields.js';
 export type { ToggleSwitchProps, UrlTestFn, PathTestFn } from './fields.js';
-export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
+export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow, AboutPanel } from './panels.js';
+export type { AboutLink, AboutPanelProps } from './panels.js';
+export { ConfirmDialog, UnsavedChangesDialog } from './dialogs.js';
+export type { ConfirmDialogProps, UnsavedChangesDialogProps } from './dialogs.js';
 export {
   useDraft,
   useUnsavedGuard,

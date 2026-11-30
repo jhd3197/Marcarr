@@ -24,7 +24,7 @@ param(
     [string]$SourceRoot = "",
     [string]$Launcher = "",
     [string]$ConfigPrefix = "",
-    # Env var the launcher sets for the data folder. Default <ConfigPrefix>_DATA_DIR.
+    # Env var the launcher sets for the data folder. Default <PYTHON_MODULE upper>_DATA_DIR.
     [string]$DataDirEnv = ""
 )
 $ErrorActionPreference = "Stop"
@@ -43,7 +43,13 @@ if (-not $SourceRoot) {
     $SourceRoot = if ($env:PROJECT_DIR) { $env:PROJECT_DIR } elseif ($env:ROOT_DIR) { $env:ROOT_DIR } else { (Get-Location).Path }
 }
 $SourceRoot = (Resolve-Path $SourceRoot).Path
-if (-not $DataDirEnv) { $DataDirEnv = if ($env:DATA_DIR_ENV) { $env:DATA_DIR_ENV } else { "${ConfigPrefix}_DATA_DIR" } }
+if (-not $DataDirEnv) {
+    if ($env:DATA_DIR_ENV) { $DataDirEnv = $env:DATA_DIR_ENV }
+    else {
+        $mod = if ($PythonModule) { $PythonModule } else { $PackageName }
+        $DataDirEnv = "$(($mod.ToUpper() -replace '-', '_'))_DATA_DIR"
+    }
+}
 if ($DataDirEnv -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw "DataDirEnv must be an environment variable name" }
 
 # Unset -> all. An explicit parameter or an env var (including empty) wins.

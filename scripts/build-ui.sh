@@ -16,6 +16,8 @@
 #                     `npm ci && npm run build`. It must leave the built UI in
 #                     <ui-dir>/dist/index.html (UI_DIST is exported for it).
 set -euo pipefail
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+joinp() { python3 "$SCRIPT_DIR/standalone/normalize-path.py" join "$@"; }
 PROJECT_DIR=$(CDPATH= cd -- "${PROJECT_DIR:-${ROOT_DIR:-$PWD}}" && pwd)
 if [ -n "${1:-}" ]; then
   UI=$1
@@ -26,8 +28,8 @@ if [ -n "${1:-}" ]; then
       # that exists (e.g. tests/fixtures/release-app/web).
       if [ -d "$UI" ] || [ -f "$UI/index.html" ] || [ -f "$UI/package.json" ]; then
         UI=$(CDPATH= cd -- "$UI" && pwd)
-      elif [ -d "$PROJECT_DIR/$UI" ] || [ -f "$PROJECT_DIR/$UI/index.html" ] || [ -f "$PROJECT_DIR/$UI/package.json" ]; then
-        UI="$PROJECT_DIR/$UI"
+      elif [ -d "$(joinp "$PROJECT_DIR" "$UI")" ] || [ -f "$(joinp "$PROJECT_DIR" "$UI" index.html)" ] || [ -f "$(joinp "$PROJECT_DIR" "$UI" package.json)" ]; then
+        UI=$(joinp "$PROJECT_DIR" "$UI")
       fi
       ;;
   esac
@@ -48,7 +50,7 @@ if [ -n "${UI_PACKAGE_DIR:-}" ]; then
       if [ -d "$UI_PACKAGE_DIR" ]; then
         pkg_dir=$(CDPATH= cd -- "$UI_PACKAGE_DIR" && pwd)
       else
-        pkg_dir="$PROJECT_DIR/$UI_PACKAGE_DIR"
+        pkg_dir=$(joinp "$PROJECT_DIR" "$UI_PACKAGE_DIR")
       fi
       ;;
   esac

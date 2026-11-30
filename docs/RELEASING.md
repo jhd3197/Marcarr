@@ -234,7 +234,10 @@ publishes to PyPI. Copy `.github/release.yml` (note categories) and the pull
 request template reminder about labels.
 
 The Windows launcher, installer name, Start Menu / desktop shortcuts, and
-install directory all come from `app_name` (for example `FansCut.bat`). An
+install directory all come from `app_name` (for example `FansCut.bat`). The
+installer is compiled from a short staging path (`C:\b` or `%RUNNER_TEMP%\b`)
+so long branch names and versions do not hit Windows' 260-character path
+limit; the finished file is then renamed to the full asset name. An
 explicit empty `extras` value means *no* extras (`pip install the.whl`), not
 `[all]`. `[all]` is only the default when the caller omits the input.
 
@@ -378,7 +381,7 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `health_path` | input | URL the smoke tests poll after starting the app (no fallback to `/api/v1/status`) |
 | `ui_path` | input | web UI folder built into the wheel (empty to skip). A directory without `package.json` but with `index.html` is copied as a static UI. |
 | `ui_dir` | input | destination inside the package (default `<python_module>/ui`) |
-| `npm_cache_dependency_path` | input | lockfiles for `setup-node` cache. Empty: use only paths that exist. |
+| `npm_cache_dependency_path` | input | lockfiles for `setup-node` cache. Empty: use only paths that exist, with `.` segments stripped so `ui_package_dir: "."` is valid. |
 | `project_dir` | input | subdirectory that contains the Python project (empty: repo root) |
 | `pipeline_ref` | input | Consistency check against the reusable workflow SHA (the default). Must match `uses:` unless `allow_pipeline_ref_override` is true, which skips the check but still runs scripts from the workflow SHA. |
 | `platforms` | input | comma-separated list of `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-arm64`, `osx-x64`, `win-x64`, or `all` |
@@ -386,9 +389,9 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `default_port` | input | port the packaged launcher and `.app` open (default 7470) |
 | `smoke_imports` | input | extra modules the smoke test imports (comma-separated) |
 | `ui_build_command` | input | shell command that builds the UI instead of `npm ci && npm run build`. Runs in `ui_package_dir` and must leave `<ui_path>/dist/index.html` (`$UI_DIST` points there). Lets an app with no `ui/package.json` drop its shim. |
-| `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. |
+| `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. Joined paths are normalized (`.` segments stripped), so `ui_package_dir: "."` becomes `package-lock.json`, not `././package-lock.json` (which `setup-node` rejects). |
 | `expected_config` | input | default `true`: the smoke tests (bash and PowerShell, as `EXPECT_CONFIG`) fail unless the app creates its config file at `$<PREFIX>_CONFIG`. `false` skips the check. |
-| `data_dir_env` | input | env var the launchers (`<app>`, `.bat`, `.app`) and the smoke tests set for the data folder (default `<PREFIX>_DATA_DIR`). An already-set value wins in the launcher. |
+| `data_dir_env` | input | env var the launchers (`<app>`, `.bat`, `.app`) and the smoke tests set for the data folder (default `<PYTHON_MODULE uppercased>_DATA_DIR`, e.g. `DOBLARR_DATA_DIR`). An already-set value wins, independently of whether the config path is already set. The smoke tests fail unless the app creates that folder, and if health JSON has `data_dir` it must match. |
 | `installer_app_id` | input | Inno Setup AppId (Marcarr default is the existing GUID; other apps get a stable id from `app_name`) |
 | `main_branch`, `require_verified_commit` | inputs | tag checks (defaults `main`, `true`) |
 | `pypi_environment` | input | GitHub environment holding `PYPI_TOKEN` (default `pypi`) |

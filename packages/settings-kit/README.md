@@ -49,15 +49,31 @@ When you save, send the field as:
 
 Do not treat an emptied Change box as a clear.
 
+Once Change or Set has opened the editor, **Cancel** restores the previous
+(masked) value and closes it.
+
+When testing a connection, use `secretForTest(draftSecret, { savedSecret,
+draftUrl, savedUrl })` so a masked key falls back to the stored secret
+only if the URL equals the saved URL. If the URL changed, the stored key
+is not sent to the new host.
+
+`AboutPanel` is the only About layout: Version, Updates (with Check), Data
+folder, Logs, and Links / Support. Marcarr’s settings page uses it.
+
+`AuthPanel` confirms “New admin key” and “Revoke” with `ConfirmDialog`,
+not `window.confirm()`.
+
 ### Unsaved-changes guard (react-router adapter)
 
 `useDraft` already warns before unload. For in-app navigation, use `useUnsavedGuard` with your router's blocker. react-router v6.4+, v7 and v8:
 
 ```tsx
+import { useState } from 'react';
 import { useBlocker } from 'react-router'; // or 'react-router-dom'
-import { useUnsavedGuard } from '@marcarr/settings-kit';
+import { UnsavedChangesDialog, useUnsavedGuard } from '@marcarr/settings-kit';
 
 function SettingsPage({ dirty }: { dirty: boolean }) {
+  const [leaving, setLeaving] = useState(null);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
@@ -65,33 +81,30 @@ function SettingsPage({ dirty }: { dirty: boolean }) {
   useUnsavedGuard({
     when: dirty,
     blocker,
-    onBlock: ({ proceed, reset }) => {
-      if (window.confirm('You have unsaved changes. Leave this page?')) proceed();
-      else reset();
-    },
+    onBlock: (tx) => setLeaving(tx),
   });
-  // ...
+  return <UnsavedChangesDialog transaction={leaving} onResolved={() => setLeaving(null)} />;
 }
 ```
 
-The same `blocker` shape (`state`, `proceed`, `reset`) works with any router. Do not block `?section=` changes on the settings page itself.
+Or keep a custom `onBlock`. The same `blocker` shape (`state`, `proceed`, `reset`) works with any router. Do not block `?section=` changes on the settings page itself.
 
 If the app uses a plain `BrowserRouter` (no data router, so no `useBlocker`), wrap `useNavigate()` so programmatic `navigate()` is also guarded. Search- and hash-only targets are allowed through:
 
 ```tsx
+import { useState } from 'react';
 import { useNavigate } from 'react-router'; // or 'react-router-dom'
-import { useUnsavedGuard } from '@marcarr/settings-kit';
+import { UnsavedChangesDialog, useUnsavedGuard } from '@marcarr/settings-kit';
 
 function SettingsPage({ dirty }: { dirty: boolean }) {
+  const [leaving, setLeaving] = useState(null);
   const navigate = useNavigate();
   const { wrapNavigate } = useUnsavedGuard({
     when: dirty,
-    onBlock: ({ proceed, reset }) => {
-      if (window.confirm('You have unsaved changes. Leave this page?')) proceed();
-      else reset();
-    },
+    onBlock: (tx) => setLeaving(tx),
   });
   const go = wrapNavigate(navigate);
+  // Render <UnsavedChangesDialog transaction={leaving} onResolved={() => setLeaving(null)} />
   // go('/library') is blocked when dirty; go({ search: '?section=plex' }) is not.
 }
 ```
@@ -108,7 +121,7 @@ The last published tarball is `settings-kit-v0.1.3` (part of the Marcarr 0.3.3 r
 
 ## Changes
 
-- 0.1.4: `MarcarrConnectionPanel` per-field and panel-level `disabled` / `readOnly`; `useUnsavedGuard` `wrapNavigate` for plain `BrowserRouter`; `PathField` `onTest`. Backward compatible with 0.1.1–0.1.3. Not tagged yet.
+- 0.1.4: `MarcarrConnectionPanel` per-field `disabled` / `readOnly` and custom hints; Test hook may return a result; `useUnsavedGuard` `wrapNavigate` and built-in `UnsavedChangesDialog`; `PathField` `onTest`; `SecretField` Cancel; `UrlField` `relatedKey`; `aria-label` on every field; empty JSON is valid unset; `AuthPanel` uses `ConfirmDialog`; `AboutPanel` is the shared About layout; `secretForTest` masked-key rule. Backward compatible with 0.1.1–0.1.3. Not tagged yet.
 - 0.1.3: Clear on `SecretField`; `UrlField` `onTest` may return ok/message; `TextAreaField` (optional JSON mode); `SettingsShell` `error` slot; `AuthPanel` children/extra/hints; ReactNode labels; unsaved-changes guard; spacing, dirty-on-Change, page colours, and `useDraft` identity fixes. Backward compatible with 0.1.1 and 0.1.2.
 - 0.1.2: `MarcarrConnectionPanel` accepts `children` and `extra` for app-specific fields; every field supports `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline` variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill. Backward compatible with 0.1.1.
 - 0.1.1: relative imports carry `.js` extensions so the built package loads under Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).

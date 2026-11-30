@@ -100,7 +100,7 @@ on:
         type: boolean
         default: true
       data_dir_env:
-        description: "Env var for the data folder, set by the launchers and the smoke tests (e.g. DOBLARR_DATA_DIR). Empty: <PACKAGE_NAME uppercased>_DATA_DIR."
+        description: "Env var for the data folder, set by the launchers and the smoke tests (e.g. DOBLARR_DATA_DIR). Empty: <PYTHON_MODULE uppercased>_DATA_DIR."
         type: string
         default: ""
       npm_cache_dependency_path:
@@ -324,7 +324,7 @@ jobs:
           sha=$(git rev-parse HEAD)
           asset_branch=$(printf '%s' "$ASSET_BRANCH_IN" | tr -c 'A-Za-z0-9._-' '-')
           asset_branch="${asset_branch:-dev}"
-          ui_dir="${UI_DIR_IN:-${PYTHON_MODULE}/ui}"
+          ui_dir=$(python3 "$TOOLS/scripts/standalone/normalize-path.py" join "${UI_DIR_IN:-${PYTHON_MODULE}/ui}")
           check_ui=0
           if [ -n "$UI_PATH" ]; then
             check_ui=1
@@ -421,13 +421,16 @@ jobs:
           UI_PATH: ${{ inputs.ui_path }}
           UI_PACKAGE_DIR: ${{ inputs.ui_package_dir }}
           NPM_CACHE_IN: ${{ inputs.npm_cache_dependency_path }}
+          TOOLS: .marcarr-pipeline
         run: |
           set -euo pipefail
           project_dir="${PROJECT_DIR:-.}"
+          joinp() { python3 "$TOOLS/scripts/standalone/normalize-path.py" join "$@"; }
           paths_file=$(mktemp)
           add() {
             local p=$1
             [ -n "$p" ] || return 0
+            p=$(joinp "$p")
             if [ -f "$p" ]; then
               echo "$p" >> "$paths_file"
             fi
@@ -437,16 +440,16 @@ jobs:
               [ -n "$p" ] && add "$p"
             done
           else
-            add "${project_dir}/${UI_PATH}/package-lock.json"
+            add "$(joinp "$project_dir" "$UI_PATH" package-lock.json)"
             if [ -n "$UI_PACKAGE_DIR" ]; then
-              add "${project_dir}/${UI_PACKAGE_DIR}/package-lock.json"
+              add "$(joinp "$project_dir" "$UI_PACKAGE_DIR" package-lock.json)"
             fi
-            add "${project_dir}/package-lock.json"
-            add "${project_dir}/packages/settings-kit/package-lock.json"
+            add "$(joinp "$project_dir" package-lock.json)"
+            add "$(joinp "$project_dir" packages/settings-kit/package-lock.json)"
             # Only scan the repo root when the project is the repo itself,
             # so a fixture in a subdirectory does not pick up Marcarr's kit.
             if [ "$project_dir" = "." ] || [ -z "$project_dir" ]; then
-              add "${UI_PATH}/package-lock.json"
+              add "$(joinp "$UI_PATH" package-lock.json)"
               add "package-lock.json"
               add "packages/settings-kit/package-lock.json"
             fi
@@ -485,22 +488,27 @@ jobs:
         run: |
           set -euo pipefail
           project_dir="${PROJECT_DIR:-.}"
+          joinp() { python3 "$TOOLS/scripts/standalone/normalize-path.py" join "$@"; }
           case "$UI" in
             /*) ui="$UI" ;;
             *)
-              if [ -d "$project_dir/$UI" ] || [ -f "$project_dir/$UI/index.html" ] || [ -f "$project_dir/$UI/package.json" ]; then
-                ui="$project_dir/$UI"
+              if [ -d "$(joinp "$project_dir" "$UI")" ] || [ -f "$(joinp "$project_dir" "$UI" index.html)" ] || [ -f "$(joinp "$project_dir" "$UI" package.json)" ]; then
+                ui=$(joinp "$project_dir" "$UI")
               else
-                ui="$UI"
+                ui=$(joinp "$UI")
               fi
               ;;
           esac
-          if [ -n "$UI_PACKAGE_DIR" ] && [ ! -d "$UI_PACKAGE_DIR" ] && [ -d "$project_dir/$UI_PACKAGE_DIR" ]; then
-            UI_PACKAGE_DIR="$project_dir/$UI_PACKAGE_DIR"
+          if [ -n "$UI_PACKAGE_DIR" ]; then
+            if [ ! -d "$UI_PACKAGE_DIR" ] && [ -d "$(joinp "$project_dir" "$UI_PACKAGE_DIR")" ]; then
+              UI_PACKAGE_DIR=$(joinp "$project_dir" "$UI_PACKAGE_DIR")
+            else
+              UI_PACKAGE_DIR=$(joinp "$UI_PACKAGE_DIR")
+            fi
           fi
           export UI_BUILD_COMMAND UI_PACKAGE_DIR
           PROJECT_DIR="$project_dir" bash "$TOOLS/scripts/build-ui.sh" "$ui"
-          dest="$project_dir/$UI_DIR"
+          dest=$(joinp "$project_dir" "$UI_DIR")
           mkdir -p "$dest"
           cp -r "$ui/dist/." "$dest/"
           test -f "$dest/index.html"
@@ -692,6 +700,7 @@ jobs:
             -AppName $env:APP_NAME -PackageName $env:PACKAGE_NAME `
             -PythonModule $env:PYTHON_MODULE -Extras $env:EXTRAS `
             -DefaultPort $env:DEFAULT_PORT `
+            -DataDirEnv $env:DATA_DIR_ENV `
             -SourceRoot $(if ($env:PROJECT_DIR -and $env:PROJECT_DIR -ne ".") { Join-Path $env:GITHUB_WORKSPACE $env:PROJECT_DIR } else { $env:GITHUB_WORKSPACE }) `
             -Launcher "$($env:APP_NAME).bat"
           echo "STEM=$stem" >> $env:GITHUB_ENV
@@ -704,7 +713,8 @@ jobs:
             -PythonModule $env:PYTHON_MODULE `
             -HealthPath $env:HEALTH_PATH `
             -SmokeImports $env:SMOKE_IMPORTS `
-            -PackageName $env:PACKAGE_NAME
+            -PackageName $env:PACKAGE_NAME `
+            -DataDirEnv $env:DATA_DIR_ENV
 
       - name: Install Inno Setup
         shell: pwsh

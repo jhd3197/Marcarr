@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field, Segmented, SettingsSection } from './Field.js';
-import { PathField, SecretField, TextAreaField, TextField, ToggleField, ToggleSwitch, UrlField, prettyJson } from './fields.js';
+import { NumberField, PathField, SecretField, SelectField, TextAreaField, TextField, ToggleField, ToggleSwitch, UrlField, parseJsonText, prettyJson } from './fields.js';
 import { isSamePageNavigation, sectionFromSearch, searchWithSection, useDraft, useUnsavedGuard } from './hooks.js';
-import { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
+import { UnsavedChangesDialog } from './dialogs.js';
+import { AboutPanel, AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 import { SettingsShell } from './SettingsShell.js';
-import { SECRET_MASK } from './types.js';
+import { SECRET_MASK, secretForTest } from './types.js';
 
 afterEach(() => cleanup());
 
@@ -566,5 +567,178 @@ describe('stacked SettingsSections', () => {
     const about = screen.getByRole('region', { name: 'About' });
     expect(backup.nextElementSibling).toBe(about);
     expect(backup.className).toContain('msk-section');
+  });
+});
+
+describe('kit 0.1.4 Doblarr findings', () => {
+  it('lets MarcarrConnectionPanel take custom hints and render an onTest result', async () => {
+    const onTest = vi.fn(async () => ({ ok: true, message: 'Reachable' }));
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="••••"
+        onChange={() => {}}
+        urlHint="Custom URL hint"
+        onTest={onTest}
+      />,
+    );
+    expect(screen.getByText('Custom URL hint')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByText('Reachable')).toBeTruthy();
+    expect(onTest).toHaveBeenCalled();
+  });
+
+  it('renders UnsavedChangesDialog Leave / Cancel and calls proceed or reset', () => {
+    const proceed = vi.fn();
+    const reset = vi.fn();
+    const onResolved = vi.fn();
+    const { rerender } = render(
+      <UnsavedChangesDialog transaction={{ proceed, reset }} onResolved={onResolved} />,
+    );
+    expect(screen.getByRole('dialog', { name: 'Leave settings?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(reset).toHaveBeenCalled();
+    expect(proceed).not.toHaveBeenCalled();
+    expect(onResolved).toHaveBeenCalled();
+
+    proceed.mockClear();
+    reset.mockClear();
+    onResolved.mockClear();
+    rerender(<UnsavedChangesDialog transaction={{ proceed, reset }} onResolved={onResolved} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(proceed).toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('restores the masked secret when Cancel is clicked in edit mode', () => {
+    function Probe() {
+      const [v, setV] = useState(SECRET_MASK);
+      return (
+        <>
+          <SecretField label="API key" value={v} onChange={setV} />
+          <span data-testid="draft">{v}</span>
+        </>
+      );
+    }
+    render(<Probe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const box = screen.getByLabelText('API key') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'new-secret' } });
+    expect(screen.getByTestId('draft').textContent).toBe('new-secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('draft').textContent).toBe(SECRET_MASK);
+    expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('clears a UrlField test result when relatedKey changes', async () => {
+    function Probe() {
+      const [key, setKey] = useState('k1');
+      return (
+        <>
+          <UrlField
+            label="URL"
+            value="http://example.test"
+            onChange={() => {}}
+            relatedKey={key}
+            onTest={async () => ({ ok: true, text: 'Connected' })}
+          />
+          <button type="button" onClick={() => setKey('k2')}>change key</button>
+        </>
+      );
+    }
+    render(<Probe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByText('Connected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'change key' }));
+    expect(screen.queryByText('Connected')).toBeNull();
+  });
+
+  it('accepts aria-label on every field type', () => {
+    render(
+      <>
+        <TextField label={<span>Host <em>name</em></span>} aria-label="Host name" value="" onChange={() => {}} />
+        <NumberField label={<span>Port</span>} aria-label="Port" value={80} onChange={() => {}} />
+        <SelectField label={<span>Region</span>} aria-label="Region" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }]} />
+        <PathField label={<span>Folder</span>} aria-label="Folder" value="/data" onChange={() => {}} />
+        <UrlField label={<span>Endpoint</span>} aria-label="Endpoint" value="http://x" onChange={() => {}} />
+        <TextAreaField label={<span>Rules</span>} aria-label="Rules" value="" onChange={() => {}} />
+      </>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Host name' })).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'Port' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Region' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Folder' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Endpoint' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Rules' })).toBeTruthy();
+  });
+
+  it('treats empty JSON text as valid unset, not an error', () => {
+    expect(parseJsonText('')).toEqual({ ok: true, value: undefined });
+    expect(parseJsonText('   ')).toEqual({ ok: true, value: undefined });
+    render(<TextAreaField label="Scene rules" value="" onChange={() => {}} json />);
+    expect(document.querySelector('.msk-field-error')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Format' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('uses ConfirmDialog in AuthPanel instead of window.confirm', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const onRenew = vi.fn(async () => 'mk-new');
+    const onRevoke = vi.fn(async () => {});
+    render(
+      <AuthPanel
+        adminSet
+        onRenewAdminKey={onRenew}
+        onRevokeKey={onRevoke}
+        keys={[{ id: 'k1', name: 'App key' }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'New admin key' }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Make a new admin key?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onRenew).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New admin key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make new key' }));
+    expect(await screen.findByText('mk-new')).toBeTruthy();
+    expect(onRenew).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeTruthy();
+    fireEvent.click(dialog.querySelector('.msk-dialog-actions .msk-pri') as HTMLButtonElement);
+    expect(onRevoke).toHaveBeenCalledWith('k1');
+    confirmSpy.mockRestore();
+  });
+
+  it('renders AboutPanel with the fixed row order', () => {
+    render(
+      <AboutPanel
+        version="0.3.3"
+        updatesHref="https://example.test/releases"
+        dataFolder="/var/marcarr"
+        logs={<a href="/logs">Open logs</a>}
+        links={[{ label: 'Star on GitHub', href: 'https://github.com/jhd3197/marcarr' }]}
+        support="If this is useful, star the project."
+      />,
+    );
+    const about = screen.getByRole('region', { name: 'About' });
+    const labels = [...about.querySelectorAll('.msk-label')].map((el) => el.textContent);
+    expect(labels).toEqual(['Version', 'Updates', 'Data folder', 'Logs', 'Links']);
+    expect(screen.getByText('0.3.3')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Check' }).getAttribute('href')).toBe('https://example.test/releases');
+    expect(screen.getByText('/var/marcarr')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open logs' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Star on GitHub' })).toBeTruthy();
+  });
+
+  it('only falls back to the stored key when the URL equals the saved URL', () => {
+    expect(secretForTest('••••', { savedSecret: 'stored', draftUrl: 'http://a', savedUrl: 'http://a' })).toBe('stored');
+    expect(secretForTest('••••', { savedSecret: 'stored', draftUrl: 'http://b', savedUrl: 'http://a' })).toBe('');
+    expect(secretForTest('', { savedSecret: 'stored', draftUrl: 'http://a', savedUrl: 'http://a' })).toBe('');
+    expect(secretForTest('new-key', { savedSecret: 'stored', draftUrl: 'http://b', savedUrl: 'http://a' })).toBe('new-key');
   });
 });
