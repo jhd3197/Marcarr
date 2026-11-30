@@ -1,20 +1,33 @@
 import type { ReactNode } from 'react';
 
+function fieldClassName(disabled?: boolean, readOnly?: boolean, className?: string) {
+  return [
+    'msk-field',
+    disabled ? 'is-disabled' : '',
+    readOnly ? 'is-readonly' : '',
+    className || '',
+  ].filter(Boolean).join(' ');
+}
+
 export function Field({
   label,
   htmlFor,
   children,
   top,
   hint,
+  disabled,
+  readOnly,
 }: {
   label: ReactNode;
   htmlFor?: string;
   children: ReactNode;
   top?: boolean;
   hint?: ReactNode;
+  disabled?: boolean;
+  readOnly?: boolean;
 }) {
   return (
-    <div className="msk-field" style={top ? { alignItems: 'flex-start' } : undefined}>
+    <div className={fieldClassName(disabled, readOnly)} style={top ? { alignItems: 'flex-start' } : undefined}>
       {htmlFor ? (
         <label className="msk-label" htmlFor={htmlFor}>{label}</label>
       ) : (

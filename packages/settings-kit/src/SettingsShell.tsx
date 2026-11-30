@@ -12,6 +12,7 @@ export function SettingsShell({
   onDiscard,
   restartRequired = false,
   restartLabel = 'Restart required',
+  error,
   children,
   className,
 }: SettingsShellProps) {
@@ -22,6 +23,7 @@ export function SettingsShell({
         <h1>{title}</h1>
         {restartRequired ? <RestartBadge label={restartLabel} /> : null}
       </header>
+      {error ? <div className="msk-error" role="alert">{error}</div> : null}
       <div className="msk-body">
         <nav className="msk-nav" aria-label="Settings">
           {sections.map((s) => (

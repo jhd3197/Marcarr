@@ -1,6 +1,6 @@
 {
   "name": "@marcarr/settings-kit",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "Shared settings page shell, fields, and theme tokens for Marcarr, FansCut, and Doblarr.",
   "type": "module",
   "license": "MIT",
@@ -13,7 +13,8 @@
   "files": [
     "dist",
     "src",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
