@@ -7,9 +7,12 @@
 #   mkdir -p config && chown -R 1000:1000 config
 FROM node:25-slim AS ui
 WORKDIR /src
+# build-ui.sh runs the Python single-React checker (and path helper).
+RUN apt-get update && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
 COPY packages/settings-kit packages/settings-kit
 COPY ui ui
-COPY scripts/build-ui.sh scripts/build-ui.sh
+COPY scripts/ scripts/
 RUN bash scripts/build-ui.sh
 
 FROM python:3.11-slim
