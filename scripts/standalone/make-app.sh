@@ -30,6 +30,14 @@ OUT=${OUT:?}
 PACKAGE_NAME=${PACKAGE_NAME:?}
 CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
 DEFAULT_PORT=${DEFAULT_PORT:-7470}
+DATA_DIR_ENV=${DATA_DIR_ENV:-${CONFIG_PREFIX}_DATA_DIR}
+case "$DATA_DIR_ENV" in
+  [A-Za-z_]*) ;;
+  *) echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1 ;;
+esac
+if printf '%s' "$DATA_DIR_ENV" | grep -q '[^A-Za-z0-9_]'; then
+  echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1
+fi
 OUT=$(CDPATH= cd -- "$OUT" && pwd)
 
 case "$PLATFORM" in
@@ -90,7 +98,7 @@ HERE=\$(CDPATH= cd -- "\$(dirname "\$0")/../Resources" && pwd)
 export PATH="\$HERE/ffmpeg:\$PATH"
 if [ -z "\${${CONFIG_PREFIX}_CONFIG:-}" ]; then
   export ${CONFIG_PREFIX}_CONFIG="\$HERE/config/config.yaml"
-  export ${CONFIG_PREFIX}_DATA_DIR="\${${CONFIG_PREFIX}_DATA_DIR:-\$HERE/config/data}"
+  export ${DATA_DIR_ENV}="\${${DATA_DIR_ENV}:-\$HERE/config/data}"
   mkdir -p "\$HERE/config"
 fi
 # Open the UI once the server is likely up. The unsigned .app typically runs

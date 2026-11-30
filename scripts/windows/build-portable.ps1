@@ -23,7 +23,9 @@ param(
     [string]$DefaultPort = "",
     [string]$SourceRoot = "",
     [string]$Launcher = "",
-    [string]$ConfigPrefix = ""
+    [string]$ConfigPrefix = "",
+    # Env var the launcher sets for the data folder. Default <ConfigPrefix>_DATA_DIR.
+    [string]$DataDirEnv = ""
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is far faster without the progress bar
@@ -41,6 +43,8 @@ if (-not $SourceRoot) {
     $SourceRoot = if ($env:PROJECT_DIR) { $env:PROJECT_DIR } elseif ($env:ROOT_DIR) { $env:ROOT_DIR } else { (Get-Location).Path }
 }
 $SourceRoot = (Resolve-Path $SourceRoot).Path
+if (-not $DataDirEnv) { $DataDirEnv = if ($env:DATA_DIR_ENV) { $env:DATA_DIR_ENV } else { "${ConfigPrefix}_DATA_DIR" } }
+if ($DataDirEnv -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw "DataDirEnv must be an environment variable name" }
 
 # Unset -> all. An explicit parameter or an env var (including empty) wins.
 if ($PSBoundParameters.ContainsKey('Extras')) {
@@ -91,7 +95,7 @@ setlocal
 set "HERE=%~dp0"
 set "PATH=%HERE%ffmpeg;%PATH%"
 set "${ConfigPrefix}_CONFIG=%HERE%config\config.yaml"
-set "${ConfigPrefix}_DATA_DIR=%HERE%config\data"
+if not defined $DataDirEnv set "$DataDirEnv=%HERE%config\data"
 if not exist "%HERE%config" mkdir "%HERE%config"
 echo $AppName is starting on http://127.0.0.1:$DefaultPort (close this window to stop it).
 start "" /b cmd /c "timeout /t 5 /nobreak >nul & start http://127.0.0.1:$DefaultPort"

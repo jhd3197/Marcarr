@@ -21,9 +21,15 @@ def _write_config() -> None:
     dest = Path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("fixture: true\n", encoding="utf-8")
-    data = os.environ.get("FIXTUREAPP_DATA_DIR")
+    data = _data_dir()
     if data:
         Path(data).mkdir(parents=True, exist_ok=True)
+
+
+def _data_dir() -> str | None:
+    # The fixture caller sets data_dir_env: FIXTURE_DATA_HOME, so the launcher
+    # and smoke tests export that instead of FIXTUREAPP_DATA_DIR.
+    return os.environ.get("FIXTURE_DATA_HOME") or os.environ.get("FIXTUREAPP_DATA_DIR")
 
 
 def _ui_root() -> Path | None:
@@ -43,7 +49,12 @@ def _handler(ui_root: Path | None) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == HEALTH_PATH:
-                body = json.dumps({"ok": True, "version": __version__}).encode()
+                body = json.dumps({
+                    "ok": True,
+                    "version": __version__,
+                    "data_dir": _data_dir(),
+                    "cwd": os.getcwd(),
+                }).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))

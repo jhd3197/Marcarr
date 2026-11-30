@@ -46,8 +46,18 @@ WHEEL=${WHEEL:-}
 CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
 DEFAULT_PORT=${DEFAULT_PORT:-7470}
 BUILD_JOBS=${BUILD_JOBS:-}
+# DATA_DIR_ENV: env var the launcher sets for the data folder
+# (default <CONFIG_PREFIX>_DATA_DIR, e.g. DOBLARR_DATA_DIR).
+DATA_DIR_ENV=${DATA_DIR_ENV:-${CONFIG_PREFIX}_DATA_DIR}
+case "$DATA_DIR_ENV" in
+  [A-Za-z_]*) ;;
+  *) echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1 ;;
+esac
+if printf '%s' "$DATA_DIR_ENV" | grep -q '[^A-Za-z0-9_]'; then
+  echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1
+fi
 # make-app.sh is a child process and needs these.
-export CONFIG_PREFIX DEFAULT_PORT BUILD_JOBS PYTHON_MODULE PACKAGE_NAME
+export CONFIG_PREFIX DEFAULT_PORT BUILD_JOBS PYTHON_MODULE PACKAGE_NAME DATA_DIR_ENV
 
 asset_stem="${APP_NAME}.${ASSET_BRANCH}.${VERSION}.${PLATFORM}"
 workdir=$(mktemp -d)
@@ -199,7 +209,7 @@ fi
 # Prefer an already-set config; otherwise use a config folder next to this file.
 if [ -z "\${${CONFIG_PREFIX}_CONFIG:-}" ]; then
   export ${CONFIG_PREFIX}_CONFIG="\$HERE/config/config.yaml"
-  export ${CONFIG_PREFIX}_DATA_DIR="\${${CONFIG_PREFIX}_DATA_DIR:-\$HERE/config/data}"
+  export ${DATA_DIR_ENV}="\${${DATA_DIR_ENV}:-\$HERE/config/data}"
   mkdir -p "\$HERE/config"
 fi
 exec "\$HERE/python/bin/python" -I -m ${PYTHON_MODULE} "\$@"
@@ -285,7 +295,7 @@ ${APP_NAME} ${VERSION} (${PLATFORM})
 Run ./${PACKAGE_NAME} --version
 Start the app with ./${PACKAGE_NAME} serve
 It listens on http://127.0.0.1:${DEFAULT_PORT} by default. Settings and data go in the
-config folder next to this file (or in \$${CONFIG_PREFIX}_CONFIG / \$${CONFIG_PREFIX}_DATA_DIR).
+config folder next to this file (or in \$${CONFIG_PREFIX}_CONFIG / \$${DATA_DIR_ENV}).
 
 This tree includes a portable CPython and ffmpeg. You do not need a system
 Python or ffmpeg install.

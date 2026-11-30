@@ -180,8 +180,18 @@ OpenCV and ffmpeg.
 
 ## GHCR and PyPI
 
-Unchanged in spirit: a multi-arch (`linux/amd64,linux/arm64`) image is pushed
-to `ghcr.io/<owner>/<image>` as `X.Y.Z`, `X.Y`, `latest`, and the git SHA.
+A multi-arch (`linux/amd64,linux/arm64`) image is pushed to
+`ghcr.io/<owner>/<image>`. The tags are the same for every caller (Marcarr,
+FansCut, Doblarr):
+
+| Run | Tags |
+| --- | --- |
+| `vX.Y.Z` tag release | `latest`, `X.Y.Z`, `sha-<full 40-char commit SHA>`, and `X.Y` |
+| dev-image run (`publish_dev_images`) | `dev`, `{next}.devN`, `sha-<full SHA>` |
+
+`X.Y` is kept so existing Marcarr users pinned to `:0.3` keep getting patch
+releases; new deployments should prefer `X.Y.Z` or `latest`. Before 0.3.3 the
+SHA tag was the short `sha-abc1234` form; it is now the full SHA.
 Docker Hub is also pushed when `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` are
 set. The `pypi` environment and `PYPI_TOKEN` secret still upload the wheel and
 sdist. Both jobs are skipped on a dry run.
@@ -231,6 +241,33 @@ explicit empty `extras` value means *no* extras (`pip install the.whl`), not
 Optional: set `publish_dev_images: true` to push `dev` and `{next}.devN` GHCR
 tags from the `dev` branch (`{next}` is the upcoming `X.Y.Z`, `N` is the
 workflow run number). This is off by default and never happens on a dry run.
+
+Dev-branch pushes are **docker-only** by default (`dev_docker_only: true`). On a
+dev-image run (`publish_dev_images: true` and the run is on `dev_branch`, not a
+tag) the workflow builds and pushes only the `:dev` and `:{next}.devN` images
+and skips the standalone matrix, Windows, `SHA256SUMS`, PyPI and the GitHub
+release, so a dev push takes minutes instead of the full matrix. On a dry run
+the image is built but not pushed (no registry login either). Set
+`dev_docker_only: false` to also build every standalone asset on dev pushes.
+Tag releases (`vX.Y.Z`) are unchanged. To get dev images, add `branches: [dev]`
+to the caller's `push:` trigger:
+
+```yaml
+on:
+  push:
+    tags: ["v*.*.*"]
+    branches: [dev]       # dev pushes: :dev + :{next}.devN only (docker-only)
+  workflow_dispatch:
+# ...
+    with:
+      publish_ghcr: true
+      publish_dev_images: true
+      # dev_docker_only: true          # default; false also runs the standalone matrix on dev
+      dry_run: ${{ github.event_name != 'push' }}
+```
+
+Marcarr's own Release workflow has a `simulate_dev_push` dispatch checkbox that
+runs this path as a dry run on the current branch (image built, not pushed).
 
 ### Copy-paste caller workflow
 
@@ -282,6 +319,7 @@ jobs:
       publish_ghcr: true
       # publish_dev_images: false       # true: on the dev branch, also push :dev and :{next}.devN
       # dev_branch: dev
+      # dev_docker_only: true           # dev-image runs build only the image (skip standalone, SUMS, PyPI, release)
       dry_run: ${{ github.event_name != 'push' }}
       asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
       # main_branch: main
@@ -298,6 +336,10 @@ jobs:
       # default_port: "7470"             # launcher / .app advertise this port
       # smoke_imports: ""                # extra modules for the smoke import check, e.g. cv2,numpy
       # installer_app_id: ""             # Inno Setup AppId; empty is deterministic from app_name (Marcarr keeps its existing GUID)
+      # ui_build_command: ""             # e.g. 'npm --prefix .. run build:ui'; default npm ci && npm run build in ui_package_dir
+      # ui_package_dir: ""               # dir with package.json, relative to project_dir (default: ui_path)
+      # expected_config: true            # smoke test requires $<PREFIX>_CONFIG to be created (EXPECT_CONFIG)
+      # data_dir_env: ""                 # data folder env var for launchers + smoke, e.g. DOBLARR_DATA_DIR
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -320,6 +362,7 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `dockerfile`, `docker_platforms` | inputs | image build (defaults `Dockerfile`, `linux/amd64,linux/arm64`) |
 | `publish_pypi`, `publish_ghcr`, `dry_run` | inputs | what a tag push publishes; a dry run publishes nothing |
 | `publish_dev_images`, `dev_branch` | inputs | optional GHCR `dev` and `{next}.devN` tags from the dev branch; off by default, skipped on a dry run |
+| `dev_docker_only` | input | default true: a dev-image run builds/pushes only the container and skips standalone legs, SHA256SUMS, PyPI and the release; a dry run builds the image without pushing |
 | `asset_branch` | input | branch segment of asset names (`main` for tag pushes) |
 | `health_path` | input | URL the smoke tests poll after starting the app (no fallback to `/api/v1/status`) |
 | `ui_path` | input | web UI folder built into the wheel (empty to skip). A directory without `package.json` but with `index.html` is copied as a static UI. |
@@ -331,6 +374,10 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `build_jobs` | input | musl compile job count (default 1) |
 | `default_port` | input | port the packaged launcher and `.app` open (default 7470) |
 | `smoke_imports` | input | extra modules the smoke test imports (comma-separated) |
+| `ui_build_command` | input | shell command that builds the UI instead of `npm ci && npm run build`. Runs in `ui_package_dir` and must leave `<ui_path>/dist/index.html` (`$UI_DIST` points there). Lets an app with no `ui/package.json` drop its shim. |
+| `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. |
+| `expected_config` | input | default `true`: the smoke tests (bash and PowerShell, as `EXPECT_CONFIG`) fail unless the app creates its config file at `$<PREFIX>_CONFIG`. `false` skips the check. |
+| `data_dir_env` | input | env var the launchers (`<app>`, `.bat`, `.app`) and the smoke tests set for the data folder (default `<PREFIX>_DATA_DIR`). An already-set value wins in the launcher. |
 | `installer_app_id` | input | Inno Setup AppId (Marcarr default is the existing GUID; other apps get a stable id from `app_name`) |
 | `main_branch`, `require_verified_commit` | inputs | tag checks (defaults `main`, `true`) |
 | `pypi_environment` | input | GitHub environment holding `PYPI_TOKEN` (default `pypi`) |
@@ -342,7 +389,30 @@ Scripts that used to hardcode Marcarr (`python -m marcarr`, `[all]`,
 `/api/v1/status`, `Marcarr.bat`) now read `PYTHON_MODULE`, `EXTRAS`,
 `HEALTH_PATH`, `APP_NAME`, and friends from the workflow inputs. Config
 environment variables use the uppercased package name (`FANSCUT_CONFIG`,
-`MARCARR_CONFIG`, `DOBLARR_CONFIG`).
+`MARCARR_CONFIG`, `DOBLARR_CONFIG`). The smoke tests run with the extracted
+app folder as the working directory (bash `cd`, PowerShell `Set-Location` and
+`Start-Process -WorkingDirectory`), so relative config paths resolve as they
+would for a user who unpacked the download.
+
+### Do not let Dependabot bump the pin
+
+Dependabot's `github-actions` ecosystem also updates reusable-workflow `uses:`
+refs. A bump of `release-reusable.yml@<sha>` would not update `pipeline_ref`
+(the drift check then fails), and it pulls in an untested pipeline. Move the
+pin by hand, after a green dry run. In the app's `.github/dependabot.yml`:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Bumped by hand after a dry run (see Marcarr docs/RELEASING.md).
+      - dependency-name: jhd3197/marcarr/.github/workflows/release-reusable.yml
+      - dependency-name: jhd3197/marcarr/*
+```
 
 ## Side tags
 

@@ -8,6 +8,13 @@
 # Usage: build-ui.sh [ui-dir]
 # If ui-dir has no package.json but contains index.html or dist/index.html,
 # that static tree is used as-is (no npm).
+#
+# Optional env:
+#   UI_PACKAGE_DIR    directory that holds package.json (default: ui-dir). For
+#                     a repo whose package.json lives at the root or elsewhere.
+#   UI_BUILD_COMMAND  shell command run in UI_PACKAGE_DIR instead of
+#                     `npm ci && npm run build`. It must leave the built UI in
+#                     <ui-dir>/dist/index.html (UI_DIST is exported for it).
 set -euo pipefail
 PROJECT_DIR=$(CDPATH= cd -- "${PROJECT_DIR:-${ROOT_DIR:-$PWD}}" && pwd)
 if [ -n "${1:-}" ]; then
@@ -33,7 +40,31 @@ if [ -f "$PROJECT_DIR/packages/settings-kit/package.json" ]; then
   (cd "$PROJECT_DIR/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
 fi
 
-if [ -f "$UI/package.json" ]; then
+pkg_dir=$UI
+if [ -n "${UI_PACKAGE_DIR:-}" ]; then
+  case "$UI_PACKAGE_DIR" in
+    /*) pkg_dir=$UI_PACKAGE_DIR ;;
+    *)
+      if [ -d "$UI_PACKAGE_DIR" ]; then
+        pkg_dir=$(CDPATH= cd -- "$UI_PACKAGE_DIR" && pwd)
+      else
+        pkg_dir="$PROJECT_DIR/$UI_PACKAGE_DIR"
+      fi
+      ;;
+  esac
+  test -d "$pkg_dir" || { echo "UI_PACKAGE_DIR $pkg_dir does not exist" >&2; exit 1; }
+fi
+
+if [ -n "${UI_BUILD_COMMAND:-}" ]; then
+  echo "Building the web UI with a custom command in $pkg_dir"
+  export UI_DIST="$UI/dist"
+  (cd "$pkg_dir" && bash -euo pipefail -c "$UI_BUILD_COMMAND")
+  test -f "$UI/dist/index.html" || { echo "UI_BUILD_COMMAND did not produce $UI/dist/index.html" >&2; exit 1; }
+elif [ "$pkg_dir" != "$UI" ] && [ -f "$pkg_dir/package.json" ]; then
+  echo "Building the web UI from $pkg_dir/package.json"
+  (cd "$pkg_dir" && npm ci --no-audit --no-fund && npm run build)
+  test -f "$UI/dist/index.html"
+elif [ -f "$UI/package.json" ]; then
   echo "Building the web UI in $UI"
   (cd "$UI" && npm ci --no-audit --no-fund && npm run build)
   test -f "$UI/dist/index.html"
