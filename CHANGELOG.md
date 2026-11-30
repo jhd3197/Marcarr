@@ -59,6 +59,10 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.3).
   `ninja`), `platforms`, `publish_dev_images` (`dev` and `{next}.devN` GHCR tags, off by
   default), `project_dir`, `smoke_imports`, `default_port` and `installer_app_id`. A fixture
   app (`tests/fixtures/release-app`) dry-runs the workflow caller-style.
+- **release pipeline (dev images):** new `dev_docker_only` input (default true). With
+  `publish_dev_images`, a push to `dev_branch` builds and pushes only the `:dev` and
+  `:{next}.devN` GHCR images and skips the standalone matrix, Windows, `SHA256SUMS`, PyPI and the
+  GitHub release; a dry run builds the image without pushing. Tag releases are unchanged.
 - **settings kit 0.1.1:** the built package uses `.js` import extensions, so it loads under
   Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).
 - **settings kit 0.1.2:** `MarcarrConnectionPanel` accepts `children` and `extra` for
