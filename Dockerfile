@@ -9,7 +9,7 @@ FROM node:25-slim AS ui
 WORKDIR /src
 COPY packages/settings-kit packages/settings-kit
 COPY ui ui
-COPY scripts/build-ui.sh scripts/build-ui.sh
+COPY scripts/ scripts/
 RUN bash scripts/build-ui.sh
 
 FROM python:3.11-slim
