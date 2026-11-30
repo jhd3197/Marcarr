@@ -332,6 +332,82 @@ export function SelectField({
   );
 }
 
+function asTestResult(ret: unknown): TestConnectionResult | null {
+  if (!ret || typeof ret !== 'object' || !('ok' in ret)) return null;
+  const r = ret as UrlTestResult;
+  const text = r.text ?? r.message ?? (r.ok ? 'Connected' : 'Failed');
+  return { ok: !!r.ok, text };
+}
+
+/** App-supplied connection test. May return a result (the field shows it) or be void when the app drives `testing` / `result`. */
+export type UrlTestFn = (
+  value: string,
+) => void | UrlTestResult | Promise<void | UrlTestResult>;
+
+/** Same shape as `UrlTestFn`; used by `PathField.onTest`. */
+export type PathTestFn = UrlTestFn;
+
+function useOwnTest(
+  onTest: UrlTestFn | undefined,
+  value: string,
+  testing: boolean | undefined,
+  result: TestConnectionResult | null | undefined,
+) {
+  const [ownTesting, setOwnTesting] = useState(false);
+  const [ownResult, setOwnResult] = useState<TestConnectionResult | null>(null);
+  const isTesting = testing ?? ownTesting;
+  const shown = result !== undefined ? result : ownResult;
+  const runTest = async () => {
+    if (!onTest) return;
+    setOwnTesting(true);
+    try {
+      const ret = await onTest(value);
+      const parsed = asTestResult(ret);
+      if (parsed) setOwnResult(parsed);
+    } catch (e) {
+      setOwnResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setOwnTesting(false);
+    }
+  };
+  const clearOwn = () => {
+    if (result === undefined) setOwnResult(null);
+  };
+  return { isTesting, shown, runTest, clearOwn };
+}
+
+function TestStatusButton({
+  onTest,
+  isTesting,
+  testLabel,
+  disabled,
+  shown,
+  onClick,
+}: {
+  onTest?: UrlTestFn;
+  isTesting: boolean;
+  testLabel: string;
+  disabled?: boolean;
+  shown: TestConnectionResult | null;
+  onClick: () => void;
+}) {
+  return (
+    <>
+      {onTest ? (
+        <button type="button" className="msk-btn msk-sm" disabled={isTesting || disabled} onClick={onClick}>
+          {isTesting ? 'Testing…' : testLabel}
+        </button>
+      ) : null}
+      {shown ? (
+        <span className="msk-status" style={{ color: shown.ok ? undefined : 'var(--bad)' }}>
+          <span className={shown.ok ? 'msk-dot msk-dot-ok' : 'msk-dot msk-dot-bad'} />
+          {shown.text}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export function PathField({
   label,
   value,
@@ -340,6 +416,10 @@ export function PathField({
   placeholder,
   hint,
   onCopy,
+  onTest,
+  testLabel = 'Test',
+  testing,
+  result,
   disabled,
   readOnly,
 }: {
@@ -350,12 +430,17 @@ export function PathField({
   placeholder?: string;
   hint?: ReactNode;
   onCopy?: (value: string) => void;
+  onTest?: PathTestFn;
+  testLabel?: string;
+  testing?: boolean;
+  result?: TestConnectionResult | null;
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
   // No onChange remains a display-only path (existing 0.1.1 behaviour).
   const displayOnly = !onChange;
   const isReadOnly = !!readOnly || displayOnly;
+  const { isTesting, shown, runTest, clearOwn } = useOwnTest(onTest, value, testing, result);
   return (
     <Field label={label} htmlFor={displayOnly ? undefined : inputId} hint={hint} disabled={disabled} readOnly={isReadOnly}>
       {displayOnly ? (
@@ -369,27 +454,23 @@ export function PathField({
           placeholder={placeholder}
           disabled={disabled}
           readOnly={readOnly}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => { onChange(e.target.value); clearOwn(); }}
         />
       )}
       {onCopy ? (
         <button type="button" className="msk-btn msk-sm" disabled={disabled} onClick={() => onCopy(value)}>Copy path</button>
       ) : null}
+      <TestStatusButton
+        onTest={onTest}
+        isTesting={isTesting}
+        testLabel={testLabel}
+        disabled={disabled}
+        shown={shown}
+        onClick={() => void runTest()}
+      />
     </Field>
   );
 }
-
-function asTestResult(ret: unknown): TestConnectionResult | null {
-  if (!ret || typeof ret !== 'object' || !('ok' in ret)) return null;
-  const r = ret as UrlTestResult;
-  const text = r.text ?? r.message ?? (r.ok ? 'Connected' : 'Failed');
-  return { ok: !!r.ok, text };
-}
-
-/** App-supplied connection test. May return a result (the field shows it) or be void when the app drives `testing` / `result`. */
-export type UrlTestFn = (
-  value: string,
-) => void | UrlTestResult | Promise<void | UrlTestResult>;
 
 export function UrlField({
   label,
@@ -418,24 +499,7 @@ export function UrlField({
 } & FieldState) {
   const auto = useId();
   const inputId = id || auto;
-  const [ownTesting, setOwnTesting] = useState(false);
-  const [ownResult, setOwnResult] = useState<TestConnectionResult | null>(null);
-  const isTesting = testing ?? ownTesting;
-  const shown = result !== undefined ? result : ownResult;
-
-  const runTest = async () => {
-    if (!onTest) return;
-    setOwnTesting(true);
-    try {
-      const ret = await onTest(value);
-      const parsed = asTestResult(ret);
-      if (parsed) setOwnResult(parsed);
-    } catch (e) {
-      setOwnResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setOwnTesting(false);
-    }
-  };
+  const { isTesting, shown, runTest, clearOwn } = useOwnTest(onTest, value, testing, result);
 
   return (
     <Field label={label} htmlFor={inputId} hint={hint} disabled={disabled} readOnly={readOnly}>
@@ -447,20 +511,17 @@ export function UrlField({
         placeholder={placeholder}
         disabled={disabled}
         readOnly={readOnly}
-        onChange={(e) => { onChange(e.target.value); if (result === undefined) setOwnResult(null); }}
+        onChange={(e) => { onChange(e.target.value); clearOwn(); }}
         style={{ flex: '1 1 240px', width: 'auto' }}
       />
-      {onTest ? (
-        <button type="button" className="msk-btn msk-sm" disabled={isTesting || disabled} onClick={() => void runTest()}>
-          {isTesting ? 'Testing…' : testLabel}
-        </button>
-      ) : null}
-      {shown ? (
-        <span className="msk-status" style={{ color: shown.ok ? undefined : 'var(--bad)' }}>
-          <span className={shown.ok ? 'msk-dot msk-dot-ok' : 'msk-dot msk-dot-bad'} />
-          {shown.text}
-        </span>
-      ) : null}
+      <TestStatusButton
+        onTest={onTest}
+        isTesting={isTesting}
+        testLabel={testLabel}
+        disabled={disabled}
+        shown={shown}
+        onClick={() => void runTest()}
+      />
     </Field>
   );
 }

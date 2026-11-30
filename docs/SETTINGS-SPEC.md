@@ -19,7 +19,9 @@ Every settings page is a `SettingsShell`:
   not. Warn before unload if there are unsaved changes. Also block in-app
   navigation (a link to another page in the app) with `useUnsavedGuard` and
   your router’s blocker; see the kit README for a react-router `useBlocker`
-  adapter. Do not block moving between `?section=` values on the settings page.
+  adapter. With a plain `BrowserRouter` (no data router / `useBlocker`), wrap
+  `useNavigate()` with `wrapNavigate` so programmatic `navigate()` is also
+  guarded. Do not block moving between `?section=` values on the settings page.
 - **Error slot:** pass load or save errors to `SettingsShell`’s `error` prop
   so they appear in the shell. A failed save keeps the draft dirty.
 
@@ -48,7 +50,7 @@ Use the kit field components, not a one-off row layout:
 | Number | `NumberField` | `disabled` and `readOnly` as on Text |
 | Toggle | `ToggleField` | Pass `inline` for a switch with no label column (uses `label` / `aria-label`). `ToggleSwitch` is the same bare switch, and requires `aria-label` when no `label` is passed. Labels accept a `ReactNode` |
 | Select | `SelectField` | `disabled` and `readOnly` (read-only uses `disabled` on the native `<select>`) |
-| Path | `PathField` | Monospace; optional Copy path. `disabled` also disables Copy path. Omitting `onChange` is still display-only, as in 0.1.1 |
+| Path | `PathField` | Monospace; optional Copy path. Optional `onTest` (same shape as `UrlField`) shows a Test button and status. `disabled` also disables Copy path and Test. Omitting `onChange` is still display-only, as in 0.1.1 |
 | URL + test | `UrlField` | Test button and a green/red status. `onTest` is an app-supplied hook (not only Marcarr’s test endpoint) and may return `{ ok, text }` or `{ ok, message }`. `disabled` also disables Test |
 | Two- or three-way choice | `Segmented` | Use this for **2–3** options |
 | Four or more choices | `SelectField` | Use a dropdown, not a segmented control, when there are **4 or more** options |
@@ -82,7 +84,8 @@ The server distinguishes an unchanged secret from a cleared one:
 - **Discard** resets the draft to the last saved copy and closes any open
   secret editors. Leaving the page with a dirty draft triggers the browser's
   unload warning and should be blocked for in-app navigation
-  (`useUnsavedGuard`).
+  (`useUnsavedGuard`, including `wrapNavigate` when there is no data-router
+  blocker).
 - **Errors:** pass load and save errors to `SettingsShell`’s `error` slot. A
   failed save keeps the draft dirty and shows the server's message; nothing
   is half-applied on the page. `useDraft` does not reset when the loaded
@@ -93,11 +96,12 @@ The server distinguishes an unchanged secret from a cleared one:
   `SettingsShell` so the header shows the **Restart required** badge until the
   process restarts. Marcarr currently applies every field live and never shows
   the badge.
-- **Test connection** buttons (`UrlField`) test the draft value without
-  saving it. Pass your own `onTest` hook (a Radarr/Sonarr/Plex check, not
-  only Marcarr’s). Fall back to the stored secret when the draft is still
-  `••••`; if the user pressed Clear, test with an empty secret (do not put
-  the stored one back).
+- **Test connection** buttons (`UrlField`, and `PathField` when you pass
+  `onTest`) test the draft value without saving it. Pass your own `onTest`
+  hook (a Radarr/Sonarr/Plex check, or a folder check, not only Marcarr’s).
+  Fall back to the stored secret when the draft is still `••••`; if the
+  user pressed Clear, test with an empty secret (do not put the stored one
+  back).
 
 ## Module status
 
@@ -165,7 +169,10 @@ which already exists; an `access` section is optional there.
 status, and module rows. Pass app-specific fields such as a register toggle,
 the app address, and a timeout as `children` or `extra`; they render inside
 the same section, after the module rows. Do not put those fields in a second
-card below the panel.
+card below the panel. Env-locked or otherwise fixed values use per-field
+`urlDisabled` / `urlReadOnly`, `apiKeyDisabled` / `apiKeyReadOnly`, and
+`registerKeyDisabled` / `registerKeyReadOnly`, or panel-level `disabled` /
+`readOnly` to apply to every built-in field.
 
 **Connections vs Plex.** An app’s own Plex, Radarr or Sonarr server is a
 Connections row (or a Sources row in FansCut). The shared `plex` section is
@@ -187,10 +194,9 @@ control). Use `SelectField` (a dropdown) when there are four or more.
 
 1. Depend on a tagged kit:  
    `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.3/marcarr-settings-kit-0.1.3.tgz`  
-   (The `settings-kit-v0.1.3` tag is cut as part of the Marcarr 0.3.3 release.
-   Until then, 0.1.1 / 0.1.2 remain the last published tarballs; this repo’s
-   UI uses the local `packages/settings-kit` folder. 0.1.3 is backward
-   compatible with both.)
+   (The last published tarball is `settings-kit-v0.1.3`, cut as part of the
+   Marcarr 0.3.3 release. 0.1.4 lives in this repo’s `packages/settings-kit`
+   folder and is backward compatible, but is not tagged yet.)
 2. Import `tokens.css` (or confirm the host already uses the same variables)
    and `settings.css`.
 3. Wrap the settings page in `SettingsShell`. Switch `?tab=` / hash

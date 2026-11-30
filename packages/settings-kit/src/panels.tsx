@@ -192,6 +192,14 @@ export function MarcarrConnectionPanel({
   reset = 0,
   extra,
   children,
+  disabled,
+  readOnly,
+  urlDisabled,
+  urlReadOnly,
+  apiKeyDisabled,
+  apiKeyReadOnly,
+  registerKeyDisabled,
+  registerKeyReadOnly,
 }: {
   url: string;
   apiKey: string;
@@ -206,6 +214,17 @@ export function MarcarrConnectionPanel({
   /** App-specific fields (register toggle, app address, timeout) rendered inside the section. */
   extra?: ReactNode;
   children?: ReactNode;
+  /** Disable every built-in field (URL, API key, register key, and Test). */
+  disabled?: boolean;
+  /** Make every built-in field read-only. */
+  readOnly?: boolean;
+  /** Per-field overrides, combined with the panel-level flags (either one disables). */
+  urlDisabled?: boolean;
+  urlReadOnly?: boolean;
+  apiKeyDisabled?: boolean;
+  apiKeyReadOnly?: boolean;
+  registerKeyDisabled?: boolean;
+  registerKeyReadOnly?: boolean;
 }) {
   return (
     <SettingsSection id="marcarr" title="Marcarr">
@@ -218,6 +237,8 @@ export function MarcarrConnectionPanel({
         onTest={onTest}
         testing={testing}
         result={result}
+        disabled={disabled || urlDisabled}
+        readOnly={readOnly || urlReadOnly}
       />
       <SecretField
         label="API key"
@@ -225,6 +246,8 @@ export function MarcarrConnectionPanel({
         value={apiKey}
         reset={reset}
         onChange={(v) => onChange({ apiKey: v })}
+        disabled={disabled || apiKeyDisabled}
+        readOnly={readOnly || apiKeyReadOnly}
       />
       {registerKey !== undefined ? (
         <SecretField
@@ -234,6 +257,8 @@ export function MarcarrConnectionPanel({
           reset={reset}
           onChange={(v) => onChange({ registerKey: v })}
           hint="Optional. A key with only the apps:register scope. Blank uses the API key."
+          disabled={disabled || registerKeyDisabled}
+          readOnly={readOnly || registerKeyReadOnly}
         />
       ) : null}
       {status ? <Field label="Status">{typeof status === 'string' ? <span className="msk-hint">{status}</span> : status}</Field> : null}

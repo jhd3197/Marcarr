@@ -13,6 +13,10 @@ name: Release
 # file is on main; this input exists so the fixture can be dispatched from a
 # branch before then (GitHub only lists new dispatch workflows from main).
 #
+# simulate_dev_push (dry-run only) exercises the docker-only dev-image path
+# on this branch: the image is built and not pushed. Combine it with fixture
+# to dry-run that path on the in-repo fixture app (linux/amd64 only).
+#
 # The heavy matrix does not run on pull requests. See docs/RELEASING.md.
 
 on:
@@ -65,10 +69,9 @@ jobs:
       # Marcarr's musl legs compile OpenCV and friends from source; -j1 (the
       # default, for Doblarr's scikit-learn) pushes them past an hour.
       build_jobs: "4"
-      # Only a dispatch with simulate_dev_push takes the dev-image path, and
-      # dispatch is always a dry run, so this never pushes a dev image.
-      publish_dev_images: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
-      dev_branch: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push && github.ref_name || 'dev' }}
+      # Dispatch with simulate_dev_push is always a dry run, so the reusable
+      # workflow builds the dev image and never pushes it.
+      simulate_dev_push: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
       # pipeline_ref omitted: defaults to this reusable workflow's SHA.
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
@@ -89,11 +92,16 @@ jobs:
       project_dir: tests/fixtures/release-app
       extras: ""
       publish_pypi: false
-      publish_ghcr: false
+      # publish_ghcr stays off unless simulate_dev_push, so a normal fixture
+      # dry run keeps the full standalone matrix and builds no image.
+      publish_ghcr: ${{ inputs.simulate_dev_push }}
       publish_dev_images: true
-      # Keep the full fixture matrix on dev too (a dev-image run would
-      # otherwise be docker-only, and the fixture publishes no image).
+      # Keep the full fixture matrix on dev too, unless simulate_dev_push
+      # (the reusable workflow then forces the docker-only path).
       dev_docker_only: false
+      simulate_dev_push: ${{ inputs.simulate_dev_push }}
+      dockerfile: tests/fixtures/release-app/Dockerfile
+      docker_platforms: linux/amd64
       dry_run: true
       asset_branch: ${{ github.ref_name }}
       health_path: /fixture-health

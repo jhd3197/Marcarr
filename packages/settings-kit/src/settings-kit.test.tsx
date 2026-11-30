@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field, Segmented, SettingsSection } from './Field.js';
-import { SecretField, TextAreaField, TextField, ToggleField, ToggleSwitch, UrlField, prettyJson } from './fields.js';
-import { sectionFromSearch, searchWithSection, useDraft, useUnsavedGuard } from './hooks.js';
+import { PathField, SecretField, TextAreaField, TextField, ToggleField, ToggleSwitch, UrlField, prettyJson } from './fields.js';
+import { isSamePageNavigation, sectionFromSearch, searchWithSection, useDraft, useUnsavedGuard } from './hooks.js';
 import { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 import { SettingsShell } from './SettingsShell.js';
 import { SECRET_MASK } from './types.js';
@@ -232,6 +232,43 @@ describe('MarcarrConnectionPanel', () => {
     expect(section.textContent).toContain('App address and timeout');
     expect(screen.getByLabelText('URL')).toBeTruthy();
   });
+
+  it('disables or locks individual fields', () => {
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="••••"
+        registerKey="••••"
+        onChange={() => {}}
+        onTest={() => {}}
+        urlDisabled
+        apiKeyDisabled
+        registerKeyReadOnly
+      />,
+    );
+    expect((screen.getByLabelText('URL') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Test' }) as HTMLButtonElement).disabled).toBe(true);
+    const changeButtons = screen.getAllByRole('button', { name: 'Change' }) as HTMLButtonElement[];
+    expect(changeButtons).toHaveLength(2);
+    expect(changeButtons.every((b) => b.disabled)).toBe(true);
+  });
+
+  it('applies a panel-level disabled flag to every built-in field', () => {
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="••••"
+        registerKey=""
+        onChange={() => {}}
+        onTest={() => {}}
+        disabled
+      />,
+    );
+    expect((screen.getByLabelText('URL') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Test' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Set' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Change' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 
@@ -312,6 +349,59 @@ describe('useUnsavedGuard', () => {
     add.mockRestore();
     remove.mockRestore();
   });
+
+  it('wrapNavigate blocks programmatic leave, allows ?section= changes, and proceed() continues', () => {
+    const navigate = vi.fn();
+    const onBlock = vi.fn();
+    function Probe({ when }: { when: boolean }) {
+      const { wrapNavigate } = useUnsavedGuard({ when, onBlock });
+      const go = wrapNavigate(navigate);
+      return (
+        <div>
+          <button type="button" onClick={() => go('/library')}>leave</button>
+          <button type="button" onClick={() => go({ search: '?section=plex' })}>section</button>
+          <button type="button" onClick={() => go('?section=ai')}>query</button>
+          <button type="button" onClick={() => go(-1)}>back</button>
+        </div>
+      );
+    }
+    const { rerender } = render(<Probe when={false} />);
+    fireEvent.click(screen.getByText('leave'));
+    expect(navigate).toHaveBeenCalledWith('/library', undefined);
+    navigate.mockClear();
+
+    rerender(<Probe when />);
+    fireEvent.click(screen.getByText('section'));
+    fireEvent.click(screen.getByText('query'));
+    expect(navigate).toHaveBeenCalledWith({ search: '?section=plex' }, undefined);
+    expect(navigate).toHaveBeenCalledWith('?section=ai', undefined);
+    expect(onBlock).not.toHaveBeenCalled();
+    navigate.mockClear();
+
+    fireEvent.click(screen.getByText('leave'));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(onBlock).toHaveBeenCalledTimes(1);
+    const tx = onBlock.mock.calls[0][0] as { proceed: () => void; reset: () => void };
+    tx.reset();
+    expect(navigate).not.toHaveBeenCalled();
+    tx.proceed();
+    expect(navigate).toHaveBeenCalledWith('/library', undefined);
+
+    onBlock.mockClear();
+    navigate.mockClear();
+    fireEvent.click(screen.getByText('back'));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(onBlock).toHaveBeenCalledTimes(1);
+    onBlock.mock.calls[0][0].proceed();
+    expect(navigate).toHaveBeenCalledWith(-1);
+  });
+
+  it('treats search-only targets as the same page and history deltas as a leave', () => {
+    expect(isSamePageNavigation('?section=general')).toBe(true);
+    expect(isSamePageNavigation({ search: '?section=plex' })).toBe(true);
+    expect(isSamePageNavigation('/library')).toBe(false);
+    expect(isSamePageNavigation(-1)).toBe(false);
+  });
 });
 
 describe('SecretField clear and dirty', () => {
@@ -365,6 +455,21 @@ describe('UrlField onTest hook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test' }));
     expect(await screen.findByText('Reached http://arr.local:8989')).toBeTruthy();
     expect(onTest).toHaveBeenCalledWith('http://arr.local:8989');
+  });
+});
+
+describe('PathField onTest hook', () => {
+  it('runs an app-supplied async test and shows ok/message like UrlField', async () => {
+    const onTest = vi.fn(async (path: string) => ({ ok: true, message: `Found ${path}` }));
+    render(<PathField label="Series folder" value="/media/tv" onChange={() => {}} onTest={onTest} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByText('Found /media/tv')).toBeTruthy();
+    expect(onTest).toHaveBeenCalledWith('/media/tv');
+  });
+
+  it('disables the Test button when the field is disabled', () => {
+    render(<PathField label="Series folder" value="/media/tv" onChange={() => {}} onTest={() => {}} disabled />);
+    expect((screen.getByRole('button', { name: 'Test' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

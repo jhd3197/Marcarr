@@ -76,16 +76,39 @@ function SettingsPage({ dirty }: { dirty: boolean }) {
 
 The same `blocker` shape (`state`, `proceed`, `reset`) works with any router. Do not block `?section=` changes on the settings page itself.
 
+If the app uses a plain `BrowserRouter` (no data router, so no `useBlocker`), wrap `useNavigate()` so programmatic `navigate()` is also guarded. Search- and hash-only targets are allowed through:
+
+```tsx
+import { useNavigate } from 'react-router'; // or 'react-router-dom'
+import { useUnsavedGuard } from '@marcarr/settings-kit';
+
+function SettingsPage({ dirty }: { dirty: boolean }) {
+  const navigate = useNavigate();
+  const { wrapNavigate } = useUnsavedGuard({
+    when: dirty,
+    onBlock: ({ proceed, reset }) => {
+      if (window.confirm('You have unsaved changes. Leave this page?')) proceed();
+      else reset();
+    },
+  });
+  const go = wrapNavigate(navigate);
+  // go('/library') is blocked when dirty; go({ search: '?section=plex' }) is not.
+}
+```
+
+`<Link>` clicks are not wrapped; keep a capture-phase listener or route those moves through `go`.
+
 ## Releasing a kit version
 
 1. Bump `version` in `package.json` (and the lockfiles) in a PR into `dev`.
 2. After it merges, tag the merge commit: `git tag -a settings-kit-vX.Y.Z -m "Settings kit X.Y.Z" && git push origin settings-kit-vX.Y.Z`.
 3. `.github/workflows/settings-kit-release.yml` checks the tag matches `package.json`, runs typecheck, tests, build and an ESM import check, then attaches `marcarr-settings-kit-X.Y.Z.tgz` and its `.sha256` to the `settings-kit-vX.Y.Z` GitHub release (never marked Latest, never touches PyPI or GHCR).
 
-The `settings-kit-v0.1.3` tarball is published when that tag is pushed (part of the Marcarr 0.3.3 release). Until then, depend on this folder or stay on 0.1.1 / 0.1.2.
+The last published tarball is `settings-kit-v0.1.3` (part of the Marcarr 0.3.3 release). 0.1.4 is bumped in this folder but not tagged yet; depend on the local package or stay on 0.1.3 until `settings-kit-v0.1.4` is cut.
 
 ## Changes
 
+- 0.1.4: `MarcarrConnectionPanel` per-field and panel-level `disabled` / `readOnly`; `useUnsavedGuard` `wrapNavigate` for plain `BrowserRouter`; `PathField` `onTest`. Backward compatible with 0.1.1–0.1.3. Not tagged yet.
 - 0.1.3: Clear on `SecretField`; `UrlField` `onTest` may return ok/message; `TextAreaField` (optional JSON mode); `SettingsShell` `error` slot; `AuthPanel` children/extra/hints; ReactNode labels; unsaved-changes guard; spacing, dirty-on-Change, page colours, and `useDraft` identity fixes. Backward compatible with 0.1.1 and 0.1.2.
 - 0.1.2: `MarcarrConnectionPanel` accepts `children` and `extra` for app-specific fields; every field supports `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline` variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill. Backward compatible with 0.1.1.
 - 0.1.1: relative imports carry `.js` extensions so the built package loads under Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).

@@ -266,8 +266,13 @@ on:
       dry_run: ${{ github.event_name != 'push' }}
 ```
 
-Marcarr's own Release workflow has a `simulate_dev_push` dispatch checkbox that
-runs this path as a dry run on the current branch (image built, not pushed).
+Callers can dry-run that docker-only path from a feature branch without
+waiting for a push to `dev`: pass `simulate_dev_push: true` together with
+`dry_run: true` (and `publish_ghcr: true`). The reusable workflow treats
+the current ref as a dev-image run, builds the image, and never logs in or
+pushes. `simulate_dev_push` is dry-run only: a run with `dry_run: false`
+fails fast. Marcarr's Release and Release fixture dry-run workflows expose
+this as a dispatch checkbox.
 
 ### Copy-paste caller workflow
 
@@ -290,6 +295,10 @@ on:
         description: "Build and smoke-test standalone assets as artifacts. No tag, GitHub release, PyPI, or GHCR publish."
         type: boolean
         default: true
+      simulate_dev_push:
+        description: "Dry-run only: exercise the docker-only dev-image path on this branch (image built, not pushed)."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -321,6 +330,7 @@ jobs:
       # dev_branch: dev
       # dev_docker_only: true           # dev-image runs build only the image (skip standalone, SUMS, PyPI, release)
       dry_run: ${{ github.event_name != 'push' }}
+      simulate_dev_push: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
       asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
       # main_branch: main
       # require_verified_commit: true
@@ -363,6 +373,7 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `publish_pypi`, `publish_ghcr`, `dry_run` | inputs | what a tag push publishes; a dry run publishes nothing |
 | `publish_dev_images`, `dev_branch` | inputs | optional GHCR `dev` and `{next}.devN` tags from the dev branch; off by default, skipped on a dry run |
 | `dev_docker_only` | input | default true: a dev-image run builds/pushes only the container and skips standalone legs, SHA256SUMS, PyPI and the release; a dry run builds the image without pushing |
+| `simulate_dev_push` | input | dry-run only: treat this run as a docker-only dev-image build on the current branch (image built, never pushed). Fails if `dry_run` is false. |
 | `asset_branch` | input | branch segment of asset names (`main` for tag pushes) |
 | `health_path` | input | URL the smoke tests poll after starting the app (no fallback to `/api/v1/status`) |
 | `ui_path` | input | web UI folder built into the wheel (empty to skip). A directory without `package.json` but with `index.html` is copied as a static UI. |

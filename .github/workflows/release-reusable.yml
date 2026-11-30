@@ -14,7 +14,9 @@ name: Release (reusable)
 #
 # workflow_dispatch is the dry-run path: every selected standalone asset is
 # built, smoke-tested, and uploaded as a workflow artifact. No tag, release,
-# or registry publish.
+# or registry publish. simulate_dev_push (dry-run only) exercises the
+# docker-only dev-image path on the current branch: the image is built and
+# never pushed.
 
 on:
   workflow_call:
@@ -129,6 +131,10 @@ on:
         description: "On a dev-image run (publish_dev_images and a push/dispatch on dev_branch), build only the GHCR dev image: skip the standalone matrix, Windows, SHA256SUMS, PyPI and the GitHub release. On a dry run the image is built but not pushed. Tag releases are unaffected."
         type: boolean
         default: true
+      simulate_dev_push:
+        description: "Dry-run only: treat this run as a docker-only dev-image build on the current branch, even when it is not dev_branch. Builds the image and never pushes. Fails if dry_run is false."
+        type: boolean
+        default: false
       dev_branch:
         description: "Branch that receives optional dev image tags"
         type: string
@@ -161,7 +167,7 @@ on:
         required: false
 
 concurrency:
-  group: release-${{ github.repository }}-${{ github.ref }}-${{ inputs.dry_run }}-${{ inputs.app_name }}-${{ inputs.project_dir }}-${{ inputs.publish_dev_images }}
+  group: release-${{ github.repository }}-${{ github.ref }}-${{ inputs.dry_run }}-${{ inputs.app_name }}-${{ inputs.project_dir }}-${{ inputs.publish_dev_images }}-${{ inputs.simulate_dev_push }}
   cancel-in-progress: ${{ inputs.dry_run }}
 
 jobs:
@@ -295,6 +301,7 @@ jobs:
           PUBLISH_DEV_IMAGES: ${{ inputs.publish_dev_images }}
           DEV_BRANCH: ${{ inputs.dev_branch }}
           DEV_DOCKER_ONLY: ${{ inputs.dev_docker_only }}
+          SIMULATE_DEV_PUSH: ${{ inputs.simulate_dev_push }}
           PLATFORMS_IN: ${{ inputs.platforms }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
@@ -324,6 +331,10 @@ jobs:
           fi
           publish=false
           publish_dev=false
+          if [ "$SIMULATE_DEV_PUSH" = "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "::error::simulate_dev_push is dry-run only and never publishes. Set dry_run: true."
+            exit 1
+          fi
           if [ "$DRY_RUN" = "true" ]; then
             echo "Dry run from $REF (version $version). Nothing will be published."
           else
@@ -340,14 +351,18 @@ jobs:
               publish_dev=true
             fi
           fi
-          # A dev-image run: dev images requested on dev_branch, not a tag.
-          # With dev_docker_only it builds only the container (pushed unless
-          # this is a dry run, which only builds it).
+          # A dev-image run: dev images requested on dev_branch, not a tag,
+          # or a dry-run simulate_dev_push (any branch). With dev_docker_only
+          # (always on for simulate_dev_push) it builds only the container
+          # (pushed unless this is a dry run, which only builds it).
           docker_only=false
           case "$REF" in
             refs/tags/*) ;;
             *)
-              if [ "$PUBLISH_DEV_IMAGES" = "true" ] && [ "$REF_NAME" = "$DEV_BRANCH" ] \
+              if [ "$SIMULATE_DEV_PUSH" = "true" ]; then
+                docker_only=true
+                echo "simulate_dev_push: container image only on $REF_NAME (standalone legs skipped; dry run, not pushed)."
+              elif [ "$PUBLISH_DEV_IMAGES" = "true" ] && [ "$REF_NAME" = "$DEV_BRANCH" ] \
                 && [ "$DEV_DOCKER_ONLY" = "true" ]; then
                 docker_only=true
                 echo "Dev-image run on $REF_NAME: container image only (standalone legs skipped)."

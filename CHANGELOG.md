@@ -3,6 +3,25 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+Settings kit 0.1.4 (untagged) and a `simulate_dev_push` input on the reusable
+release workflow. Not a Marcarr app release, and not tagged.
+
+### Added
+
+- `@marcarr/settings-kit` 0.1.4: `MarcarrConnectionPanel` per-field and
+  panel-level `disabled` / `readOnly`; `useUnsavedGuard` returns
+  `wrapNavigate` so a plain `BrowserRouter` can guard programmatic
+  `navigate()` (the data-router `blocker` path is unchanged); `PathField`
+  accepts optional `onTest` and shows the result like `UrlField`. See
+  [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md).
+- `release-reusable.yml` `simulate_dev_push` input (dry-run only): callers
+  can exercise the docker-only dev-image path from a branch dispatch. The
+  image is built and not pushed; a run with `dry_run: false` fails fast.
+  Marcarr's Release and Release fixture dry-run workflows expose it as a
+  dispatch checkbox. See [docs/RELEASING.md](docs/RELEASING.md).
+
 ## 0.3.3
 
 The first release cut by the new Sonarr-style pipeline: auto-generated release notes, and

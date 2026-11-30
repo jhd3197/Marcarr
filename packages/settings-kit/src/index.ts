@@ -25,11 +25,12 @@ export {
   prettyJson,
   accessibleName,
 } from './fields.js';
-export type { ToggleSwitchProps, UrlTestFn } from './fields.js';
+export type { ToggleSwitchProps, UrlTestFn, PathTestFn } from './fields.js';
 export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
 export {
   useDraft,
   useUnsavedGuard,
+  isSamePageNavigation,
   sectionFromSearch,
   searchWithSection,
 } from './hooks.js';
@@ -38,4 +39,6 @@ export type {
   UseUnsavedGuardOptions,
   UnsavedGuardBlocker,
   UnsavedGuardTransaction,
+  NavigateLike,
+  WrapNavigate,
 } from './hooks.js';

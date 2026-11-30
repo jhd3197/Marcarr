@@ -3,6 +3,31 @@
 All notable changes to `@marcarr/settings-kit`. The package is versioned
 separately from Marcarr’s Python releases.
 
+## 0.1.4
+
+Backward compatible with 0.1.1–0.1.3. This version is bumped in `dev` but
+not tagged yet (`settings-kit-v0.1.4` will be cut with a later Marcarr
+release). Until then, depend on this folder or stay on 0.1.3.
+
+### Added
+
+- `MarcarrConnectionPanel` accepts per-field `disabled` / `readOnly`
+  (`urlDisabled`, `urlReadOnly`, `apiKeyDisabled`, `apiKeyReadOnly`,
+  `registerKeyDisabled`, `registerKeyReadOnly`) plus panel-level
+  `disabled` / `readOnly` that apply to every built-in field (URL, API
+  key, register key, and Test). A per-field flag is combined with the
+  panel-level one (either one disables).
+- `useUnsavedGuard` returns `wrapNavigate(navigate)` so apps that use a
+  plain `BrowserRouter` (no data router, no `useBlocker`) can guard
+  programmatic `navigate()`. Search- and hash-only targets, including
+  `?section=`, are not blocked. The data-router `blocker` path is
+  unchanged. `isSamePageNavigation` is exported for tests and adapters.
+- `PathField` accepts an optional `onTest` hook, the same shape as
+  `UrlField` (`(value) => { ok, text }` / `{ ok, message }`, or void
+  when the app drives `testing` / `result`). The field shows the Test
+  button and status. `disabled` also disables Test. `testLabel` defaults
+  to `Test`.
+
 ## 0.1.3
 
 Backward compatible with 0.1.1 and 0.1.2 (Doblarr and FansCut can upgrade
