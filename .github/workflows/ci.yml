@@ -77,6 +77,8 @@ jobs:
         working-directory: ui
       - run: npm run build
         working-directory: ui
+      # Fail if the Vite bundle contains more than one React (v0.3.4 /settings crash).
+      - run: python3 scripts/check-single-react.py ui/dist
       # The Windows build reuses this build instead of building the UI a second time.
       - uses: actions/upload-artifact@v7
         with:

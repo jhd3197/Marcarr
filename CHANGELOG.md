@@ -14,6 +14,25 @@ before 1.0 a minor version (0.x.0) may break things.
   `AboutPanel` Uptime row. See
   [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
 
+## 0.3.5
+
+Fixes a crash on the settings page in 0.3.4, where the shipped UI bundle
+contained two copies of React. The Python API is unchanged and there is
+no database migration: upgrade with `pip install -U "marcarr[all]"` or
+pull the new image. The shared settings kit remains
+`@marcarr/settings-kit` 0.1.4 (the published tarball is unchanged).
+
+- `__version__` is `0.3.5`.
+
+### Fixed
+
+- **UI:** the production Vite bundle no longer packs two copies of React.
+  In 0.3.4, `npm ci` inside `packages/settings-kit` left a second React
+  that kit hooks such as `useDraft` used, which crashed `/settings` with
+  `Cannot read properties of null (reading 'useState')`. Vite now
+  deduplicates `react` / `react-dom`, the kit's `node_modules` are removed
+  after the kit build, and CI fails if the bundle has more than one React.
+
 ## 0.3.4
 
 Release-pipeline fixes for FansCut and Doblarr, and settings kit 0.1.4
