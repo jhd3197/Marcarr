@@ -11,6 +11,18 @@ is a separately versioned npm package, and the Python API is unchanged. The next
 
 ### Added
 
+- **clients:** `expect_for` (class attribute or constructor) maps a method or a
+  `(method, path)` prefix to an `expect=` value, so `strict_json=True` can be a class
+  default while empty-body routes accept no reply. A per-call `expect=` still wins.
+  `timeout=0` (like `timeout=None`) means the client's default timeout. `PlexClient`
+  already maps its empty-body PUTs and the refresh POST fallback this way, so
+  `set_labels` and friends keep working with `strict_json` on.
+- **logs:** `parse_level(..., unknown_level=)` (and `setup` / `resolve_level`) returns
+  that level for an unrecognized name instead of `None`; unknown names never raise.
+  `set_mask(mask, logger=)` sets a mask for one logger and its children;
+  `set_mask(mask)` remains the process-wide default. `subscribe(..., at=False)` omits
+  the `at` field; `handler_class=` uses a custom `logs.StreamHandler` subclass as the
+  live-log hub.
 - A reusable, Sonarr-style release pipeline (`.github/workflows/release-reusable.yml`)
   that FansCut and Doblarr can call or copy. A tag push on `main` (verified commit)
   publishes auto-generated notes, standalone builds for Windows (zip + Inno Setup
@@ -18,13 +30,46 @@ is a separately versioned npm package, and the Python API is unchanged. The next
   unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
   and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
   the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
-- A shared TypeScript React settings kit (`@marcarr/settings-kit` 0.1.0) in
+- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.3) in
   `packages/settings-kit`. Marcarr's settings page uses it (sidebar, sticky
   save bar, shared fields). See [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md)
   for the section order and names FansCut and Doblarr must follow.
+- **settings kit 0.1.2:** `MarcarrConnectionPanel` accepts `children` and
+  `extra` for app-specific fields (register toggle, app address, timeout);
+  every field supports `disabled` and `readOnly` (URL Test is disabled too);
+  `ToggleField` has an `inline` variant and `ToggleSwitch` is exported;
+  `ModuleStatusRow` has a `pending` pill (awaiting approval). Backward
+  compatible with 0.1.1.
+- **settings kit 0.1.3:** `SecretField` Clear (send `""` to clear, `••••` to
+  keep); `UrlField` `onTest` may return ok/message; `TextAreaField` with
+  optional JSON mode; `SettingsShell` `error` slot; `AuthPanel` children,
+  extra and hints; ReactNode labels; `useUnsavedGuard` for in-app navigation;
+  spacing between sections; Change no longer dirties a secret until a value
+  is typed; `.msk-page` uses theme colours; `useDraft` ignores identity-only
+  reloads. Backward compatible with 0.1.1 and 0.1.2. The
+  `settings-kit-v0.1.3` tag is cut as part of the 0.3.3 release, not from
+  this PR.
 
 ### Fixed
 
+- **release pipeline:** callers (FansCut, Doblarr) no longer need to copy
+  `scripts/standalone` or `scripts/windows`. Every job checks out
+  `jhd3197/marcarr` at `pipeline_ref` (default: the reusable workflow's own
+  SHA) into `.marcarr-pipeline` and runs the scripts from there. An explicit
+  `pipeline_ref` that does not match the `uses:` pin fails unless
+  `allow_pipeline_ref_override` is set. The Windows installer uses
+  `<App>.bat` and `app_name` for names, directories, and shortcuts.
+  `smoke` / `build` scripts take `python_module`, `extras`, and `health_path`
+  instead of hardcoding Marcarr; an explicit empty `extras` means no extras
+  (`${EXTRAS-all}` / the same in PowerShell). Musl legs install upstream
+  ninja from PyPI and cap compile jobs (`build_jobs`, default 1) so
+  scikit-learn can build on Alpine. New inputs: `ui_dir`,
+  `npm_cache_dependency_path`, `platforms`, `publish_dev_images`,
+  `project_dir`, `default_port`, `smoke_imports`. Caller-style check:
+  `release-fixture-dryrun.yml` (manual only). See
+  [docs/RELEASING.md](docs/RELEASING.md).
+- **register_app:** `on_attempt_failed`'s `error` and `AppHandle.last_error` are typed
+  `BaseException`. The hook already fired for heartbeat failures; the types now say so.
 - **standalone musl:** bundling Alpine libraries that OpenCV links against no longer
   runs `ldd` in a `set -o pipefail` pipeline (that aborted the arm64 build with
   exit 127 and no message). A small Python helper copies the libraries and

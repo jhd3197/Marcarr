@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -7,24 +7,102 @@ type SectionPatch<T, K extends keyof T> = T[K] extends Record<string, unknown>
   ? Partial<T[K]>
   : T[K];
 
+/** A blocked in-app navigation: proceed (leave) or reset (stay). */
+export type UnsavedGuardTransaction = {
+  proceed: () => void;
+  reset: () => void;
+};
+
+/**
+ * A router blocker. react-router v6.4+, v7 and v8 `useBlocker()` returns this
+ * shape (`state`, `proceed`, `reset`). The kit does not depend on react-router.
+ */
+export type UnsavedGuardBlocker = {
+  state: 'unblocked' | 'blocked' | 'proceeding';
+  proceed?: () => void;
+  reset?: () => void;
+};
+
+export type UseUnsavedGuardOptions = {
+  when: boolean;
+  /** Called when in-app navigation is blocked. The browser unload prompt is separate. */
+  onBlock?: (tx: UnsavedGuardTransaction) => void;
+  /** Pass your router's blocker, e.g. the return value of react-router `useBlocker`. */
+  blocker?: UnsavedGuardBlocker | null;
+};
+
+/**
+ * Warns before unload when `when` is true. For in-app navigation, pass a
+ * router-agnostic `blocker` and `onBlock`. This package does not depend on
+ * react-router; see the README for a useBlocker adapter.
+ */
+export function useUnsavedGuard({ when, onBlock, blocker }: UseUnsavedGuardOptions) {
+  useEffect(() => {
+    if (!when) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [when]);
+
+  const onBlockRef = useRef(onBlock);
+  onBlockRef.current = onBlock;
+  const prevState = useRef(blocker?.state);
+
+  useEffect(() => {
+    const state = blocker?.state;
+    const was = prevState.current;
+    prevState.current = state;
+    if (!blocker || state !== 'blocked' || was === 'blocked') return;
+    const tx: UnsavedGuardTransaction = {
+      proceed: () => blocker.proceed?.(),
+      reset: () => blocker.reset?.(),
+    };
+    onBlockRef.current?.(tx);
+  }, [blocker]);
+}
+
+export type UseDraftOptions = {
+  /**
+   * When set, the draft is replaced only when this value changes (Object.is).
+   * When omitted, the draft is replaced when `loaded` changes by deep value
+   * (`JSON.stringify`), not when it is only a new object with the same contents.
+   */
+  version?: unknown;
+};
+
 /**
  * One in-memory draft of a settings document, keyed by section.
  * `set(section, patch)` merges an object patch into that section (same
  * pattern Marcarr's settings page uses). `reset` bumps when the draft is
  * replaced so uncontrolled secret fields can close their editors.
  */
-export function useDraft<T extends Record<string, unknown>>(loaded: T | null | undefined) {
+export function useDraft<T extends object>(
+  loaded: T | null | undefined,
+  options?: UseDraftOptions,
+) {
   const [saved, setSaved] = useState<T | null>(null);
   const [draft, setDraft] = useState<T | null>(null);
   const [epoch, setEpoch] = useState(0);
 
+  const useVersion = options != null && Object.prototype.hasOwnProperty.call(options, 'version');
+  const sourceKey = useVersion
+    ? options.version
+    : loaded == null
+      ? null
+      : JSON.stringify(loaded);
+  const applied = useRef(false);
+  const appliedKey = useRef<unknown>(undefined);
+
   useEffect(() => {
     if (!loaded) return;
+    if (applied.current && Object.is(appliedKey.current, sourceKey)) return;
+    applied.current = true;
+    appliedKey.current = sourceKey;
     const d = clone(loaded);
     setSaved(d);
     setDraft(clone(d));
     setEpoch((n) => n + 1);
-  }, [loaded]);
+  }, [loaded, sourceKey]);
 
   const set = useCallback(<K extends keyof T>(key: K, patch: SectionPatch<T, K>) => {
     setDraft((current) => {
@@ -59,14 +137,9 @@ export function useDraft<T extends Record<string, unknown>>(loaded: T | null | u
     setEpoch((n) => n + 1);
   }, []);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedGuard({ when: dirty });
 
-  return { saved, draft, set, setDraft, changed, dirty, discard, commit, reset: epoch };
+  return { saved, draft, set, setDraft, setSaved, changed, dirty, discard, commit, reset: epoch };
 }
 
 /** Read the active settings section from the query string (`section`, with `tab` as a fallback). */

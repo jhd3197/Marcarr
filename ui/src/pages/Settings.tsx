@@ -1,16 +1,20 @@
-// Settings (docs/design/settings): eleven tabs, one draft, "Unsaved changes / Discard / Save".
+// Settings (docs/SETTINGS-SPEC.md): one draft, "Unsaved changes / Discard / Save".
 // Saving PUTs only the sections that changed, each whole. Secrets come back masked ("••••")
-// and are sent back unchanged unless a new one was typed.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+// and are sent back unchanged unless a new one was typed or Clear was pressed ("").
+import { useRef, useState, type ReactNode } from 'react';
+import { Link, useBlocker, useSearchParams } from 'react-router';
 import {
   Field as Row,
+  PathField,
   SecretField,
+  Segmented,
   SettingsSection,
   SettingsShell,
   UrlField,
   searchWithSection,
   sectionFromSearch,
+  useDraft,
+  useUnsavedGuard,
   type SettingsSectionDef,
 } from '@marcarr/settings-kit';
 import '@marcarr/settings-kit/settings.css';
@@ -33,7 +37,6 @@ import './Settings.css';
 
 /** settings.places is not in types.ts yet (see the report): where places come from. */
 type Draft = S & { places?: PlaceSources };
-type Section = keyof Draft;
 
 const SECS: SettingsSectionDef[] = [
   { id: 'general', label: 'General' },
@@ -46,7 +49,8 @@ const SECS: SettingsSectionDef[] = [
   { id: 'places', label: 'Named places' },
   { id: 'apps', label: 'Connected apps' },
   { id: 'notify', label: 'Notifications' },
-  { id: 'backup', label: 'Backup and About' },
+  { id: 'backup', label: 'Backup' },
+  { id: 'about', label: 'About' },
 ];
 const SECTION_IDS = SECS.map((s) => s.id);
 /** Older bookmarks used ?tab=labels. */
@@ -55,29 +59,11 @@ const WHAT: Record<Step, string> = {
   shots: 'Camera cuts', subtitles: 'Dialogue lines', scenes: 'Shots grouped into scenes', signals: 'Dark, silence, loud and the rest',
   cast: 'Actors and characters', faces: 'Who is on screen', tags: 'What each scene is',
 };
-const MASK = /^•+$/;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const parseMoney = (s: string) => {
   const n = parseFloat(s.replace(/[$,\s]/g, ''));
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
-
-/** A masked secret: dots and Change, or a password box once Change is pressed. */
-function Secret({ id, value, onChange, label, reset }: { id: string; value: string; onChange: (v: string) => void; label: string; reset: number }) {
-  const [editing, setEditing] = useState(false);
-  useEffect(() => setEditing(false), [reset]);
-  const masked = !value || MASK.test(value);
-  if (!editing && masked) {
-    return (
-      <>
-        <span className="mono" style={{ letterSpacing: '.1em' }}>{value ? '••••••••••••••••' : <span style={{ letterSpacing: 0, color: 'var(--faint)' }}>Not set</span>}</span>
-        <button type="button" className="btn sm" onClick={() => { setEditing(true); onChange(''); }}>{value ? 'Change' : 'Set'}</button>
-      </>
-    );
-  }
-  return <input id={id} type="password" className="inp mono" aria-label={label} autoFocus={editing} placeholder="Paste it here" value={value} onChange={(e) => onChange(e.target.value)} style={{ flex: '1 1 240px', width: 'auto' }} />;
-}
 
 export default function Settings() {
   const toast = useToast();
@@ -93,10 +79,9 @@ export default function Settings() {
   const loaded = useApi(() => api.settings(), []);
   const vocab = useApi(() => api.vocab(), []);
   const libs = useApi(() => api.plexLibraries().catch(() => [] as PlexLibrary[]), []);
-  const [saved, setSaved] = useState<Draft | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [reset, setReset] = useState(0); // bumps on load/discard so uncontrolled inputs re-read the draft
+  const { saved, draft, set, setDraft, setSaved, dirty, changed, discard: discardDraft, commit, reset } = useDraft<Draft>(loaded.data ?? undefined);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<ReactNode>(null);
   const [plexTest, setPlexTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [labelPick, setLabelPick] = useState(false);
@@ -104,33 +89,30 @@ export default function Settings() {
   const [downloading, setDownloading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!loaded.data) return;
-    const d: Draft = clone(loaded.data);
-    setSaved(d);
-    setDraft(clone(d));
-    setReset((r) => r + 1);
-  }, [loaded.data]);
-
-  const changed = useMemo<Section[]>(() => {
-    if (!saved || !draft) return [];
-    return (Object.keys(draft) as Section[]).filter((k) => !same(draft[k], saved[k]));
-  }, [saved, draft]);
-  const dirty = changed.length > 0;
-
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-
   // Hooks stay above the early returns: a render that returns early must call the
   // same hooks as the one after it (React error #310 otherwise).
   const models = useModels(!!draft?.ai.enabled);
   const [extraKeys, setExtraKeys] = useState<string[]>([]);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useUnsavedGuard({
+    when: dirty,
+    blocker,
+    onBlock: ({ proceed, reset: stay }) => {
+      if (window.confirm('You have unsaved changes. Leave this page?')) proceed();
+      else stay();
+    },
+  });
 
-  if (loaded.error && !draft) return <div className="pg-settings" style={{ display: 'contents' }}><h1 className="h1">Settings</h1><ErrorBox error={loaded.error} retry={loaded.reload} /></div>;
+  if (loaded.error && !draft) {
+    return (
+      <SettingsShell className="pg-settings" sections={SECS} active={sec} onSelect={pick} dirty={false} onSave={() => {}} onDiscard={() => {}} error={<ErrorBox error={loaded.error} retry={loaded.reload} />}>
+        {null}
+      </SettingsShell>
+    );
+  }
   if (!draft || !saved) return <div className="pg-settings" style={{ display: 'contents' }}><h1 className="h1">Settings</h1><Loading /></div>;
 
   // a key row for every provider with a key, the chosen models' providers, and ones added now
@@ -140,36 +122,34 @@ export default function Settings() {
     ...extraKeys,
   ])) : [];
 
-  function set<K extends Section>(k: K, patch: Partial<NonNullable<Draft[K]>>) {
-    setDraft((d) => (d ? { ...d, [k]: { ...(d[k] as object), ...patch } } : d));
-  }
-
   const save = async () => {
     if (!dirty || saving) return;
     const body: Partial<Draft> = {};
     for (const k of changed) (body as Record<string, unknown>)[k] = draft[k];
-    // An emptied secret box means "keep the old one".
-    if (body.plex && !body.plex.token) body.plex = { ...body.plex, token: saved.plex.token };
-    if (body.ai && !body.ai.api_key) body.ai = { ...body.ai, api_key: saved.ai.api_key };
+    // •••• keeps the stored secret; "" (Clear) clears it. Do not put a stored
+    // secret back over an explicit clear.
     setSaving(true);
+    setFormError(null);
     try {
       const res = (await api.saveSettings(body as Partial<S>)) as Draft;
       const next: Draft = { ...clone(draft), ...clone(res) };
-      setSaved(next);
-      setDraft(clone(next));
-      setReset((r) => r + 1);
+      commit(next);
       if (body.general) setTheme(next.general.theme);
       refreshStatus();
       toast('Settings saved');
-    } catch (e) { toast('Could not save: ' + errText(e), true); }
+    } catch (e) {
+      const msg = 'Could not save: ' + errText(e);
+      setFormError(msg);
+      toast(msg, true);
+    }
     setSaving(false);
   };
-  const discard = () => { setDraft(clone(saved)); setReset((r) => r + 1); setPlexTest(null); };
+  const discard = () => { discardDraft(); setPlexTest(null); setFormError(null); };
 
   const testPlex = async () => {
     setTesting(true);
     try {
-      const r = await api.testPlex(draft.plex.url, draft.plex.token || saved.plex.token);
+      const r = await api.testPlex(draft.plex.url, draft.plex.token === '' ? '' : (draft.plex.token || saved.plex.token));
       if (r.ok) {
         setPlexTest({ ok: true, text: r.name ? `Connected to ${r.name}` : 'Connected' });
         if (r.libraries?.length) libs.set(r.libraries);
@@ -232,6 +212,7 @@ export default function Settings() {
       saving={saving}
       onSave={() => void save()}
       onDiscard={discard}
+      error={formError}
     >
           {sec === 'plex' ? (
             <SettingsSection id="plex" title="Plex">
@@ -327,7 +308,7 @@ export default function Settings() {
                   {keyRows.map((prov, i) => (
                     <Row key={prov} label={i ? '' : 'Keys'}>
                       <span className="mono" style={{ width: 90, color: 'var(--dim)' }}>{prov}</span>
-                      <Secret id={'s-key-' + prov} label={prov + ' API key'} value={(draft.ai.keys || {})[prov] || ''} reset={reset} onChange={(v) => set('ai', { keys: { ...(draft.ai.keys || {}), [prov]: v } })} />
+                      <SecretField id={'s-key-' + prov} label={prov + ' API key'} value={(draft.ai.keys || {})[prov] || ''} reset={reset} onChange={(v) => set('ai', { keys: { ...(draft.ai.keys || {}), [prov]: v } })} />
                     </Row>
                   ))}
                   <Row label={keyRows.length ? '' : 'Keys'}>
@@ -390,10 +371,8 @@ export default function Settings() {
           {sec === 'general' ? (
             <SettingsSection id="general" title="General">
               <Row label="Theme"><Seg label="Theme" value={draft.general.theme} options={[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']]} onChange={(v) => set('general', { theme: v })} /></Row>
-              <Row label="Language" htmlFor="s-lang">
-                <select id="s-lang" className="sel" value={draft.general.language} onChange={(e) => set('general', { language: e.target.value as S['general']['language'] })}>
-                  <option value="en">English</option><option value="es">Español</option>
-                </select>
+              <Row label="Language">
+                <Segmented label="Language" value={draft.general.language} options={[['en', 'English'], ['es', 'Español']]} onChange={(v) => set('general', { language: v })} />
               </Row>
               <Row label="Clock"><Seg label="Clock" value={draft.general.clock} options={[['24h', '24-hour'], ['12h', '12-hour']]} onChange={(v) => set('general', { clock: v })} /></Row>
             </SettingsSection>
@@ -415,16 +394,12 @@ export default function Settings() {
                 );
               })}
               <Row label="No subtitles"><Switch on={draft.analysis.transcribe} label="Transcribe the dialogue" onChange={(v) => set('analysis', { transcribe: v })} /><span>Transcribe the dialogue when a video has no subtitles</span></Row>
-              <Row label="Videos at once" htmlFor="s-par">
-                <select id="s-par" className="sel" value={draft.analysis.at_once} onChange={(e) => set('analysis', { at_once: Number(e.target.value) as 1 | 2 | 4 })}>
-                  <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
-                </select>
+              <Row label="Videos at once">
+                <Segmented label="Videos at once" value={String(draft.analysis.at_once) as '1' | '2' | '4'} options={[['1', '1'], ['2', '2'], ['4', '4']]} onChange={(v) => set('analysis', { at_once: Number(v) as 1 | 2 | 4 })} />
                 <span>Films you start with Analyse. Catch-up for apps is separate, below, and never jumps the queue.</span>
               </Row>
-              <Row label="Backfill at once" htmlFor="s-bf-par">
-                <select id="s-bf-par" className="sel" value={draft.apps.backfill_at_once} onChange={(e) => set('apps', { backfill_at_once: Number(e.target.value) as 1 | 2 | 4 })}>
-                  <option value={1}>1</option><option value={2}>2</option><option value={4}>4</option>
-                </select>
+              <Row label="Backfill at once">
+                <Segmented label="Backfill at once" value={String(draft.apps.backfill_at_once) as '1' | '2' | '4'} options={[['1', '1'], ['2', '2'], ['4', '4']]} onChange={(v) => set('apps', { backfill_at_once: Number(v) as 1 | 2 | 4 })} />
                 <span>How many videos the catch-up for modules an app needs may analyse at once.</span>
               </Row>
               <Row label="Backfill priority">
@@ -446,9 +421,7 @@ export default function Settings() {
                 <select id="s-pieces" className="sel" value={draft.analysis.shot_pieces} onChange={(e) => set('analysis', { shot_pieces: Number(e.target.value) as 1 | 2 | 4 | 8 })}>
                   {[1, 2, 4, 8].map((n) => <option key={n} value={n}>{n === 1 ? 'One piece at a time' : `${n} pieces at once`}</option>)}
                 </select>
-                <select className="sel" aria-label="Decode on" value={draft.analysis.hwaccel || ''} onChange={(e) => set('analysis', { hwaccel: e.target.value })}>
-                  <option value="">Decode on the CPU</option><option value="auto">Decode on the graphics card</option>
-                </select>
+                <Segmented label="Decode on" value={(draft.analysis.hwaccel || '') as '' | 'auto'} options={[['', 'Decode on the CPU'], ['auto', 'Decode on the graphics card']]} onChange={(v) => set('analysis', { hwaccel: v })} />
                 <span>Reads every frame once. More pieces use more cores; the graphics card helps when it is not busy.</span>
               </Row>
               <Row label="When">
@@ -484,14 +457,23 @@ export default function Settings() {
                 <button type="button" className="btn sm" onClick={() => fileRef.current?.click()}>Choose a file</button>
                 <input ref={fileRef} type="file" accept="application/json,.json" className="sr" aria-label="Backup file" onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); }} />
               </Row>
-              <h2 className="msk-sh" style={{ marginTop: 34 }}>About</h2>
-              <Row label="Version"><span className="mono">{status?.version || '…'}</span><a href="https://github.com/jhd3197/marcarr/releases" target="_blank" rel="noreferrer" className="btn sm">Check for updates</a></Row>
-              <Row label="Logs"><a href={urls.logs()} target="_blank" rel="noreferrer" className="btn sm">Open logs</a><a href={urls.logs()} download="marcarr.log" className="btn sm">Download</a></Row>
-              <Row label="Data folder">
-                <span className="mono" style={{ overflowWrap: 'anywhere' }}>{draft.server.data_dir}</span>
-                <button type="button" className="btn sm" onClick={async () => toast((await copyText(draft.server.data_dir)) ? 'Path copied' : 'Could not copy', false)}>Copy path</button>
+            </SettingsSection>
+          ) : null}
+
+          {sec === 'about' ? (
+            <SettingsSection id="about" title="About">
+              <Row label="Version">
+                <span className="mono">{status?.version || '…'}</span>
+                <span style={{ color: 'var(--dim)', fontSize: 13 }}>This is the version that’s running.</span>
+                <a href="https://github.com/jhd3197/marcarr/releases" target="_blank" rel="noreferrer" className="btn sm">Check for updates</a>
               </Row>
-              <Row label="Source"><span className="mono">github.com/jhd3197/marcarr</span><span style={{ color: 'var(--dim)' }}>MIT</span></Row>
+              <Row label="Logs"><a href={urls.logs()} target="_blank" rel="noreferrer" className="btn sm">Open logs</a><a href={urls.logs()} download="marcarr.log" className="btn sm">Download</a></Row>
+              <PathField label="Data folder" value={draft.server.data_dir} onCopy={async (path) => toast((await copyText(path)) ? 'Path copied' : 'Could not copy', false)} />
+              <Row label="Source"><span className="mono">github.com/jhd3197/marcarr</span><a href="https://github.com/jhd3197/marcarr" target="_blank" rel="noreferrer" className="btn sm">Source</a><span style={{ color: 'var(--dim)' }}>MIT</span></Row>
+              <Row label="Support">
+                <span>If Marcarr is useful, star the project on GitHub — it helps others find it.</span>
+                <a href="https://github.com/jhd3197/marcarr" target="_blank" rel="noreferrer" className="btn sm">Star on GitHub</a>
+              </Row>
             </SettingsSection>
           ) : null}
     </SettingsShell>
