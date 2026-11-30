@@ -143,11 +143,11 @@ function SettingsPage({ dirty }: { dirty: boolean }) {
 2. After it merges, tag the merge commit: `git tag -a settings-kit-vX.Y.Z -m "Settings kit X.Y.Z" && git push origin settings-kit-vX.Y.Z`.
 3. `.github/workflows/settings-kit-release.yml` checks the tag matches `package.json`, runs typecheck, tests, build and an ESM import check, then attaches `marcarr-settings-kit-X.Y.Z.tgz` and its `.sha256` to the `settings-kit-vX.Y.Z` GitHub release (never marked Latest, never touches PyPI or GHCR).
 
-The last published tarball is `settings-kit-v0.1.4` (part of the Marcarr 0.3.4 release). 0.1.5 is bumped in this folder but not tagged yet; depend on the local package or stay on 0.1.4 until `settings-kit-v0.1.5` is cut.
+The last published tarball is `settings-kit-v0.1.5` (part of the Marcarr 0.3.6 release).
 
 ## Changes
 
-- 0.1.5: themeable accent (`--kit-accent` and friends); optional `AboutPanel` Uptime row and `updatesHint`; `AboutLink` `onClick`; `MarcarrConnectionPanel` custom row labels; `ConfirmDialog` honours `danger`; `testing` no longer defaults to `false` on the connection panel; `TextAreaField` short-hint layout; `secretForTest` URL normalization. Backward compatible with 0.1.1–0.1.4. Not tagged yet.
+- 0.1.5: themeable accent (`--kit-accent` and friends); optional `AboutPanel` Uptime row and `updatesHint`; `AboutLink` `onClick`; `MarcarrConnectionPanel` custom row labels; `ConfirmDialog` honours `danger`; `testing` no longer defaults to `false` on the connection panel; `TextAreaField` short-hint layout; `secretForTest` URL normalization. Backward compatible with 0.1.1–0.1.4. Tagged with Marcarr 0.3.6.
 - 0.1.4: `MarcarrConnectionPanel` per-field `disabled` / `readOnly` and custom hints; Test hook may return a result; `useUnsavedGuard` `wrapNavigate` and built-in `UnsavedChangesDialog`; `PathField` `onTest`; `SecretField` Cancel; `UrlField` `relatedKey`; `aria-label` on every field; empty JSON is valid unset; `AuthPanel` uses `ConfirmDialog`; `AboutPanel` is the shared About layout; `secretForTest` masked-key rule. Backward compatible with 0.1.1–0.1.3. Tagged with Marcarr 0.3.4.
 - 0.1.3: Clear on `SecretField`; `UrlField` `onTest` may return ok/message; `TextAreaField` (optional JSON mode); `SettingsShell` `error` slot; `AuthPanel` children/extra/hints; ReactNode labels; unsaved-changes guard; spacing, dirty-on-Change, page colours, and `useDraft` identity fixes. Backward compatible with 0.1.1 and 0.1.2.
 - 0.1.2: `MarcarrConnectionPanel` accepts `children` and `extra` for app-specific fields; every field supports `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline` variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill. Backward compatible with 0.1.1.

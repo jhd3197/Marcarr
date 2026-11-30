@@ -5,9 +5,8 @@ separately from Marcarr’s Python releases.
 
 ## 0.1.5
 
-Backward compatible with 0.1.1–0.1.4. This version is bumped in `dev` but
-not tagged yet (`settings-kit-v0.1.5` will be cut with a later Marcarr
-release). Until then, depend on this folder or stay on 0.1.4.
+Backward compatible with 0.1.1–0.1.4. The `settings-kit-v0.1.5` tag is
+cut as part of the Marcarr 0.3.6 release.
 
 ### Added
 
