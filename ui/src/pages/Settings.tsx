@@ -11,12 +11,14 @@ import {
   Segmented,
   SettingsSection,
   SettingsShell,
+  UnsavedChangesDialog,
   UrlField,
   searchWithSection,
   sectionFromSearch,
   useDraft,
   useUnsavedGuard,
   type SettingsSectionDef,
+  type UnsavedGuardTransaction,
 } from '@marcarr/settings-kit';
 import '@marcarr/settings-kit/settings.css';
 import { api, urls } from '../api/client';
@@ -94,6 +96,7 @@ export default function Settings() {
   // same hooks as the one after it (React error #310 otherwise).
   const models = useModels(!!draft?.ai.enabled);
   const [extraKeys, setExtraKeys] = useState<string[]>([]);
+  const [leaving, setLeaving] = useState<UnsavedGuardTransaction | null>(null);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
@@ -101,10 +104,7 @@ export default function Settings() {
   useUnsavedGuard({
     when: dirty,
     blocker,
-    onBlock: ({ proceed, reset: stay }) => {
-      if (window.confirm('You have unsaved changes. Leave this page?')) proceed();
-      else stay();
-    },
+    onBlock: (tx) => setLeaving(tx),
   });
 
   if (loaded.error && !draft) {
@@ -204,6 +204,7 @@ export default function Settings() {
   };
 
   return (
+    <>
     <SettingsShell
       className="pg-settings"
       sections={SECS}
@@ -483,5 +484,7 @@ export default function Settings() {
             />
           ) : null}
     </SettingsShell>
+      <UnsavedChangesDialog transaction={leaving} onResolved={() => setLeaving(null)} />
+    </>
   );
 }
