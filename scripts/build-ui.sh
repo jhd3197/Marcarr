@@ -40,9 +40,11 @@ fi
 if [ -f "$PROJECT_DIR/packages/settings-kit/package.json" ]; then
   echo "Building @marcarr/settings-kit"
   (cd "$PROJECT_DIR/packages/settings-kit" && npm ci --no-audit --no-fund && npm run build)
-  # Leave the built dist/, but drop the kit's own React so Vite resolves the
-  # app's copy. resolve.dedupe in ui/vite.config.ts is the other half of this.
-  rm -rf "$PROJECT_DIR/packages/settings-kit/node_modules"
+  # Drop the kit's own React so Vite resolves the app's copy, but keep the
+  # rest of node_modules: the app's prebuild runs `npm run build` in the kit
+  # again and needs tsc and the React types. resolve.dedupe in
+  # ui/vite.config.ts is the other half of this.
+  rm -rf     "$PROJECT_DIR/packages/settings-kit/node_modules/react"     "$PROJECT_DIR/packages/settings-kit/node_modules/react-dom"
 fi
 
 pkg_dir=$UI
