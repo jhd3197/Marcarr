@@ -1,0 +1,6 @@
+{
+  "name": "fixtureapp-ui",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Lockfile only: lets the fixture dry run exercise npm cache path joining with ui_package_dir \".\". The UI itself is the static page in web/."
+}

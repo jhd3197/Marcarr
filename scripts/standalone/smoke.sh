@@ -7,7 +7,7 @@
 #           SMOKE_IMPORTS (comma-separated extra modules), CHECK_UI (default 1),
 #           EXPECT_CONFIG (default 1; 0/false skips the config-file check),
 #           CONFIG_PREFIX (default: PACKAGE_NAME uppercased),
-#           DATA_DIR_ENV (data folder env var, default <CONFIG_PREFIX>_DATA_DIR)
+#           DATA_DIR_ENV (data folder env var, default <PYTHON_MODULE upper>_DATA_DIR)
 # The server and CLI run with the extracted tree as the working directory.
 set -euo pipefail
 
@@ -20,7 +20,8 @@ CHECK_UI=${CHECK_UI:-1}
 EXPECT_CONFIG=${EXPECT_CONFIG:-1}
 case "$EXPECT_CONFIG" in false|False|no|0) EXPECT_CONFIG=0 ;; *) EXPECT_CONFIG=1 ;; esac
 CONFIG_PREFIX=${CONFIG_PREFIX:-$(printf '%s' "$PACKAGE_NAME" | tr '[:lower:]-' '[:upper:]_')}
-DATA_DIR_ENV=${DATA_DIR_ENV:-${CONFIG_PREFIX}_DATA_DIR}
+MODULE_PREFIX=$(printf '%s' "$PYTHON_MODULE" | tr '[:lower:]-' '[:upper:]_')
+DATA_DIR_ENV=${DATA_DIR_ENV:-${MODULE_PREFIX}_DATA_DIR}
 case "$DATA_DIR_ENV" in
   [A-Za-z_]*) ;;
   *) echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1 ;;
@@ -99,8 +100,16 @@ if [ "$ok" != 1 ]; then
   exit 1
 fi
 echo "health: $(cat "$tmpdir/health.json")"
-if [ -d "$data_dir" ]; then
-  echo "data dir created via \$${DATA_DIR_ENV}: $data_dir"
+if [ ! -d "$data_dir" ]; then
+  echo "expected the app to use \$${DATA_DIR_ENV} and create $data_dir" >&2
+  exit 1
+fi
+echo "data dir created via \$${DATA_DIR_ENV}: $data_dir"
+# If the health payload reports a data_dir, it must be the folder we set.
+reported=$("$py" -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('data_dir') or '')" "$tmpdir/health.json" || true)
+if [ -n "$reported" ] && [ "$reported" != "$data_dir" ]; then
+  echo "health data_dir was $reported, expected \$${DATA_DIR_ENV}=$data_dir" >&2
+  exit 1
 fi
 if [ "$CHECK_UI" = "1" ]; then
   page=$(curl -fsS "http://127.0.0.1:${PORT}/")

@@ -4,6 +4,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useBlocker, useSearchParams } from 'react-router';
 import {
+  AboutPanel,
   Field as Row,
   PathField,
   SecretField,
@@ -461,20 +462,25 @@ export default function Settings() {
           ) : null}
 
           {sec === 'about' ? (
-            <SettingsSection id="about" title="About">
-              <Row label="Version">
-                <span className="mono">{status?.version || '…'}</span>
-                <span style={{ color: 'var(--dim)', fontSize: 13 }}>This is the version that’s running.</span>
-                <a href="https://github.com/jhd3197/marcarr/releases" target="_blank" rel="noreferrer" className="btn sm">Check for updates</a>
-              </Row>
-              <Row label="Logs"><a href={urls.logs()} target="_blank" rel="noreferrer" className="btn sm">Open logs</a><a href={urls.logs()} download="marcarr.log" className="btn sm">Download</a></Row>
-              <PathField label="Data folder" value={draft.server.data_dir} onCopy={async (path) => toast((await copyText(path)) ? 'Path copied' : 'Could not copy', false)} />
-              <Row label="Source"><span className="mono">github.com/jhd3197/marcarr</span><a href="https://github.com/jhd3197/marcarr" target="_blank" rel="noreferrer" className="btn sm">Source</a><span style={{ color: 'var(--dim)' }}>MIT</span></Row>
-              <Row label="Support">
-                <span>If Marcarr is useful, star the project on GitHub — it helps others find it.</span>
-                <a href="https://github.com/jhd3197/marcarr" target="_blank" rel="noreferrer" className="btn sm">Star on GitHub</a>
-              </Row>
-            </SettingsSection>
+            <AboutPanel
+              version={status?.version || '…'}
+              versionHint="This is the version that’s running."
+              updatesHref="https://github.com/jhd3197/marcarr/releases"
+              checkLabel="Check"
+              dataFolder={draft.server.data_dir}
+              onCopyDataFolder={async (path) => toast((await copyText(path)) ? 'Path copied' : 'Could not copy', false)}
+              logs={(
+                <>
+                  <a href={urls.logs()} target="_blank" rel="noreferrer" className="msk-btn msk-sm">Open logs</a>
+                  <a href={urls.logs()} download="marcarr.log" className="msk-btn msk-sm">Download</a>
+                </>
+              )}
+              links={[
+                { label: 'Source', href: 'https://github.com/jhd3197/marcarr' },
+                { label: 'Star on GitHub', href: 'https://github.com/jhd3197/marcarr' },
+              ]}
+              support={<span className="msk-hint">If Marcarr is useful, star the project on GitHub — it helps others find it. MIT license.</span>}
+            />
           ) : null}
     </SettingsShell>
   );

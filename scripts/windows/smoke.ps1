@@ -26,7 +26,13 @@ if (-not $ConfigPrefix) {
 }
 $checkUi = if ($SkipUi) { $false } elseif ($env:CHECK_UI -eq "0") { $false } else { $true }
 $expectConfig = if ($SkipConfig) { $false } elseif ($env:EXPECT_CONFIG -in @("0", "false", "False", "no")) { $false } else { $true }
-if (-not $DataDirEnv) { $DataDirEnv = if ($env:DATA_DIR_ENV) { $env:DATA_DIR_ENV } else { "${ConfigPrefix}_DATA_DIR" } }
+if (-not $DataDirEnv) {
+    if ($env:DATA_DIR_ENV) { $DataDirEnv = $env:DATA_DIR_ENV }
+    else {
+        $mod = if ($PythonModule) { $PythonModule } else { $PackageName }
+        $DataDirEnv = "$(($mod.ToUpper() -replace '-', '_'))_DATA_DIR"
+    }
+}
 if ($DataDirEnv -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw "DataDirEnv must be an environment variable name" }
 
 $py = Join-Path $Root "python\python.exe"
@@ -65,7 +71,15 @@ try {
     }
     if (-not $status) { throw "the API did not come up at $HealthPath" }
     Write-Host "health: $($status | ConvertTo-Json -Compress)"
-    if (Test-Path $dataDir) { Write-Host "data dir created via `$env:${DataDirEnv}: $dataDir" }
+    if (-not (Test-Path $dataDir)) { throw "expected the app to use `$env:$DataDirEnv and create $dataDir" }
+    Write-Host "data dir created via `$env:${DataDirEnv}: $dataDir"
+    $reported = $null
+    if ($status -is [System.Management.Automation.PSObject] -or $status -is [hashtable]) {
+        $reported = $status.data_dir
+    }
+    if ($reported -and "$reported" -ne "$dataDir") {
+        throw "health data_dir was $reported, expected `$env:${DataDirEnv}=$dataDir"
+    }
     if ($checkUi) {
         $page = Invoke-WebRequest "http://127.0.0.1:$Port/" -UseBasicParsing
         if ($page.Content -notmatch 'id="root"') { throw "the web UI is not served" }

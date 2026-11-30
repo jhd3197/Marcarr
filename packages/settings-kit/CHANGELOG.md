@@ -3,6 +3,55 @@
 All notable changes to `@marcarr/settings-kit`. The package is versioned
 separately from Marcarr’s Python releases.
 
+## 0.1.4
+
+Backward compatible with 0.1.1–0.1.3. This version is bumped in `dev` but
+not tagged yet (`settings-kit-v0.1.4` will be cut with a later Marcarr
+release). Until then, depend on this folder or stay on 0.1.3.
+
+### Added
+
+- `MarcarrConnectionPanel` accepts per-field `disabled` / `readOnly`
+  (`urlDisabled`, `urlReadOnly`, `apiKeyDisabled`, `apiKeyReadOnly`,
+  `registerKeyDisabled`, `registerKeyReadOnly`) plus panel-level
+  `disabled` / `readOnly` that apply to every built-in field (URL, API
+  key, register key, and Test). A per-field flag is combined with the
+  panel-level one (either one disables).
+- `useUnsavedGuard` returns `wrapNavigate(navigate)` so apps that use a
+  plain `BrowserRouter` (no data router, no `useBlocker`) can guard
+  programmatic `navigate()`. Search- and hash-only targets, including
+  `?section=`, are not blocked. The data-router `blocker` path is
+  unchanged. `isSamePageNavigation` is exported for tests and adapters.
+- `PathField` accepts an optional `onTest` hook, the same shape as
+  `UrlField` (`(value) => { ok, text }` / `{ ok, message }`, or void
+  when the app drives `testing` / `result`). The field shows the Test
+  button and status. `disabled` also disables Test. `testLabel` defaults
+  to `Test`.
+- `MarcarrConnectionPanel` accepts custom hint text (`hint`, `urlHint`,
+  `apiKeyHint`, `registerKeyHint`). `onTest` may return `{ ok, text }` or
+  `{ ok, message }` for the panel to render (same as `UrlField`). Changing
+  the API key clears a hook-driven URL test result (`relatedKey`).
+- `UnsavedChangesDialog` is a built-in Leave / Cancel prompt for
+  `useUnsavedGuard`. `ConfirmDialog` is the themed confirm used by that
+  prompt and by `AuthPanel` (which no longer calls `window.confirm()`).
+- `SecretField` shows **Cancel** once it is opened for editing. Cancel
+  restores the masked (or previous) value and closes the editor.
+- `UrlField` accepts `relatedKey`; a hook-driven test result is cleared
+  when that value changes, not only when the URL changes.
+- Every field type accepts `aria-label` as its accessible name, not only
+  `SecretField` and `ToggleField`.
+- `AboutPanel` is the one About layout for Marcarr, FansCut, and Doblarr:
+  Version, Updates (with a Check button or link), Data folder, Logs, and
+  Links / Support, in that order. See `docs/SETTINGS-SPEC.md`.
+- `secretForTest` implements the masked-key rule: a masked draft falls
+  back to the stored secret only when the URL equals the saved URL.
+
+### Changed
+
+- In `json` mode, `TextAreaField` / `parseJsonText` treat empty or
+  whitespace-only text as valid (unset), not an error. Format stays
+  disabled while the field is empty.
+
 ## 0.1.3
 
 Backward compatible with 0.1.1 and 0.1.2 (Doblarr and FansCut can upgrade

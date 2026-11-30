@@ -3,6 +3,46 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+Settings kit 0.1.4 (untagged) and a `simulate_dev_push` input on the reusable
+release workflow. Not a Marcarr app release, and not tagged.
+
+### Added
+
+- `@marcarr/settings-kit` 0.1.4: `MarcarrConnectionPanel` per-field and
+  panel-level `disabled` / `readOnly`, custom hint text, and a Test hook
+  that may return a result the app can render; `useUnsavedGuard` returns
+  `wrapNavigate` so a plain `BrowserRouter` can guard programmatic
+  `navigate()` (the data-router `blocker` path is unchanged) plus a
+  built-in `UnsavedChangesDialog` Leave / Cancel prompt; `PathField`
+  accepts optional `onTest`; `SecretField` Cancel restores the masked
+  state; `UrlField` clears a hook-driven test result when `relatedKey`
+  changes; every field type accepts `aria-label`; empty JSON in
+  `TextAreaField` is valid (unset); `AuthPanel` uses the kit
+  `ConfirmDialog` instead of `window.confirm()`; `AboutPanel` is the one
+  About layout (Version, Updates with Check, Data folder, Logs, Links /
+  Support), used by Marcarr’s own About section; `secretForTest` applies
+  the masked-key rule (a masked key falls back to the stored key only
+  when the URL equals the saved URL). See
+  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md)
+  and [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md).
+- `release-reusable.yml` `simulate_dev_push` input (dry-run only): callers
+  can exercise the docker-only dev-image path from a branch dispatch. The
+  image is built and not pushed; a run with `dry_run: false` fails fast.
+  Marcarr's Release and Release fixture dry-run workflows expose it as a
+  dispatch checkbox. See [docs/RELEASING.md](docs/RELEASING.md).
+- **release pipeline (Doblarr gaps):** joined `ui_package_dir` / `ui_dir`
+  paths are normalized so `ui_package_dir: "."` no longer produces
+  `././package-lock.json` (rejected by `setup-node`). The Windows installer
+  is staged under a short path (`C:\b` or `%RUNNER_TEMP%\b`) before Inno
+  Setup compiles, then renamed to the full asset name, so long branch names
+  and versions stay under MAX_PATH. `data_dir_env` is honored by the
+  launchers even when the config path is already set, defaults to
+  `<PYTHON_MODULE upper>_DATA_DIR` when unset, and the smoke tests fail
+  unless the app creates that folder (and, when health JSON has `data_dir`,
+  unless it matches).
+
 ## 0.3.3
 
 The first release cut by the new Sonarr-style pipeline: auto-generated release notes, and
