@@ -63,7 +63,8 @@ jobs:
             packages/settings-kit/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: packages/settings-kit
-      - run: npm run typecheck && npm test && npm run build
+      # check:esm imports the built package the way Node/consumers resolve it.
+      - run: npm run typecheck && npm test && npm run build && npm run check:esm
         working-directory: packages/settings-kit
       - run: npm ci --no-audit --no-fund
         working-directory: ui

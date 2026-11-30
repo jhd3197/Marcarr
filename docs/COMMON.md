@@ -14,7 +14,7 @@ on it, so it is tested by Marcarr's whole suite as well as `tests/test_common.py
 | `marcarr.common.net` | `NetworkCfg`, `apply_proxy`, `proxies_for`, `is_local`: the outbound proxy, skipped for LAN servers |
 | `marcarr.common.fileio` | `atomic_write`, `atomic_write_json`, `write_text`, `write_json`, `replace_file` (Windows retry), `read_json`, `sha256_file`, `sha256_bytes`, `inside` |
 | `marcarr.common.security` | `GuardMiddleware`, `host_allowed`, `cross_site`, `rate_limit`, `take` |
-| `marcarr.common.logs` | `setup(data_dir, name, path=, level=, uvicorn=)`: console + rotating file, `<NAME>_LOG_LEVEL` / `LOG_LEVEL`; `fold_uvicorn`, `subscribe` (live log lines), `recent` |
+| `marcarr.common.logs` | `setup(data_dir, name, path=, level=, uvicorn=)`: console + rotating file, `<NAME>_LOG_LEVEL` / `LOG_LEVEL`; `fold_uvicorn`, `subscribe` (live log lines), `recent`, `set_mask`, `parse_level` |
 
 ## Database and migrations
 
@@ -168,9 +168,22 @@ their own handlers and go through yours, scrubbed; access lines (one per request
 kept only at DEBUG. Calling `setup` again adds nothing twice; a different `path`
 replaces the file.
 
+`parse_level(value, unknown_level=...)` accepts the usual names and the WARN/ERR/CRIT/FATAL
+aliases. An unrecognized name returns `unknown_level` (default `None`, meaning "not a
+level"); it never raises. Pass `unknown_level=` through `setup` / `resolve_level` too, so
+an unknown `DOBLARR_LOG_LEVEL` can mean INFO instead of "not set".
+
+`set_mask(mask)` is the process-wide redaction default (`redact.set_mask`, what `scrub()`
+uses). `set_mask(mask, logger="doblarr")` (a name, a Logger, or `""` for the root)
+overrides it for that logger and its children only; `mask=None` drops the override (or
+restores `••••` globally). `setup(..., mask=)` still sets the default as well as the
+handlers it creates.
+
 `subscribe(callback, level)` calls `callback(line)` for each record, where `line` is
 `{"at", "level", "logger", "message"}` (UTC time, secrets scrubbed), and returns a
-function that unsubscribes. The callback runs on the logging thread, so hand the line to
+function that unsubscribes. `at=False` omits the `at` field (also on `recent(..., at=False)`).
+`handler_class=` is a `logs.StreamHandler` subclass used as the live-log hub; override
+`line_for` to change the dict. The callback runs on the logging thread, so hand the line to
 a queue or an event bus. A callback that raises is dropped; one that logs does not hear
 its own line. `recent(n, level)` gives the last lines at INFO and above (500 kept).
 
@@ -218,7 +231,7 @@ Subclass `BaseClient` (or use it directly) for any other service:
 ```python
 c = BaseClient("http://voicebox:8000", timeout=30, headers={"X-Api-Key": key})
 c.get("/status")                                   # parsed JSON ({} for an empty body)
-c.post("/generate", json=body, timeout=600)        # per-call timeout
+c.post("/generate", json=body, timeout=600)        # per-call timeout (0 or None: the client's)
 c.put("/items/5", params={"x": 1}, expect="none")  # expect: json, bytes, text, response, none
 c.delete("/items/5")
 c.request("PATCH", "/items/5", json={...}, retry=True)
@@ -238,6 +251,17 @@ verb retries unless a call passes `retry=False`.
 An empty JSON body is `{}` by default. `strict_json=True` (class attribute, constructor, or
 per-call `request(..., strict_json=True)`) raises `ClientError` ("sent an empty reply")
 instead, which is what a service that always returns a body should use.
+
+`expect_for` (class attribute or constructor) maps a method, or a `(method, path)` prefix,
+to an `expect=` value so `strict_json` can stay on as a class default while empty-body
+routes accept no reply. A per-call `expect=` always wins; the longest matching prefix is
+used, then the method, then `"json"`. `PlexClient` already maps its empty-body PUTs and
+the refresh POST fallback this way (`set_labels`, section refresh, label edits, adding
+playlist or collection items). Creating a collection (`PUT /library/collections`) or a
+playlist (`POST /playlists`) still expects JSON.
+
+`timeout=None` and `timeout=0` both mean the client's default timeout; a positive number is
+for that call only.
 
 **Per-service errors.** Override `map_error(exc, resp, method, path)` to reword every error the
 client raises, read the service's own error body from `resp` (None when nothing came back),

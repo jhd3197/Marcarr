@@ -8,6 +8,11 @@ name: Release
 # workflow from the Actions tab (workflow_dispatch). Dry-run is the default
 # and does not create a tag or a release.
 #
+# The "caller fixture" checkbox runs the in-repo fixture app instead of
+# Marcarr (still a dry run). Prefer release-fixture-dryrun.yml once that
+# file is on main; this input exists so the fixture can be dispatched from a
+# branch before then (GitHub only lists new dispatch workflows from main).
+#
 # The heavy matrix does not run on pull requests. See docs/RELEASING.md.
 
 on:
@@ -19,6 +24,14 @@ on:
         description: "Build and smoke-test every standalone asset as workflow artifacts. No tag, GitHub release, PyPI, or GHCR publish."
         type: boolean
         default: true
+      fixture:
+        description: "Dry-run the in-repo fixture app (caller-style) instead of Marcarr. Never publishes."
+        type: boolean
+        default: false
+      simulate_dev_push:
+        description: "Dry-run the dev-image path on this branch (publish_dev_images + dev_docker_only): container build only, nothing pushed."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,6 +39,7 @@ permissions:
 
 jobs:
   release:
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.fixture) }}
     uses: ./.github/workflows/release-reusable.yml
     permissions:
       contents: write
@@ -46,7 +60,46 @@ jobs:
       asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
       health_path: /api/v1/health
       ui_path: ui
+      smoke_imports: marcarr.server,cv2,numpy,PIL,prompture
+      default_port: "7470"
+      # Marcarr's musl legs compile OpenCV and friends from source; -j1 (the
+      # default, for Doblarr's scikit-learn) pushes them past an hour.
+      build_jobs: "4"
+      # Only a dispatch with simulate_dev_push takes the dev-image path, and
+      # dispatch is always a dry run, so this never pushes a dev image.
+      publish_dev_images: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
+      dev_branch: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push && github.ref_name || 'dev' }}
+      # pipeline_ref omitted: defaults to this reusable workflow's SHA.
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  fixture:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.fixture }}
+    uses: ./.github/workflows/release-reusable.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      app_name: FixtureApp
+      package_name: fixtureapp
+      python_module: fixtureapp
+      version_path: fixtureapp/__init__.py
+      project_dir: tests/fixtures/release-app
+      extras: ""
+      publish_pypi: false
+      publish_ghcr: false
+      publish_dev_images: true
+      dry_run: true
+      asset_branch: ${{ github.ref_name }}
+      health_path: /fixture-health
+      ui_path: web
+      ui_dir: fixtureapp/static
+      # Non-npm UI build (no package.json): copy the static page into dist.
+      ui_build_command: 'mkdir -p "$UI_DIST" && cp index.html "$UI_DIST/index.html"'
+      data_dir_env: FIXTURE_DATA_HOME
+      expected_config: true
+      default_port: "8099"
+      smoke_imports: ""
+      platforms: linux-x64,linux-musl-x64,win-x64,osx-arm64

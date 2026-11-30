@@ -8,13 +8,27 @@ param(
     [Parameter(Mandatory)][string]$AppName,
     [string]$AppBranch = "main",
     [string]$Out = "",
-    [string]$AppId = "{7e4d19c8-3a6a-4e2b-9c1f-2b8a0d4e6f31}",
-    [string]$Launcher = "Marcarr.bat",
+    [string]$AppId = "",
+    [string]$Launcher = "",
+    [string]$PublisherUrl = "",
     [string]$Iss = ""
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Iss) { $Iss = Join-Path $here "installer.iss" }
+if (-not $Launcher) { $Launcher = if ($env:LAUNCHER) { $env:LAUNCHER } else { "$AppName.bat" } }
+if (-not $PublisherUrl) { $PublisherUrl = if ($env:PUBLISHER_URL) { $env:PUBLISHER_URL } else { "https://github.com/jhd3197/$($AppName.ToLower())" } }
+if (-not $AppId) {
+    if ($env:INSTALLER_APP_ID) { $AppId = $env:INSTALLER_APP_ID }
+    elseif ($AppName -eq "Marcarr") { $AppId = "{7e4d19c8-3a6a-4e2b-9c1f-2b8a0d4e6f31}" }
+    else {
+        # Deterministic GUID so upgrades stay stable without a Marcarr-specific id.
+        $md5 = [System.Security.Cryptography.MD5]::Create()
+        $bytes = $md5.ComputeHash([Text.Encoding]::UTF8.GetBytes("marcarr-installer:$AppName"))
+        $hex = [BitConverter]::ToString($bytes).Replace("-", "").ToLower()
+        $AppId = "{$($hex.Substring(0,8))-$($hex.Substring(8,4))-4$($hex.Substring(13,3))-a$($hex.Substring(17,3))-$($hex.Substring(20,12))}"
+    }
+}
 $SourceDir = (Resolve-Path $SourceDir).Path
 if (-not $Out) { $Out = Split-Path $SourceDir -Parent }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -33,7 +47,8 @@ $defines = @(
     "/DSourceDir=$SourceDir",
     "/DOutputDir=$Out",
     "/DAppId={{$($AppId.TrimStart('{'))}",
-    "/DLauncher=$Launcher"
+    "/DLauncher=$Launcher",
+    "/DPublisherUrl=$PublisherUrl"
 )
 & $iscc $defines $Iss
 if ($LASTEXITCODE) { throw "ISCC failed" }
@@ -42,5 +57,6 @@ $stem = "$AppName.$AppBranch.$Version.win-x64-installer"
 $exe = Join-Path $Out "$stem.exe"
 if (-not (Test-Path $exe)) { throw "expected installer $exe" }
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-"$hash  $stem.exe" | Set-Content -Encoding ascii "$exe.sha256"
+# LF-only, no BOM: the release job checks these with sha256sum on Linux.
+[System.IO.File]::WriteAllText((Join-Path (Resolve-Path $Out) "$stem.exe.sha256"), "$hash  $stem.exe`n", [System.Text.Encoding]::ASCII)
 Write-Host "Built $exe ($([math]::Round((Get-Item $exe).Length / 1MB)) MB)"
