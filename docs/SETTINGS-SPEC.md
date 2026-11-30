@@ -19,9 +19,12 @@ Every settings page is a `SettingsShell`:
   not. Warn before unload if there are unsaved changes. Also block in-app
   navigation (a link to another page in the app) with `useUnsavedGuard` and
   your router’s blocker; see the kit README for a react-router `useBlocker`
-  adapter. With a plain `BrowserRouter` (no data router / `useBlocker`), wrap
-  `useNavigate()` with `wrapNavigate` so programmatic `navigate()` is also
-  guarded. Do not block moving between `?section=` values on the settings page.
+  adapter. Show the kit’s `UnsavedChangesDialog` (not `window.confirm()`)
+  when that guard fires. With a plain `BrowserRouter` (no data router /
+  `useBlocker`), wrap `useNavigate()` with `wrapNavigate` so programmatic
+  `navigate()` is also guarded. Do not block moving between `?section=`
+  values on the settings page: one draft is shared across sections, and the
+  sticky save bar still holds unsaved work.
 - **Error slot:** pass load or save errors to `SettingsShell`’s `error` prop
   so they appear in the shell. A failed save keeps the draft dirty.
 
@@ -148,7 +151,7 @@ section (for example do not call General “Preferences”, or Marcarr
 | 12 | `advanced` | Advanced | Defined slot **just before** Notifications / Backup / About. Doblarr’s Advanced section lives here (not at the end of the page). Omit the section if the app has no advanced settings. |
 | 13 | `notify` | Notifications | Webhooks and similar |
 | 14 | `backup` | Backup | Export/import, where the app has it. Immediately before About. |
-| 15 | `about` | About | **Every app, always last.** Rendered with `AboutPanel` only: Version, Updates (with Check), Data folder, Logs, Links / Support, in that order. |
+| 15 | `about` | About | **Every app, always last.** Rendered with `AboutPanel` only: Version, optional Uptime, Updates (with Check), Data folder, Logs, Links / Support, in that order. |
 
 App-specific feature sections stay in a stable order inside slot 11:
 
@@ -166,7 +169,10 @@ App-specific feature sections stay in a stable order inside slot 11:
 The `AuthPanel` and `MarcarrConnectionPanel` components implement the Access
 and Marcarr sections. `AuthPanel` also accepts `children`, `extra`, `hint`
 and `adminHint`. Renewing an admin key or revoking a key uses the kit’s
-`ConfirmDialog`, not `window.confirm()`. Put Marcarr’s own API keys in Connected apps (`apps`),
+`ConfirmDialog`, not `window.confirm()`. Destructive or expensive actions
+on the settings page (new admin key, new or removed app key, webhook
+secret or removal, costly-module approval) use `ConfirmDialog` as well.
+Put Marcarr’s own API keys in Connected apps (`apps`),
 which already exists; an `access` section is optional there.
 
 `MarcarrConnectionPanel` covers URL, API key, optional register key, Test,
@@ -193,13 +199,17 @@ with the kit’s `AboutPanel`. This is the only About layout for Marcarr,
 FansCut, and Doblarr. The rows, in this order, are:
 
 1. **Version** — the running version, plus an optional hint.
-2. **Updates** — status text and a **Check** control. Prefer
+2. **Uptime** — optional. How long the process has been running, or when
+   it started. Pass `uptime` (and optional `uptimeHint`) on `AboutPanel`.
+   Omit the row when the app has no such value; do not invent a second
+   place for it.
+3. **Updates** — status text and a **Check** control. Prefer
    `onCheckUpdates` when the app has an updates API; otherwise pass
    `updatesHref` (for example GitHub Releases) so Check is a link.
-3. **Data folder** — the data-directory path, with an optional Copy path
+4. **Data folder** — the data-directory path, with an optional Copy path
    button.
-4. **Logs** — open / download buttons and/or a logs path.
-5. **Links / Support** — source, docs, and a short support / star prompt
+5. **Logs** — open / download buttons and/or a logs path.
+6. **Links / Support** — source, docs, and a short support / star prompt
    (for example “Star on GitHub”). Do not invent a separate “Star the
    repo” card or a different Support row.
 
@@ -214,9 +224,9 @@ control). Use `SelectField` (a dropdown) when there are four or more.
 ## Adoption (FansCut and Doblarr)
 
 1. Depend on a tagged kit:  
-   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.3/marcarr-settings-kit-0.1.3.tgz`  
-   (The last published tarball is `settings-kit-v0.1.3`, cut as part of the
-   Marcarr 0.3.3 release. 0.1.4 lives in this repo’s `packages/settings-kit`
+   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.4/marcarr-settings-kit-0.1.4.tgz`  
+   (The last published tarball is `settings-kit-v0.1.4`, cut as part of the
+   Marcarr 0.3.4 release. 0.1.5 lives in this repo’s `packages/settings-kit`
    folder and is backward compatible, but is not tagged yet.)
 2. Import `tokens.css` (or confirm the host already uses the same variables)
    and `settings.css`.

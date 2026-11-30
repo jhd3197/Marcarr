@@ -1,6 +1,7 @@
 // Webhooks and their last calls (Settings > Notifications and API > Events).
 // Rows use the page's .fr / .lab classes, so the host page must define them.
 import { useState } from 'react';
+import { ConfirmDialog } from '@marcarr/settings-kit';
 import { api } from '../../api/client';
 import type { Webhook, WebhookCall } from '../../api/types';
 import { css, Empty, ErrorBox, Loading } from '../../components/kit';
@@ -28,6 +29,7 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
   const [busy, setBusy] = useState('');
   // The signing secret, shown once: right after adding a webhook or renewing its secret.
   const [secret, setSecret] = useState<{ id: string; url: string; value: string } | null>(null);
+  const [pending, setPending] = useState<null | { kind: 'renew'; hook: Webhook } | { kind: 'remove'; hook: Webhook }>(null);
 
   const add = async () => {
     if (!/^https?:\/\//.test(url.trim())) { toast('Give an address that starts with http:// or https://', true); return; }
@@ -54,7 +56,6 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
     setBusy('');
   };
   const renew = async (h: Webhook) => {
-    if (!window.confirm(`Make a new signing secret for ${h.url}? The app receiving it must be given the new one.`)) return;
     setBusy('s' + h.id);
     try {
       const n = await api.renewWebhookSecret(h.id);
@@ -63,7 +64,6 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
     setBusy('');
   };
   const remove = async (h: Webhook) => {
-    if (!window.confirm(`Stop sending events to ${h.url}?`)) return;
     try {
       await api.deleteWebhook(h.id);
       hooks.set((hooks.data || []).filter((x) => x.id !== h.id));
@@ -125,8 +125,8 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
             </span>
             <span style={css(`flex:0 0 ${stateW}px;font-size:12.5px;font-weight:600;color:${color}`)}>{h.enabled ? st : 'Off'}</span>
             <button type="button" className="btn sm" disabled={busy === 't' + h.id} onClick={() => test(h)}>Send a test</button>
-            <button type="button" className="btn sm ghost" disabled={busy === 's' + h.id} onClick={() => renew(h)} title="Make a new signing secret">New secret</button>
-            <button type="button" className="btn sm ghost" onClick={() => remove(h)}>Remove</button>
+            <button type="button" className="btn sm ghost" disabled={busy === 's' + h.id} onClick={() => setPending({ kind: 'renew', hook: h })} title="Make a new signing secret">New secret</button>
+            <button type="button" className="btn sm ghost" onClick={() => setPending({ kind: 'remove', hook: h })}>Remove</button>
           </div>
         );
       })}
@@ -146,6 +146,33 @@ export function Webhooks({ adding, onAdded, wide = false }: { adding: boolean; o
           </div>
         );
       })}
+      <ConfirmDialog
+        open={pending?.kind === 'renew'}
+        title={pending?.kind === 'renew' ? `Make a new signing secret for ${pending.hook.url}?` : 'Make a new signing secret?'}
+        message="The app receiving it must be given the new one."
+        confirmLabel="Make new secret"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending?.kind !== 'renew') { setPending(null); return; }
+          const { hook } = pending;
+          setPending(null);
+          void renew(hook);
+        }}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'remove'}
+        title={pending?.kind === 'remove' ? `Stop sending events to ${pending.hook.url}?` : 'Remove this webhook?'}
+        confirmLabel="Remove"
+        danger
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending?.kind !== 'remove') { setPending(null); return; }
+          const { hook } = pending;
+          setPending(null);
+          void remove(hook);
+        }}
+      />
     </>
   );
 }

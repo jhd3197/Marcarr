@@ -3,6 +3,17 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+### Changed
+
+- Settings uses the kit’s `UnsavedChangesDialog` (not `window.confirm`)
+  when leaving with unsaved changes, and `ConfirmDialog` for Connected
+  apps, Registered apps, and webhook confirmations.
+- `@marcarr/settings-kit` 0.1.5 (unreleased, not tagged): optional
+  `AboutPanel` Uptime row. See
+  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
+
 ## 0.3.4
 
 Release-pipeline fixes for FansCut and Doblarr, and settings kit 0.1.4
