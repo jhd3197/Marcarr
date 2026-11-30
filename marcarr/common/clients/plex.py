@@ -15,6 +15,15 @@ from .base import BaseClient
 
 class PlexClient(BaseClient):
     service = "Plex"
+    # Empty-body writes, so strict_json can be a class default. Creating a collection
+    # (PUT /library/collections) or a playlist (POST /playlists) still returns JSON.
+    expect_for = {
+        ("PUT", "/library/metadata/"): "none",
+        ("PUT", "/library/sections/"): "none",
+        ("POST", "/library/metadata/"): "none",
+        ("PUT", "/playlists/"): "none",
+        ("PUT", "/library/collections/"): "none",
+    }
 
     def __init__(self, base_url: str, token: str, timeout: float = 30, *, network: Any = None,
                  **kw: Any):
@@ -143,9 +152,11 @@ class PlexClient(BaseClient):
                       {"uri": self._item_uri(rating_key)})
 
     def _request(self, method: str, path: str, params: dict[str, Any] | None = None,
-                 timeout: float | None = None) -> Any:
-        """A call whose reply may be empty ({}), kept for older callers; see request()."""
-        return self.request(method, path, params=params, timeout=timeout)
+                 timeout: float | None = None, **kw: Any) -> Any:
+        """A call whose reply may be empty, kept for older callers; see request().
+
+        expect= comes from expect_for (empty-body PUTs are "none") unless passed here."""
+        return self.request(method, path, params=params, timeout=timeout, **kw)
 
     # -- what Doblarr reads and writes ------------------------------------------------
     def section_items(self, section_key: str, timeout: float | None = 120) -> list[dict[str, Any]]:

@@ -6,17 +6,36 @@ export type {
   SettingsSectionDef,
   SettingsShellProps,
   TestConnectionResult,
-} from './types';
-export { SettingsShell } from './SettingsShell';
-export { Field, SettingsSection, SettingsCard, Segmented, RestartBadge } from './Field';
+  UrlTestResult,
+} from './types.js';
+export { SECRET_MASK } from './types.js';
+export { SettingsShell } from './SettingsShell.js';
+export { Field, SettingsSection, SettingsCard, Segmented, RestartBadge } from './Field.js';
 export {
   TextField,
   SecretField,
   NumberField,
   ToggleField,
+  ToggleSwitch,
   SelectField,
   PathField,
   UrlField,
-} from './fields';
-export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels';
-export { useDraft, sectionFromSearch, searchWithSection } from './hooks';
+  TextAreaField,
+  parseJsonText,
+  prettyJson,
+  accessibleName,
+} from './fields.js';
+export type { ToggleSwitchProps, UrlTestFn } from './fields.js';
+export { AuthPanel, MarcarrConnectionPanel, ModuleStatusRow } from './panels.js';
+export {
+  useDraft,
+  useUnsavedGuard,
+  sectionFromSearch,
+  searchWithSection,
+} from './hooks.js';
+export type {
+  UseDraftOptions,
+  UseUnsavedGuardOptions,
+  UnsavedGuardBlocker,
+  UnsavedGuardTransaction,
+} from './hooks.js';

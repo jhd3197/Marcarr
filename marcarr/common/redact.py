@@ -2,8 +2,10 @@
 
 The app registers the secret values it holds (``set_secrets``) whenever its config
 changes; ``scrub`` replaces them, and anything that looks like a credential, with
-``••••``. ``RedactFilter`` does the same for every log record a handler writes,
-tracebacks included.
+``••••`` (or the mask ``set_mask`` last set). ``RedactFilter`` does the same for
+every log record a handler writes, tracebacks included. ``set_mask(mask, logger=)``
+overrides the mask for one logger and its children; ``set_mask(mask)`` remains the
+process-wide default.
 """
 
 from __future__ import annotations
@@ -31,10 +33,39 @@ _lock = threading.Lock()
 _values: tuple[str, ...] = ()
 
 
-def set_mask(mask: str | None = None) -> str:
-    """The mask scrub() uses when one is not passed. None restores MASK (••••)."""
+_logger_masks: dict[str, str] = {}  # logger name -> mask; children inherit (like logging)
+
+
+def set_mask(mask: str | None = None, *, logger: str | None = None) -> str:
+    """The mask scrub() and RedactFilter use when one is not passed.
+
+    With no `logger`, this is the process-wide default. None restores MASK (••••).
+    With `logger` (a logger name, or "" for the root), only that logger and its
+    children use this mask; other loggers keep the default. mask=None removes
+    the per-logger override.
+    """
     global _mask
+    if logger is not None:
+        name = str(logger)
+        if mask is None:
+            _logger_masks.pop(name, None)
+            return mask_for(name)
+        _logger_masks[name] = str(mask)
+        return _logger_masks[name]
     _mask = MASK if mask is None else str(mask)
+    return _mask
+
+
+def mask_for(logger: str | None = None) -> str:
+    """The mask a logger's records should use: a per-logger override, else the default."""
+    if logger is not None:
+        name = str(logger)
+        while True:
+            if name in _logger_masks:
+                return _logger_masks[name]
+            if not name:
+                break
+            name = name.rpartition(".")[0]
     return _mask
 
 
@@ -88,11 +119,12 @@ class RedactFilter(logging.Filter):
             msg = record.getMessage()
         except Exception:  # noqa: BLE001 - a bad format string is logged as it is
             return True
-        clean = scrub(msg, mask=self.mask)
+        used = self.mask if self.mask is not None else mask_for(record.name)
+        clean = scrub(msg, mask=used)
         if clean != msg or record.args:
             record.msg, record.args = clean, ()
         if record.exc_info and not record.exc_text:
             record.exc_text = self._fmt.formatException(record.exc_info)
         if record.exc_text:
-            record.exc_text = scrub(record.exc_text, mask=self.mask)
+            record.exc_text = scrub(record.exc_text, mask=used)
         return True
