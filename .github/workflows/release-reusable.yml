@@ -109,6 +109,10 @@ on:
         description: "When true (and not a dry run) on the dev branch, push GHCR tags dev and {next}.devN"
         type: boolean
         default: false
+      dev_docker_only:
+        description: "On a dev-image run (publish_dev_images and a push/dispatch on dev_branch), build only the GHCR dev image: skip the standalone matrix, Windows, SHA256SUMS, PyPI and the GitHub release. On a dry run the image is built but not pushed. Tag releases are unaffected."
+        type: boolean
+        default: true
       dev_branch:
         description: "Branch that receives optional dev image tags"
         type: string
@@ -158,6 +162,7 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       publish: ${{ steps.meta.outputs.publish }}
       publish_dev: ${{ steps.meta.outputs.publish_dev }}
+      docker_only: ${{ steps.meta.outputs.docker_only }}
       dev_image_tag: ${{ steps.meta.outputs.dev_image_tag }}
       pipeline_ref: ${{ steps.tools.outputs.ref }}
       ui_dir: ${{ steps.meta.outputs.ui_dir }}
@@ -273,6 +278,7 @@ jobs:
           UI_PATH: ${{ inputs.ui_path }}
           PUBLISH_DEV_IMAGES: ${{ inputs.publish_dev_images }}
           DEV_BRANCH: ${{ inputs.dev_branch }}
+          DEV_DOCKER_ONLY: ${{ inputs.dev_docker_only }}
           PLATFORMS_IN: ${{ inputs.platforms }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
@@ -318,6 +324,20 @@ jobs:
               publish_dev=true
             fi
           fi
+          # A dev-image run: dev images requested on dev_branch, not a tag.
+          # With dev_docker_only it builds only the container (pushed unless
+          # this is a dry run, which only builds it).
+          docker_only=false
+          case "$REF" in
+            refs/tags/*) ;;
+            *)
+              if [ "$PUBLISH_DEV_IMAGES" = "true" ] && [ "$REF_NAME" = "$DEV_BRANCH" ] \
+                && [ "$DEV_DOCKER_ONLY" = "true" ]; then
+                docker_only=true
+                echo "Dev-image run on $REF_NAME: container image only (standalone legs skipped)."
+              fi
+              ;;
+          esac
           # {next}.devN: the upcoming X.Y.Z (from __version__, bumping a final
           # release's patch) plus this workflow run number.
           base=$(printf '%s' "$version" | sed -E 's/[.]dev[0-9]*$//;s/[.]post[0-9]*$//')
@@ -336,7 +356,10 @@ jobs:
           platforms=$(printf '%s' "$PLATFORMS_IN" | tr -d '[:space:]')
           matrix_json=$(python3 "$TOOLS/scripts/standalone/select-platforms.py" "$platforms")
           windows_enabled=true
-          if [ -n "$platforms" ] && [ "$platforms" != "all" ]; then
+          if [ "$docker_only" = "true" ]; then
+            matrix_json='[]'
+            windows_enabled=false
+          elif [ -n "$platforms" ] && [ "$platforms" != "all" ]; then
             case ",$platforms," in
               *,win-x64,*) ;;
               *) windows_enabled=false ;;
@@ -350,6 +373,7 @@ jobs:
             echo "sha=$sha"
             echo "publish=$publish"
             echo "publish_dev=$publish_dev"
+            echo "docker_only=$docker_only"
             echo "dev_image_tag=$dev_image_tag"
             echo "ui_dir=$ui_dir"
             echo "project_dir=$project_dir"
@@ -716,7 +740,8 @@ jobs:
     if: |
       inputs.publish_ghcr && (
         needs.prepare.outputs.publish == 'true' ||
-        needs.prepare.outputs.publish_dev == 'true'
+        needs.prepare.outputs.publish_dev == 'true' ||
+        needs.prepare.outputs.docker_only == 'true'
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -748,12 +773,16 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
+        # A dry-run dev-image build never logs in or pushes.
+        if: needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.publish_dev == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/login-action@v3
-        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        if: >-
+          env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' &&
+          (needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.publish_dev == 'true')
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -774,7 +803,7 @@ jobs:
             org.opencontainers.image.licenses=MIT
 
       - id: meta-dev
-        if: needs.prepare.outputs.publish_dev == 'true'
+        if: needs.prepare.outputs.publish_dev == 'true' || needs.prepare.outputs.docker_only == 'true'
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
         with:
           images: ${{ steps.images.outputs.list }}
@@ -792,13 +821,23 @@ jobs:
           context: ${{ needs.prepare.outputs.project_dir == '.' && '.' || needs.prepare.outputs.project_dir }}
           file: ${{ inputs.dockerfile }}
           platforms: ${{ inputs.docker_platforms }}
-          push: true
+          push: ${{ needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.publish_dev == 'true' }}
           tags: ${{ needs.prepare.outputs.publish == 'true' && steps.meta.outputs.tags || steps.meta-dev.outputs.tags }}
           labels: ${{ needs.prepare.outputs.publish == 'true' && steps.meta.outputs.labels || steps.meta-dev.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Dry run, image built but not pushed
+        if: needs.prepare.outputs.publish != 'true' && needs.prepare.outputs.publish_dev != 'true'
+        env:
+          TAGS: ${{ steps.meta-dev.outputs.tags }}
+          PLATFORMS: ${{ inputs.docker_platforms }}
+        run: |
+          echo "Dry run: built the dev image for $PLATFORMS without pushing. Tags it would get:"
+          printf '%s\n' "$TAGS"
+
       - name: Check the image is publicly readable
+        if: needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.publish_dev == 'true'
         env:
           IMAGE: ${{ steps.images.outputs.ghcr }}
           VERSION: ${{ needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.version || needs.prepare.outputs.dev_image_tag }}

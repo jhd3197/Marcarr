@@ -28,6 +28,10 @@ on:
         description: "Dry-run the in-repo fixture app (caller-style) instead of Marcarr. Never publishes."
         type: boolean
         default: false
+      simulate_dev_push:
+        description: "Dry-run the dev-image path on this branch (publish_dev_images + dev_docker_only): container build only, nothing pushed."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -61,6 +65,10 @@ jobs:
       # Marcarr's musl legs compile OpenCV and friends from source; -j1 (the
       # default, for Doblarr's scikit-learn) pushes them past an hour.
       build_jobs: "4"
+      # Only a dispatch with simulate_dev_push takes the dev-image path, and
+      # dispatch is always a dry run, so this never pushes a dev image.
+      publish_dev_images: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
+      dev_branch: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push && github.ref_name || 'dev' }}
       # pipeline_ref omitted: defaults to this reusable workflow's SHA.
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}

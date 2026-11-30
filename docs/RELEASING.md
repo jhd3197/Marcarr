@@ -232,6 +232,33 @@ Optional: set `publish_dev_images: true` to push `dev` and `{next}.devN` GHCR
 tags from the `dev` branch (`{next}` is the upcoming `X.Y.Z`, `N` is the
 workflow run number). This is off by default and never happens on a dry run.
 
+Dev-branch pushes are **docker-only** by default (`dev_docker_only: true`). On a
+dev-image run (`publish_dev_images: true` and the run is on `dev_branch`, not a
+tag) the workflow builds and pushes only the `:dev` and `:{next}.devN` images
+and skips the standalone matrix, Windows, `SHA256SUMS`, PyPI and the GitHub
+release, so a dev push takes minutes instead of the full matrix. On a dry run
+the image is built but not pushed (no registry login either). Set
+`dev_docker_only: false` to also build every standalone asset on dev pushes.
+Tag releases (`vX.Y.Z`) are unchanged. To get dev images, add `branches: [dev]`
+to the caller's `push:` trigger:
+
+```yaml
+on:
+  push:
+    tags: ["v*.*.*"]
+    branches: [dev]       # dev pushes: :dev + :{next}.devN only (docker-only)
+  workflow_dispatch:
+# ...
+    with:
+      publish_ghcr: true
+      publish_dev_images: true
+      # dev_docker_only: true          # default; false also runs the standalone matrix on dev
+      dry_run: ${{ github.event_name != 'push' }}
+```
+
+Marcarr's own Release workflow has a `simulate_dev_push` dispatch checkbox that
+runs this path as a dry run on the current branch (image built, not pushed).
+
 ### Copy-paste caller workflow
 
 Save this as `.github/workflows/release.yml` and change the `with:` values
@@ -282,6 +309,7 @@ jobs:
       publish_ghcr: true
       # publish_dev_images: false       # true: on the dev branch, also push :dev and :{next}.devN
       # dev_branch: dev
+      # dev_docker_only: true           # dev-image runs build only the image (skip standalone, SUMS, PyPI, release)
       dry_run: ${{ github.event_name != 'push' }}
       asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
       # main_branch: main
@@ -320,6 +348,7 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `dockerfile`, `docker_platforms` | inputs | image build (defaults `Dockerfile`, `linux/amd64,linux/arm64`) |
 | `publish_pypi`, `publish_ghcr`, `dry_run` | inputs | what a tag push publishes; a dry run publishes nothing |
 | `publish_dev_images`, `dev_branch` | inputs | optional GHCR `dev` and `{next}.devN` tags from the dev branch; off by default, skipped on a dry run |
+| `dev_docker_only` | input | default true: a dev-image run builds/pushes only the container and skips standalone legs, SHA256SUMS, PyPI and the release; a dry run builds the image without pushing |
 | `asset_branch` | input | branch segment of asset names (`main` for tag pushes) |
 | `health_path` | input | URL the smoke tests poll after starting the app (no fallback to `/api/v1/status`) |
 | `ui_path` | input | web UI folder built into the wheel (empty to skip). A directory without `package.json` but with `index.html` is copied as a static UI. |
