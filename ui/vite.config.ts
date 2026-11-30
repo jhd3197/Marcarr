@@ -7,6 +7,10 @@ const api = process.env.MARCARR_API || 'http://127.0.0.1:7470';
 
 export default defineConfig({
   plugins: [react()],
+  // Keep a single React when @marcarr/settings-kit has its own node_modules
+  // (npm ci in the kit, or a file: dependency). Two copies make kit hooks
+  // throw "Cannot read properties of null (reading 'useState')" on /settings.
+  resolve: { dedupe: ['react', 'react-dom'] },
   server: {
     port: 5470,
     proxy: {

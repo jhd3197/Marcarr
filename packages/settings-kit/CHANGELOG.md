@@ -3,6 +3,12 @@
 All notable changes to `@marcarr/settings-kit`. The package is versioned
 separately from Marcarr’s Python releases.
 
+## Unreleased
+
+- `npm run build` copies CSS with a small Node script, so the kit builds on
+  Windows (the old `cp src/*.css dist/` step failed in cmd.exe). The
+  published 0.1.4 tarball already contains `dist/` and is unchanged.
+
 ## 0.1.4
 
 Backward compatible with 0.1.1–0.1.3. This version is bumped in `dev` but
