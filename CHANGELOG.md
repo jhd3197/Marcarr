@@ -58,12 +58,13 @@ The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.3).
   `ui_dir`, `npm_cache_dependency_path`, `build_jobs` (musl legs default to 1 with PyPI
   `ninja`), `platforms`, `publish_dev_images` (`dev` and `{next}.devN` GHCR tags, off by
   default), `project_dir`, `smoke_imports`, `default_port` and `installer_app_id`. A fixture
-  app (`tests/fixtures/release-app`) dry-runs the workflow caller-style.
-- **release pipeline (dev images):** new `dev_docker_only` input (default true). With
+  app (`tests/fixtures/release-app`) dry-runs the workflow caller-style (#63); it keeps the
+  full matrix when dispatched on dev (`dev_docker_only: false`, #66).
+- **release pipeline (dev images, #65):** new `dev_docker_only` input (default true). With
   `publish_dev_images`, a push to `dev_branch` builds and pushes only the `:dev` and
   `:{next}.devN` GHCR images and skips the standalone matrix, Windows, `SHA256SUMS`, PyPI and the
   GitHub release; a dry run builds the image without pushing. Tag releases are unchanged.
-- **release pipeline (Doblarr #51 follow-ups):** `ui_build_command` / `ui_package_dir` inputs, so
+- **release pipeline (Doblarr #51 follow-ups, #65):** `ui_build_command` / `ui_package_dir` inputs, so
   the UI no longer needs a `package.json` + `npm run build` in `ui_path`; `expected_config`
   (passed to the smoke tests as `EXPECT_CONFIG`); `data_dir_env`, honored by the launchers
   (sh, `.bat`, `.app`) and the smoke tests; and the smoke tests run from the extracted app folder.
