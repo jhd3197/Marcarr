@@ -145,7 +145,7 @@ on:
         required: false
 
 concurrency:
-  group: release-${{ github.repository }}-${{ github.ref }}-${{ inputs.dry_run }}-${{ inputs.app_name }}-${{ inputs.project_dir }}
+  group: release-${{ github.repository }}-${{ github.ref }}-${{ inputs.dry_run }}-${{ inputs.app_name }}-${{ inputs.project_dir }}-${{ inputs.publish_dev_images }}
   cancel-in-progress: ${{ inputs.dry_run }}
 
 jobs:
