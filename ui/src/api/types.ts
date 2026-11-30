@@ -154,6 +154,9 @@ export interface Tag extends TagRef {
   people: string[]; // person ids seen in it
   mentioned: string[]; // person ids only named in the dialogue
   evidence: Evidence;
+  // the tags-step pass that proposed it: "dialogue", "look-add", "hear-hit",
+  // "search-closely-dialogue", "search-closely-scene"; "" for people, apps and older rows
+  found_by?: string;
   summary: string;
   created_at: string;
   updated_at: string;
@@ -448,7 +451,7 @@ export interface Settings {
   labels: { write: boolean; prefix: string; tags: string[] };
   ai: { enabled: boolean; model: string; vision_model: string; base_url: string; api_key: string; keys: Record<string, string>; effort: 'low' | 'medium' | 'high'; monthly_limit: number; auto_accept: number };
   research: { enabled: boolean; depth: 'quick' | 'standard' | 'deep'; max_cost: number };
-  tags: { families_off: string[]; search_closely: string[] };
+  tags: { families_off: string[]; search_closely: string[]; occasion_floor?: number };
   faces: { enabled: boolean; models: { name: string; present: boolean; size: number | null }[] };
   general: { theme: 'dark' | 'light' | 'system'; language: 'en' | 'es'; clock: '24h' | '12h' };
   analysis: { steps: Record<Step, boolean>; at_once: 1 | 2 | 4; window_start: string; window_end: string; on_new: boolean; transcribe: boolean; shot_pieces: 1 | 2 | 4 | 8; hwaccel: string };

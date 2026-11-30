@@ -20,28 +20,33 @@
    "id": "christmas",
    "name": "Christmas",
    "family": "occasion",
-   "hint": "Christmas decorations, trees, presents, carols, a Christmas feast or Christmas Day",
+   "hint": "Christmas itself: Christmas decorations or trees, wrapped presents, a Christmas feast or Christmas Day. Winter, snow, a cold night, a feast or a tree alone is not Christmas",
    "cues": {
     "see": [
      "Christmas tree",
+     "Christmas decorations",
      "wrapped presents",
-     "stockings",
-     "wreaths",
-     "Santa",
-     "snow",
+     "Christmas stockings",
+     "Christmas wreaths",
+     "Santa Claus",
      "Christmas crackers",
-     "fairy lights",
+     "Christmas lights",
      "holly",
-     "a Christmas feast"
+     "mistletoe",
+     "a Christmas feast",
+     "a nativity scene"
     ],
     "hear": [
      "Christmas",
      "Merry Christmas",
      "Happy Christmas",
      "Christmas Eve",
-     "presents",
-     "Santa",
-     "carol"
+     "Christmas Day",
+     "Christmas presents",
+     "Father Christmas",
+     "Santa Claus",
+     "Christmas carol",
+     "Yuletide"
     ]
    }
   },
@@ -49,19 +54,15 @@
    "id": "halloween",
    "name": "Halloween",
    "family": "occasion",
-   "hint": "Halloween costumes, pumpkins, trick-or-treating or a Halloween feast",
+   "hint": "Halloween itself: jack-o'-lanterns, Halloween costumes, trick-or-treating or Halloween decorations. Bats, black cats, cobwebs, witches, skeletons or a pumpkin patch alone are not Halloween",
    "cues": {
     "see": [
-     "pumpkins",
      "jack-o'-lanterns",
-     "costumes",
-     "bats",
-     "black cats",
-     "skeletons",
+     "carved pumpkins",
      "candles in pumpkins",
-     "witch hats",
+     "Halloween costumes",
      "trick-or-treaters",
-     "cobwebs"
+     "Halloween decorations"
     ],
     "hear": [
      "Halloween",
@@ -74,21 +75,19 @@
    "id": "thanksgiving",
    "name": "Thanksgiving",
    "family": "occasion",
-   "hint": "a Thanksgiving dinner or holiday gathering",
+   "hint": "a Thanksgiving dinner or holiday gathering. A roast dinner, a turkey or autumn leaves alone is not Thanksgiving",
    "cues": {
     "see": [
-     "roast turkey",
-     "a family dinner table",
-     "pilgrims",
-     "pumpkin pie",
-     "cornucopia",
-     "autumn leaves"
+     "a Thanksgiving dinner",
+     "Thanksgiving decorations",
+     "pilgrim costumes",
+     "a cornucopia",
+     "a Thanksgiving parade"
     ],
     "hear": [
      "Thanksgiving",
-     "grateful",
-     "give thanks",
-     "turkey"
+     "Happy Thanksgiving",
+     "give thanks"
     ]
    }
   },
@@ -96,22 +95,22 @@
    "id": "new-year",
    "name": "New Year",
    "family": "occasion",
-   "hint": "New Year's Eve, a countdown, fireworks at midnight",
+   "hint": "New Year's Eve, a countdown to midnight, fireworks at midnight. Fireworks, champagne or a party alone is not New Year",
    "cues": {
     "see": [
-     "fireworks",
+     "a New Year countdown",
      "a countdown clock",
-     "champagne",
-     "party hats",
-     "confetti",
-     "a midnight crowd"
+     "a New Year's Eve party",
+     "Happy New Year banners",
+     "fireworks at midnight",
+     "a ball drop"
     ],
     "hear": [
      "Happy New Year",
      "New Year's",
-     "midnight",
-     "countdown",
-     "resolution"
+     "New Year's Eve",
+     "New Year's resolution",
+     "Auld Lang Syne"
     ]
    }
   },
@@ -119,15 +118,15 @@
    "id": "easter",
    "name": "Easter",
    "family": "occasion",
-   "hint": "Easter eggs, an egg hunt or an Easter gathering",
+   "hint": "Easter eggs, an egg hunt or an Easter gathering. Spring flowers or rabbits alone are not Easter",
    "cues": {
     "see": [
      "painted eggs",
      "an egg hunt",
      "Easter baskets",
-     "bunny ears",
-     "spring flowers",
-     "chocolate eggs"
+     "Easter bunny costume",
+     "chocolate eggs",
+     "Easter decorations"
     ],
     "hear": [
      "Easter",
@@ -140,19 +139,20 @@
    "id": "valentines-day",
    "name": "Valentine's Day",
    "family": "occasion",
-   "hint": "Valentine's Day cards, gifts or dates",
+   "hint": "Valentine's Day cards, gifts or dates. Roses, chocolates or a candlelit dinner alone are not Valentine's Day",
    "cues": {
     "see": [
-     "heart decorations",
-     "red roses",
      "Valentine cards",
-     "boxes of chocolates",
-     "a candlelit dinner for two"
+     "Valentine's decorations",
+     "heart decorations",
+     "heart-shaped balloons",
+     "heart-shaped boxes of chocolates"
     ],
     "hear": [
-     "Valentine",
+     "Valentine's",
      "Valentine's Day",
-     "be my valentine"
+     "be my valentine",
+     "valentine card"
     ]
    }
   },
@@ -160,21 +160,19 @@
    "id": "birthday",
    "name": "Birthday",
    "family": "occasion",
-   "hint": "a birthday party, cake with candles or birthday presents",
+   "hint": "a birthday party, cake with candles or birthday presents. Balloons or party hats alone are not a birthday",
    "cues": {
     "see": [
      "a cake with candles",
      "blowing out candles",
      "birthday presents",
-     "balloons",
-     "party hats",
+     "a birthday cake",
      "a birthday banner"
     ],
     "hear": [
      "happy birthday",
      "birthday",
-     "make a wish",
-     "years old"
+     "make a wish"
     ]
    }
   },
@@ -182,24 +180,22 @@
    "id": "wedding",
    "name": "Wedding",
    "family": "occasion",
-   "hint": "a wedding ceremony or reception",
+   "hint": "a wedding ceremony or reception. An altar, flowers or guests in suits alone are not a wedding",
    "cues": {
     "see": [
      "a wedding dress",
-     "a veil",
-     "an altar",
+     "a wedding veil",
      "wedding rings",
      "a wedding cake",
-     "bouquets",
-     "rows of guests"
+     "a bride and groom",
+     "a wedding ceremony"
     ],
     "hear": [
      "wedding",
-     "I do",
      "husband and wife",
      "dearly beloved",
      "bride",
-     "groom"
+     "you may kiss the bride"
     ]
    }
   },
@@ -207,22 +203,21 @@
    "id": "funeral",
    "name": "Funeral",
    "family": "occasion",
-   "hint": "a funeral, wake or burial",
+   "hint": "a funeral, wake or burial. A graveyard or a headstone alone is not a funeral",
    "cues": {
     "see": [
      "a coffin",
-     "a grave",
      "mourners in black",
      "a hearse",
-     "flowers on a grave",
-     "a headstone"
+     "a burial",
+     "a funeral procession",
+     "mourners at a grave"
     ],
     "hear": [
      "funeral",
      "rest in peace",
-     "we are gathered",
-     "buried",
-     "eulogy"
+     "eulogy",
+     "laid to rest"
     ]
    }
   },
@@ -230,20 +225,19 @@
    "id": "graduation",
    "name": "Graduation",
    "family": "occasion",
-   "hint": "a graduation ceremony or end-of-school celebration",
+   "hint": "a graduation ceremony or end-of-school celebration. A stage or a speech alone is not a graduation",
    "cues": {
     "see": [
      "caps and gowns",
      "diplomas",
      "throwing caps",
-     "a stage with a podium"
+     "a graduation ceremony"
     ],
     "hear": [
      "graduation",
-     "graduate",
-     "class of",
      "diploma",
-     "commencement"
+     "commencement",
+     "graduating class"
     ]
    }
   },
@@ -251,23 +245,21 @@
    "id": "school-dance",
    "name": "School dance",
    "family": "occasion",
-   "hint": "a prom, ball or formal school dance",
+   "hint": "a prom, ball or formal school dance. A hall, suits or dancing alone are not a school dance",
    "cues": {
     "see": [
-     "a ballroom",
+     "couples dancing in formal wear",
      "formal dresses",
-     "suits",
-     "a dance floor",
-     "a band or DJ",
      "corsages",
-     "a decorated hall"
+     "a decorated ballroom",
+     "a prom banner",
+     "a dance floor"
     ],
     "hear": [
      "prom",
-     "the ball",
-     "dance with me",
-     "date to the dance",
-     "Yule Ball"
+     "Yule Ball",
+     "school dance",
+     "date to the dance"
     ]
    }
   },
@@ -280,15 +272,13 @@
     "see": [
      "balloons",
      "a crowded room with music",
-     "drinks",
-     "decorations",
-     "dancing"
+     "guests with drinks",
+     "party decorations",
+     "people dancing at a party"
     ],
     "hear": [
      "party",
-     "the guests",
-     "invited",
-     "cheers"
+     "the guests"
     ]
    }
   },
@@ -296,21 +286,20 @@
    "id": "festival",
    "name": "Festival or fair",
    "family": "occasion",
-   "hint": "a festival, fair, carnival or parade",
+   "hint": "a festival, fair, carnival or parade. Lanterns, flags or a crowd alone are not a festival",
    "cues": {
     "see": [
      "fairground rides",
-     "stalls",
      "a parade",
-     "lanterns",
      "flags and bunting",
-     "a crowd in costume"
+     "a crowd in costume",
+     "market stalls at a fair"
     ],
     "hear": [
      "festival",
-     "fair",
      "carnival",
-     "parade"
+     "parade",
+     "funfair"
     ]
    }
   },
@@ -318,20 +307,20 @@
    "id": "summer-holiday",
    "name": "Summer holiday",
    "family": "occasion",
-   "hint": "a summer trip or holiday away from home",
+   "hint": "a summer trip or holiday away from home. Sunshine, suitcases or a car ride alone are not a summer holiday",
    "cues": {
     "see": [
-     "suitcases",
-     "a beach or pool",
-     "sunglasses",
+     "a beach holiday",
      "a holiday home",
-     "a road trip"
+     "sunbathing",
+     "a packed car for a trip",
+     "tourists with luggage"
     ],
     "hear": [
-     "holiday",
+     "summer holiday",
+     "summer holidays",
      "vacation",
-     "summer",
-     "trip"
+     "on holiday"
     ]
    }
   },
@@ -367,6 +356,7 @@
    "hint": "snow falling or lying on the ground",
    "cues": {
     "see": [
+     "snow",
      "snow falling",
      "snow on the ground",
      "snowy roofs",
@@ -388,6 +378,7 @@
    "hint": "rain visibly falling, or a scene being soaked by it (not someone talking about rain or a storm that has passed)",
    "cues": {
     "see": [
+     "rain",
      "rain falling",
      "raindrops on a window",
      "wet streets and puddles",
