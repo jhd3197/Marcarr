@@ -8,7 +8,7 @@ export type {
   TestConnectionResult,
   UrlTestResult,
 } from './types.js';
-export { SECRET_MASK, secretForTest, normalizeUrl, urlsMatch } from './types.js';
+export { SECRET_MASK, isSecretMask, secretForTest, normalizeUrl, urlsMatch } from './types.js';
 export { SettingsShell } from './SettingsShell.js';
 export { Field, SettingsSection, SettingsCard, Segmented, RestartBadge } from './Field.js';
 export {

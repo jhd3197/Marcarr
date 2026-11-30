@@ -90,8 +90,21 @@ export function normalizeUrl(s: string): string {
     if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
     return `${protocol}//${host}${port}${path}${u.search}${u.hash}`;
   } catch {
-    return raw.replace(/\/+$/, '') || raw;
+    // Strip trailing slashes without a regex: /\/+$/ on uncontrolled input
+    // was flagged as a polynomial-time pattern (CodeQL js/polynomial-redos).
+    let trimmed = raw;
+    while (trimmed.endsWith('/')) trimmed = trimmed.slice(0, -1);
+    return trimmed || raw;
   }
+}
+
+/** True when the value is a bullet mask (•••• or any run of •), not a real secret. */
+export function isSecretMask(s: string): boolean {
+  if (!s) return false;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '•') return false;
+  }
+  return true;
 }
 
 export function secretForTest(
@@ -99,7 +112,7 @@ export function secretForTest(
   opts: { savedSecret?: string; draftUrl: string; savedUrl: string },
 ): string {
   if (!draftSecret) return '';
-  if (/^•+$/.test(draftSecret)) {
+  if (isSecretMask(draftSecret)) {
     if (urlsMatch(opts.draftUrl, opts.savedUrl)) return opts.savedSecret ?? '';
     return '';
   }

@@ -788,6 +788,24 @@ describe('kit 0.1.4 Doblarr findings', () => {
     })).toBe('');
   });
 
+  it('trims trailing slashes on invalid URLs without a regex, including a long run', () => {
+    expect(normalizeUrl('not a url/')).toBe('not a url');
+    expect(normalizeUrl('not a url///')).toBe('not a url');
+    expect(normalizeUrl('/')).toBe('/');
+    expect(normalizeUrl('////')).toBe('////');
+    const many = '/'.repeat(10000);
+    expect(normalizeUrl(many)).toBe(many);
+    expect(normalizeUrl(`bad-url${'/'.repeat(5000)}`)).toBe('bad-url');
+    expect(normalizeUrl('HTTP://Host.Example/path/')).toBe('http://host.example/path');
+  });
+
+  it('treats any run of bullets as a mask, including a long run', () => {
+    const many = '•'.repeat(10000);
+    expect(secretForTest(many, { savedSecret: 'stored', draftUrl: 'http://a', savedUrl: 'http://a' })).toBe('stored');
+    expect(secretForTest(many, { savedSecret: 'stored', draftUrl: 'http://b', savedUrl: 'http://a' })).toBe('');
+    expect(secretForTest(`${many}x`, { savedSecret: 'stored', draftUrl: 'http://a', savedUrl: 'http://a' })).toBe(`${many}x`);
+  });
+
   it('honours ConfirmDialog danger with the danger style, not the accent', () => {
     render(
       <ConfirmDialog
