@@ -3,10 +3,16 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.4
 
-Settings kit 0.1.4 (untagged) and a `simulate_dev_push` input on the reusable
-release workflow. Not a Marcarr app release, and not tagged.
+Release-pipeline fixes for FansCut and Doblarr, and settings kit 0.1.4
+(shared About panel, confirm dialogs, and the other kit gaps from those
+apps; #70). The Python API is unchanged and there is no database
+migration: upgrade with `pip install -U "marcarr[all]"` or pull the new
+image. The shared settings kit ships separately as `@marcarr/settings-kit`
+(0.1.4).
+
+- `__version__` is `0.3.4`.
 
 ### Added
 
@@ -32,16 +38,19 @@ release workflow. Not a Marcarr app release, and not tagged.
   image is built and not pushed; a run with `dry_run: false` fails fast.
   Marcarr's Release and Release fixture dry-run workflows expose it as a
   dispatch checkbox. See [docs/RELEASING.md](docs/RELEASING.md).
-- **release pipeline (Doblarr gaps):** joined `ui_package_dir` / `ui_dir`
-  paths are normalized so `ui_package_dir: "."` no longer produces
-  `././package-lock.json` (rejected by `setup-node`). The Windows installer
-  is staged under a short path (`C:\b` or `%RUNNER_TEMP%\b`) before Inno
-  Setup compiles, then renamed to the full asset name, so long branch names
-  and versions stay under MAX_PATH. `data_dir_env` is honored by the
-  launchers even when the config path is already set, defaults to
-  `<PYTHON_MODULE upper>_DATA_DIR` when unset, and the smoke tests fail
-  unless the app creates that folder (and, when health JSON has `data_dir`,
-  unless it matches).
+
+### Fixed
+
+- **release pipeline (Doblarr gaps, #70):** joined `ui_package_dir` /
+  `ui_dir` paths are normalized so `ui_package_dir: "."` no longer
+  produces `././package-lock.json` (rejected by `setup-node`). The
+  Windows installer is staged under a short path (`C:\b` or
+  `%RUNNER_TEMP%\b`) before Inno Setup compiles, then renamed to the
+  full asset name, so long branch names and versions stay under MAX_PATH.
+  `data_dir_env` is honored by the launchers even when the config path is
+  already set, defaults to `<PYTHON_MODULE upper>_DATA_DIR` when unset,
+  and the smoke tests fail unless the app creates that folder (and, when
+  health JSON has `data_dir`, unless it matches).
 
 ## 0.3.3
 
