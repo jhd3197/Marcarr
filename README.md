@@ -62,13 +62,20 @@ screen asks for the **setup code** printed in `docker logs marcarr`. Or set
 - Images are `linux/amd64` and `linux/arm64`. Tags: `latest`, `0.3.2` and `0.3` for each release.
   To build it yourself: `docker compose up -d --build`.
 
-### Windows (portable)
+### Windows, Linux, and macOS (standalone)
 
-Download `Marcarr-<version>-windows-x64.zip` from the
-[latest release](https://github.com/jhd3197/Marcarr/releases/latest), unzip it, and
-double-click `Marcarr.bat`. Python and ffmpeg are inside; your settings and data stay in the
-`config` folder next to it. No installer, nothing to uninstall. (There is a `.sha256` file next
-to the zip to check the download.)
+Download the build for your OS from the
+[latest release](https://github.com/jhd3197/Marcarr/releases/latest). Names look like
+`Marcarr.main.<version>.win-x64.zip` or `Marcarr.main.<version>.linux-x64.tar.gz`.
+Each file has a `.sha256`, and the release also has a combined `SHA256SUMS`.
+
+- **Windows:** unzip and double-click `Marcarr.bat`, or run the `win-x64-installer`.
+  Python and ffmpeg are inside; settings and data stay in the `config` folder next
+  to the launcher.
+- **Linux and macOS:** unpack the `tar.gz` and run `./marcarr serve`. There is also
+  an unsigned `.app` zip on macOS (Gatekeeper will warn until the app is signed).
+
+Releases through 0.3.2 only shipped `Marcarr-<version>-windows-x64.zip`.
 
 ### pip / pipx (any OS)
 
@@ -97,7 +104,7 @@ the path in `$MARCARR_CONFIG`.
 
 ```
 python -m venv .venv && .venv/Scripts/pip install -e ".[all,dev]"   # or bin/pip
-cd ui && npm install && npm run build && cd ..
+bash scripts/build-ui.sh
 marcarr serve                      # http://127.0.0.1:7470
 ```
 
@@ -120,21 +127,22 @@ then `marcarr --config demo/config.yaml serve`, and `npm run dev` in `ui/`
 
 Connecting FansCut and Doblarr: [docs/CLIENTS.md](docs/CLIENTS.md). Building on Marcarr:
 [docs/API.md](docs/API.md) (embedding) and [docs/COMMON.md](docs/COMMON.md) (shared infrastructure).
-The plan: [docs/PLAN.md](docs/PLAN.md).
+The plan: [docs/PLAN.md](docs/PLAN.md). Cutting a release: [docs/RELEASING.md](docs/RELEASING.md). Shared settings pages: [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md).
 
 ## Releases
 
-Everything is automatic from a GitHub release. Bump `__version__` in `marcarr/__init__.py`,
-merge `dev` into `main`, then publish a release tagged `v<version>`:
-
-- [publish.yml](.github/workflows/publish.yml) uploads the package to PyPI (needs the
-  `PYPI_TOKEN` secret).
-- [release.yml](.github/workflows/release.yml) pushes the Docker images to GHCR
-  (`ghcr.io/jhd3197/marcarr`) and attaches the Windows zip to the release. To also publish to
-  Docker Hub, add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. GHCR creates the
-  package as private the first time: set it to Public in the package settings.
+The process is in [docs/RELEASING.md](docs/RELEASING.md). Short version: bump
+`__version__`, merge `dev` into `main` with a regular merge, and push a `v<version>`
+tag. [release.yml](.github/workflows/release.yml) (as `github-actions[bot]`)
+verifies the tag is on a verified `main` commit, writes Sonarr-style notes, attaches
+standalone builds for Windows, Linux (gnu and musl, x64 and arm64) and macOS, and
+publishes the package to PyPI and the images to GHCR (`ghcr.io/jhd3197/marcarr`).
+To also publish to Docker Hub, add the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
+secrets. To test the full matrix without publishing, run **Release** from the
+Actions tab (a dry run).
 
 [ci.yml](.github/workflows/ci.yml) runs on every pull request and on pushes to `dev` and
 `main`: ruff and pytest (Linux Python 3.11 and 3.12, Windows 3.12), mypy (once, on Linux 3.12), the web UI typecheck, tests
 and build, a Docker build with a start-up check, and a full build and start-up check of the
-Windows bundle.
+Windows bundle. The full standalone matrix is release/dry-run only, so pull requests
+do not pay for it.

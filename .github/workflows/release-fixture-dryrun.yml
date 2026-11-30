@@ -1,0 +1,51 @@
+name: Release fixture dry run
+
+# Caller-style validation of release-reusable.yml. Builds the in-repo fixture
+# app (different module, empty extras, custom ui_dir, a platforms subset) and
+# smoke-tests it. dry_run is hardcoded; this workflow never publishes a tag,
+# GitHub release, PyPI package, or GHCR image (including optional dev tags).
+#
+# Manual only (workflow_dispatch). Not on pull_request or push, so everyday
+# CI is not duplicated. The full Marcarr matrix is the Release workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/release-reusable.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      app_name: FixtureApp
+      package_name: fixtureapp
+      python_module: fixtureapp
+      version_path: fixtureapp/__init__.py
+      project_dir: tests/fixtures/release-app
+      extras: ""
+      publish_pypi: false
+      publish_ghcr: false
+      # Even if flipped, dry_run below must keep this from pushing.
+      publish_dev_images: true
+      # Keep the full fixture matrix on dev too (a dev-image run would
+      # otherwise be docker-only, and the fixture publishes no image).
+      dev_docker_only: false
+      dry_run: true
+      asset_branch: ${{ github.ref_name }}
+      health_path: /fixture-health
+      ui_path: web
+      ui_dir: fixtureapp/static
+      # Non-npm UI build (no package.json): copy the static page into dist.
+      ui_build_command: 'mkdir -p "$UI_DIST" && cp index.html "$UI_DIST/index.html"'
+      data_dir_env: FIXTURE_DATA_HOME
+      expected_config: true
+      default_port: "8099"
+      smoke_imports: ""
+      # Subset: one gnu, one musl (no OpenCV, should stay fast), Windows, macOS.
+      platforms: linux-x64,linux-musl-x64,win-x64,osx-arm64
+      # Omit pipeline_ref so it defaults to this reusable workflow's SHA.

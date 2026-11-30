@@ -455,3 +455,74 @@ def test_strict_json_raises_on_an_empty_body():
     responses.add("GET", f"{S}/f", body=b"", status=200)
     relaxed = Strict(S).get("/f", strict_json=False)
     assert relaxed == {}
+
+# -- round 6: expect_for, timeout=0 -------------------------------------------------------
+def test_expect_for_maps_a_method_or_path_prefix():
+    class ArrLike(BaseClient):
+        expect_for = {
+            "PUT": "none",
+            ("POST", "/upload/"): "none",
+            ("POST", "/upload/json/"): "json",
+        }
+
+    c = ArrLike(S)
+    assert c._expect_for("PUT", "/x") == "none"
+    assert c._expect_for("put", "/x") == "none"
+    assert c._expect_for("GET", "/x") == "json"
+    assert c._expect_for("POST", "/upload/file") == "none"
+    assert c._expect_for("POST", "/upload/json/item") == "json"  # longest prefix
+    assert c._expect_for("POST", "/other") == "json"
+    inst = BaseClient(S, expect_for={("DELETE", "/tmp/"): "none"})
+    assert inst._expect_for("DELETE", "/tmp/a") == "none"
+    assert inst._expect_for("DELETE", "/keep") == "json"
+    assert BaseClient(S)._expect_for("DELETE", "/tmp/a") == "json"  # class map unchanged
+
+
+@responses.activate
+def test_expect_for_lets_strict_json_be_a_class_default():
+    responses.add("PUT", f"{S}/library/metadata/5", body=b"", status=200)
+    responses.add("GET", f"{S}/movie", body=b"", status=200)
+    responses.add("GET", f"{S}/movie", body=b"", status=200)
+
+    class Strict(BaseClient):
+        strict_json = True
+        expect_for = {("PUT", "/library/"): "none"}
+
+    assert Strict(S).put("/library/metadata/5") is None  # empty body, mapped to none
+    with pytest.raises(ClientError, match="empty reply"):
+        Strict(S).get("/movie")  # still strict
+    # a per-call expect= wins over the map
+    responses.add("PUT", f"{S}/library/metadata/6", body=b"", status=200)
+    with pytest.raises(ClientError, match="empty reply"):
+        Strict(S).put("/library/metadata/6", expect="json")
+
+
+@responses.activate
+def test_plex_empty_puts_work_with_strict_json():
+    responses.put(f"{PLEX}/library/metadata/5", body="")
+    responses.put(f"{PLEX}/library/collections",
+                  json={"MediaContainer": {"Metadata": [{"ratingKey": "c1"}]}})
+    p = PlexClient(PLEX, "tok", strict_json=True)
+    assert p.set_labels("5", 1, ["dub"], []) is None
+    created = p.request("PUT", "/library/collections", params={"title": "X"})
+    assert created["MediaContainer"]["Metadata"][0]["ratingKey"] == "c1"
+
+
+def test_timeout_zero_means_the_client_default(monkeypatch):
+    seen: list[float] = []
+
+    def fake(method, url, **kw):
+        seen.append(kw["timeout"])
+        resp = requests.Response()
+        resp.status_code, resp._content = 200, b"{}"
+        return resp
+
+    c = BaseClient(S, timeout=7)
+    monkeypatch.setattr(c.session, "request", fake)
+    c.get("/a")
+    c.get("/a", timeout=None)
+    c.get("/a", timeout=0)
+    c.get("/a", timeout=0.0)
+    c.get("/a", timeout=120)
+    c.post("/a", timeout=1.5)
+    assert seen == [7, 7, 7, 7, 120, 1.5]

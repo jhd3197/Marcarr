@@ -1,129 +1,108 @@
 name: Release
 
-# When a GitHub release is published, build what people install:
-#   * container images (linux/amd64 + linux/arm64) on GHCR, and on Docker Hub if configured
-#   * the portable Windows bundle, attached to the release as a zip
-# publish.yml uploads the package to PyPI from the same event.
+# Tag a final version on main (vX.Y.Z) to publish: GitHub release (notes,
+# standalone assets, SHA256SUMS), GHCR, and PyPI. The release is created by
+# github-actions[bot] from this workflow.
 #
-# Nothing here re-runs the test suite: a release is cut from main, where CI has already run on
-# this exact commit. The tag must match the version in marcarr/__init__.py.
+# To validate the full standalone matrix without publishing anything, run this
+# workflow from the Actions tab (workflow_dispatch). Dry-run is the default
+# and does not create a tag or a release.
 #
-# Optional secrets (Settings > Secrets and variables > Actions) for Docker Hub:
-#   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN   -> also pushes <user>/marcarr
-on:
-  release:
-    types: [published]
+# The "caller fixture" checkbox runs the in-repo fixture app instead of
+# Marcarr (still a dry run). Prefer release-fixture-dryrun.yml once that
+# file is on main; this input exists so the fixture can be dispatched from a
+# branch before then (GitHub only lists new dispatch workflows from main).
+#
+# The heavy matrix does not run on pull requests. See docs/RELEASING.md.
 
-concurrency:
-  group: release-${{ github.event.release.tag_name }}
-  cancel-in-progress: false
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and smoke-test every standalone asset as workflow artifacts. No tag, GitHub release, PyPI, or GHCR publish."
+        type: boolean
+        default: true
+      fixture:
+        description: "Dry-run the in-repo fixture app (caller-style) instead of Marcarr. Never publishes."
+        type: boolean
+        default: false
+      simulate_dev_push:
+        description: "Dry-run the dev-image path on this branch (publish_dev_images + dev_docker_only): container build only, nothing pushed."
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
+  packages: write
 
 jobs:
-  version:
-    name: the tag is the package version
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: v
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          version=$(python3 -c "import re, pathlib; print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('marcarr/__init__.py').read_text()).group(1))")
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::The release tag is $TAG but marcarr/__init__.py says $version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-  docker:
-    name: container images
-    needs: version
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  release:
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.fixture) }}
+    uses: ./.github/workflows/release-reusable.yml
     permissions:
-      contents: read
+      contents: write
       packages: write
-    env:
+    with:
+      app_name: Marcarr
+      package_name: marcarr
+      python_module: marcarr
+      version_path: marcarr/__init__.py
+      extras: all
+      image_name: marcarr
+      image_title: Marcarr
+      image_description: "Looks at each video in your Plex library once: scenes, faces, cast and tags"
+      publish_pypi: true
+      publish_ghcr: true
+      # workflow_dispatch is the dry-run path. A tag push is a real publish.
+      dry_run: ${{ github.event_name != 'push' }}
+      asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
+      health_path: /api/v1/health
+      ui_path: ui
+      smoke_imports: marcarr.server,cv2,numpy,PIL,prompture
+      default_port: "7470"
+      # Marcarr's musl legs compile OpenCV and friends from source; -j1 (the
+      # default, for Doblarr's scikit-learn) pushes them past an hour.
+      build_jobs: "4"
+      # Only a dispatch with simulate_dev_push takes the dev-image path, and
+      # dispatch is always a dry run, so this never pushes a dev image.
+      publish_dev_images: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
+      dev_branch: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push && github.ref_name || 'dev' }}
+      # pipeline_ref omitted: defaults to this reusable workflow's SHA.
+    secrets:
+      PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Which registries
-        id: images
-        run: |
-          # GHCR names must be lower case.
-          owner="${GITHUB_REPOSITORY_OWNER,,}"
-          {
-            echo "list<<EOF"
-            echo "ghcr.io/$owner/marcarr"
-            if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-              echo "${DOCKERHUB_USERNAME,,}/marcarr"
-            fi
-            echo "EOF"
-            echo "ghcr=ghcr.io/$owner/marcarr"
-          } >> "$GITHUB_OUTPUT"
-
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/login-action@v3
-        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ steps.images.outputs.list }}
-          # v0.1.2 -> 0.1.2, 0.1 and latest. Pre-releases (v0.2.0-rc1) get only their own tag.
-          tags: |
-            type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name }}
-            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
-            type=sha
-          labels: |
-            org.opencontainers.image.title=Marcarr
-            org.opencontainers.image.description=Looks at each video in your Plex library once: scenes, faces, cast and tags
-            org.opencontainers.image.licenses=MIT
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Check the image is publicly readable
-        env:
-          IMAGE: ${{ steps.images.outputs.ghcr }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/anonymous-docker"
-          if ! DOCKER_CONFIG="$RUNNER_TEMP/anonymous-docker" docker manifest inspect "$IMAGE:$VERSION" > /dev/null; then
-            echo "::error::The image was published but is not publicly readable. GHCR creates new packages as private: set the marcarr package to Public under the repository's Packages settings."
-            exit 1
-          fi
-
-  windows:
-    name: windows bundle
-    needs: version
+  fixture:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.fixture }}
+    uses: ./.github/workflows/release-reusable.yml
     permissions:
-      contents: write   # attaches the zip to the release
-    uses: ./.github/workflows/package-windows.yml
+      contents: write
+      packages: write
     with:
-      build-ui: true
-      release-tag: ${{ github.event.release.tag_name }}
+      app_name: FixtureApp
+      package_name: fixtureapp
+      python_module: fixtureapp
+      version_path: fixtureapp/__init__.py
+      project_dir: tests/fixtures/release-app
+      extras: ""
+      publish_pypi: false
+      publish_ghcr: false
+      publish_dev_images: true
+      # Keep the full fixture matrix on dev too (a dev-image run would
+      # otherwise be docker-only, and the fixture publishes no image).
+      dev_docker_only: false
+      dry_run: true
+      asset_branch: ${{ github.ref_name }}
+      health_path: /fixture-health
+      ui_path: web
+      ui_dir: fixtureapp/static
+      # Non-npm UI build (no package.json): copy the static page into dist.
+      ui_build_command: 'mkdir -p "$UI_DIST" && cp index.html "$UI_DIST/index.html"'
+      data_dir_env: FIXTURE_DATA_HOME
+      expected_config: true
+      default_port: "8099"
+      smoke_imports: ""
+      platforms: linux-x64,linux-musl-x64,win-x64,osx-arm64

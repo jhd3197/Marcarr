@@ -5,12 +5,12 @@
 # /config holds config.yaml and Marcarr's data (database, caches, face models, log).
 # The container runs as uid/gid 1000, so a bind-mounted /config must be writable by it:
 #   mkdir -p config && chown -R 1000:1000 config
-FROM node:22-slim AS ui
-WORKDIR /ui
-COPY ui/package.json ui/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY ui/ ./
-RUN npm run build
+FROM node:25-slim AS ui
+WORKDIR /src
+COPY packages/settings-kit packages/settings-kit
+COPY ui ui
+COPY scripts/build-ui.sh scripts/build-ui.sh
+RUN bash scripts/build-ui.sh
 
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY marcarr/ marcarr/
-COPY --from=ui /ui/dist/ marcarr/ui/
+COPY --from=ui /src/ui/dist/ marcarr/ui/
 RUN pip install --no-cache-dir ".[all]" \
     # Fail the build, not the first scan, when the app or the UI is not there.
     && python -c "import marcarr.server, cv2; from pathlib import Path; \

@@ -29,8 +29,8 @@ jobs:
           - { os: ubuntu-latest, python: "3.12" }
           - { os: windows-latest, python: "3.12" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -53,12 +53,19 @@ jobs:
     if: github.event_name != 'pull_request' || github.head_ref != 'dev'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            packages/settings-kit/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: packages/settings-kit
+      # check:esm imports the built package the way Node/consumers resolve it.
+      - run: npm run typecheck && npm test && npm run build && npm run check:esm
+        working-directory: packages/settings-kit
       - run: npm ci --no-audit --no-fund
         working-directory: ui
       # Known vulnerabilities in the UI's packages (high and critical fail the run).
@@ -71,7 +78,7 @@ jobs:
       - run: npm run build
         working-directory: ui
       # The Windows build reuses this build instead of building the UI a second time.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ui-dist
           path: ui/dist
@@ -82,9 +89,9 @@ jobs:
     if: github.event_name != 'pull_request' || github.head_ref != 'dev'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true

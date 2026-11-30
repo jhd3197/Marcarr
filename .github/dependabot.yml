@@ -6,6 +6,8 @@ updates:
   - package-ecosystem: pip
     directory: "/"
     target-branch: dev
+    labels:
+      - dependencies
     schedule:
       interval: weekly
     cooldown:
@@ -16,6 +18,8 @@ updates:
   - package-ecosystem: npm
     directory: "/ui"
     target-branch: dev
+    labels:
+      - dependencies
     schedule:
       interval: weekly
     cooldown:
@@ -26,6 +30,8 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     target-branch: dev
+    labels:
+      - dependencies
     schedule:
       interval: weekly
     cooldown:
@@ -36,6 +42,8 @@ updates:
   - package-ecosystem: docker
     directory: "/"
     target-branch: dev
+    labels:
+      - dependencies
     schedule:
       interval: weekly
     cooldown:

@@ -1,15 +1,15 @@
 name: Publish to PyPI
 
-# Runs when a GitHub release is published. The release's tag must be the version in
-# marcarr/__init__.py with a "v" in front (v0.1.1), so what is on PyPI is what was tagged.
+# Manual fallback only. Tagged releases publish to PyPI from the reusable
+# release workflow (docs/RELEASING.md). Do not hook this back up to
+# `release: published`, or a tag-driven release would upload twice.
 #
-# Uploads with the PYPI_TOKEN repository secret, the same way Prompture does.
-# Create a token scoped to the marcarr project and add it as PYPI_TOKEN
-# under Settings > Secrets and variables > Actions.
+# Uploads with the PYPI_TOKEN repository secret. Create a token scoped to the
+# marcarr project and add it as PYPI_TOKEN under Settings > Secrets and variables
+# > Actions. The tag (when you run this from a tag) must match __version__.
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,22 +18,23 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            packages/settings-kit/package-lock.json
 
       - name: Build the web UI into the package
         run: |
-          cd ui
-          npm ci
-          npm run build
-          cp -r dist ../marcarr/ui
+          bash scripts/build-ui.sh ui
+          mkdir -p marcarr/ui
+          cp -r ui/dist/. marcarr/ui/
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -52,7 +53,7 @@ jobs:
           python -m twine check dist/*
           python -m zipfile -l dist/*.whl | grep -q "marcarr/ui/index.html"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -62,12 +63,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

@@ -22,7 +22,14 @@ curl -fsS "http://127.0.0.1:$port/" | grep -qi "<div id=\"root\"" || { echo "the
 # must refuse, and the log must say how to finish setup.
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/v1/status")"
 [ "$code" = "401" ] || { echo "the API answered $code without a key, not 401" >&2; exit 1; }
-docker logs "$name" 2>&1 | grep -q "setup code" || { echo "no setup code in the log" >&2; exit 1; }
+# The listen line (and the setup code) can land in docker logs a moment after
+# /health already answers.
+ok_log=0
+for _ in $(seq 1 20); do
+  if docker logs "$name" 2>&1 | grep -q "setup code"; then ok_log=1; break; fi
+  sleep 0.5
+done
+[ "$ok_log" = 1 ] || { echo "no setup code in the log" >&2; exit 1; }
 # The admin key from the CLI opens it.
 key="$(docker exec "$name" marcarr --config /config/config.yaml admin-key 2>/dev/null | head -n1)"
 curl -fsS -H "X-Api-Key: $key" "http://127.0.0.1:$port/api/v1/status" | grep -q '"version"' \

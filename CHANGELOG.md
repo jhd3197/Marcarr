@@ -3,6 +3,103 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## 0.3.3
+
+The first release cut by the new Sonarr-style pipeline: auto-generated release notes, and
+standalone downloads for Windows (zip and installer), Linux (x64/arm64, glibc and musl) and
+macOS (arm64/x64, tar.gz and unsigned `.app`), each with a `.sha256` and a combined
+`SHA256SUMS`. Asset names change to `Marcarr.main.<version>.<os>-<arch>.<ext>` (the old
+`Marcarr-<version>-windows-x64.zip` name is gone). The Python API is unchanged and there is
+no database migration: upgrade with `pip install -U "marcarr[all]"` or pull the new image.
+The shared settings kit ships separately as `@marcarr/settings-kit` (0.1.3).
+
+- `__version__` is `0.3.3`.
+
+### Added
+
+- **clients:** `expect_for` (class attribute or constructor) maps a method or a
+  `(method, path)` prefix to an `expect=` value, so `strict_json=True` can be a class
+  default while empty-body routes accept no reply. A per-call `expect=` still wins.
+  `timeout=0` (like `timeout=None`) means the client's default timeout. `PlexClient`
+  already maps its empty-body PUTs and the refresh POST fallback this way, so
+  `set_labels` and friends keep working with `strict_json` on.
+- **logs:** `parse_level(..., unknown_level=)` (and `setup` / `resolve_level`) returns
+  that level for an unrecognized name instead of `None`; unknown names never raise.
+  `set_mask(mask, logger=)` sets a mask for one logger and its children;
+  `set_mask(mask)` remains the process-wide default. `subscribe(..., at=False)` omits
+  the `at` field; `handler_class=` uses a custom `logs.StreamHandler` subclass as the
+  live-log hub.
+- A reusable, Sonarr-style release pipeline (`.github/workflows/release-reusable.yml`)
+  that FansCut and Doblarr can call or copy. A tag push on `main` (verified commit)
+  publishes auto-generated notes, standalone builds for Windows (zip + Inno Setup
+  installer), Linux gnu/musl on x64 and arm64, and macOS arm64/x64 (tar.gz and
+  unsigned `.app` zips), each with a `.sha256` plus a combined `SHA256SUMS`. GHCR
+  and PyPI stay as they are. A `workflow_dispatch` dry run builds and smoke-tests
+  the matrix without publishing. See [docs/RELEASING.md](docs/RELEASING.md).
+- A shared TypeScript React settings kit (`@marcarr/settings-kit`, 0.1.3) in
+  `packages/settings-kit`. Marcarr's settings page uses it (sidebar, sticky
+  save bar, shared fields). See [docs/SETTINGS-SPEC.md](docs/SETTINGS-SPEC.md)
+  for the section order and names FansCut and Doblarr must follow.
+
+### Fixed
+
+- **register_app:** `on_attempt_failed`'s `error` and `AppHandle.last_error` are typed
+  `BaseException`. The hook already fired for heartbeat failures; the types now say so.
+- **release pipeline:** Windows `.sha256` files are written LF-only and the `SHA256SUMS` job
+  strips CR, so the combined checksum check no longer fails on `name.exe\r`. Dry runs from
+  branches with a `/` in the name work (the branch part of asset names is sanitized), and
+  side tags such as `settings-kit-v0.1.1` are no longer picked as the previous release.
+- **release pipeline (callers):** FansCut and Doblarr no longer copy scripts. Every job checks
+  out `jhd3197/marcarr` at the reusable workflow's own commit (`job.workflow_sha`) and runs
+  `read-version.py`, `build-ui.sh` and the build/smoke scripts from there. `pipeline_ref`
+  defaults to that SHA and fails on drift unless `allow_pipeline_ref_override` is set. The
+  Windows installer and launcher use `app_name`; scripts use `python_module`, `extras` and
+  `health_path`; an explicit empty `extras` means no extras (bash and PowerShell). New inputs:
+  `ui_dir`, `npm_cache_dependency_path`, `build_jobs` (musl legs default to 1 with PyPI
+  `ninja`), `platforms`, `publish_dev_images` (`dev` and `{next}.devN` GHCR tags, off by
+  default), `project_dir`, `smoke_imports`, `default_port` and `installer_app_id`. A fixture
+  app (`tests/fixtures/release-app`) dry-runs the workflow caller-style (#63); it keeps the
+  full matrix when dispatched on dev (`dev_docker_only: false`, #66).
+- **release pipeline (dev images, #65):** new `dev_docker_only` input (default true). With
+  `publish_dev_images`, a push to `dev_branch` builds and pushes only the `:dev` and
+  `:{next}.devN` GHCR images and skips the standalone matrix, Windows, `SHA256SUMS`, PyPI and the
+  GitHub release; a dry run builds the image without pushing. Tag releases are unchanged.
+- **release pipeline (Doblarr #51 follow-ups, #65):** `ui_build_command` / `ui_package_dir` inputs, so
+  the UI no longer needs a `package.json` + `npm run build` in `ui_path`; `expected_config`
+  (passed to the smoke tests as `EXPECT_CONFIG`); `data_dir_env`, honored by the launchers
+  (sh, `.bat`, `.app`) and the smoke tests; and the smoke tests run from the extracted app folder.
+  GHCR tags are the same for every app: `latest`, `X.Y.Z` and `sha-<full sha>` on releases (`X.Y`
+  is kept for existing Marcarr users), and `dev`, `{next}.devN` and `sha-<full sha>` on dev
+  pushes. The SHA tag is now the full SHA instead of the short form. docs/RELEASING.md has a
+  Dependabot ignore sample so callers don't auto-bump the `uses:` pin.
+- **settings kit 0.1.1:** the built package uses `.js` import extensions, so it loads under
+  Node ESM and strict bundlers (0.1.0 only worked through bundlers that guess extensions).
+- **settings kit 0.1.2:** `MarcarrConnectionPanel` accepts `children` and `extra` for
+  app-specific fields (register toggle, app address, timeout); every field supports
+  `disabled` and `readOnly` (URL Test is disabled too); `ToggleField` has an `inline`
+  variant and `ToggleSwitch` is exported; `ModuleStatusRow` has a `pending` pill
+  (awaiting approval). Backward compatible with 0.1.1.
+- **settings kit 0.1.3:** `SecretField` Clear (send `""` to clear, `••••` to keep);
+  `UrlField` `onTest` may return ok/message; `TextAreaField` with optional JSON mode;
+  `SettingsShell` `error` slot; `AuthPanel` children, extra and hints; ReactNode
+  labels; `useUnsavedGuard` for in-app navigation; spacing between sections; Change
+  no longer dirties a secret until a value is typed; `.msk-page` uses theme colours;
+  `useDraft` ignores identity-only reloads. Backward compatible with 0.1.1 and 0.1.2.
+  Tag `settings-kit-v0.1.3` as part of this release so FansCut and Doblarr can
+  install the tarball.
+- **standalone musl:** bundling Alpine libraries that OpenCV links against no longer
+  runs `ldd` in a `set -o pipefail` pipeline (that aborted the arm64 build with
+  exit 127 and no message). A small Python helper copies the libraries and
+  reports what it bundled; the musl smoke test also puts `TREE/lib` on
+  `LD_LIBRARY_PATH` before a direct `import cv2`.
+
+### Dependencies
+
+- GitHub Actions bumped to current majors (`actions/checkout` 7, `setup-python` 7,
+  `setup-node` 7, `upload-artifact` 7, `download-artifact` 8, docker `setup-buildx` 4,
+  `build-push` 7, `setup-qemu` 4), including the reusable release workflow.
+- Docker build stage on `node:25-slim`; UI `jsdom` 31 and minor/patch updates (`d3-force`).
+
 ## 0.3.2
 
 A real bug is fixed: writing a file no longer briefly sets the process umask to 0, which
