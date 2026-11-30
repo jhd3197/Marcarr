@@ -187,7 +187,7 @@ jobs:
       standalone_matrix: ${{ steps.meta.outputs.standalone_matrix }}
       windows_enabled: ${{ steps.meta.outputs.windows_enabled }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -271,7 +271,7 @@ jobs:
         # Always pin scripts to the reusable workflow's own SHA (a trusted
         # context value). allow_pipeline_ref_override only skips the drift
         # check; it does not check out a different ref.
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
           ref: ${{ job.workflow_sha || github.sha }}
@@ -451,7 +451,7 @@ jobs:
             echo "need_node=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: inputs.ui_path != '' && steps.npm.outputs.need_node == 'true'
         with:
           node-version: 22
@@ -490,7 +490,7 @@ jobs:
           cp -r "$ui/dist/." "$dest/"
           test -f "$dest/index.html"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -509,7 +509,7 @@ jobs:
             python -m zipfile -l "$project_dir"/dist/*.whl | grep -q "${UI_DIR}/index.html"
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: python-dist
           path: ${{ steps.meta.outputs.project_dir }}/dist/
@@ -547,10 +547,10 @@ jobs:
       PROJECT_DIR: ${{ needs.prepare.outputs.project_dir }}
       TOOLS: .marcarr-pipeline
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pipeline scripts from marcarr
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
           ref: ${{ job.workflow_sha || github.sha }}
@@ -559,7 +559,7 @@ jobs:
           sparse-checkout: |
             scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: python-dist
           path: dist
@@ -609,7 +609,7 @@ jobs:
             alpine:3.21 \
             sh -lc 'apk add --no-cache bash curl ca-certificates >/dev/null && bash '"$TOOLS"'/scripts/standalone/smoke.sh'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: standalone-${{ matrix.platform }}
           path: |
@@ -646,10 +646,10 @@ jobs:
       PUBLISHER_URL: https://github.com/${{ github.repository }}
       TOOLS: .marcarr-pipeline
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pipeline scripts from marcarr
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
           ref: ${{ job.workflow_sha || github.sha }}
@@ -658,12 +658,12 @@ jobs:
           sparse-checkout: |
             scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: python-dist
           path: dist
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -708,7 +708,7 @@ jobs:
             -AppId $env:INSTALLER_APP_ID `
             -PublisherUrl $env:PUBLISHER_URL
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: standalone-win-x64
           path: |
@@ -733,7 +733,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: standalone-*
           merge-multiple: true
@@ -758,7 +758,7 @@ jobs:
           if [ "$fail" = 1 ]; then exit 1; fi
           echo "----- SHA256SUMS -----"
           cat SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: standalone-all
           path: assets/
@@ -782,7 +782,7 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Which registries
         id: images
@@ -800,16 +800,16 @@ jobs:
             echo "ghcr=ghcr.io/$owner/$IMAGE_NAME"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         # A dry-run dev-image build never logs in or pushes.
         if: needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.publish_dev == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: >-
           env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' &&
           (needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.publish_dev == 'true')
@@ -819,7 +819,7 @@ jobs:
 
       - id: meta
         if: needs.prepare.outputs.publish == 'true'
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ${{ steps.images.outputs.list }}
           tags: |
@@ -834,7 +834,7 @@ jobs:
 
       - id: meta-dev
         if: needs.prepare.outputs.publish_dev == 'true' || needs.prepare.outputs.docker_only == 'true'
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ${{ steps.images.outputs.list }}
           tags: |
@@ -846,7 +846,7 @@ jobs:
             org.opencontainers.image.description=${{ inputs.image_description }}
             org.opencontainers.image.licenses=MIT
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ${{ needs.prepare.outputs.project_dir == '.' && '.' || needs.prepare.outputs.project_dir }}
           file: ${{ inputs.dockerfile }}
@@ -887,11 +887,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: python-dist
           path: dist/
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Publish to PyPI
@@ -916,11 +916,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Checkout pipeline scripts from marcarr
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository || 'jhd3197/marcarr' }}
           ref: ${{ job.workflow_sha || github.sha }}
@@ -928,7 +928,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: standalone-all
           path: assets
