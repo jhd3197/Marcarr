@@ -479,12 +479,17 @@ class Store:
             args.append(end)
         return [self._tag(r) for r in self.db.query(sql + " ORDER BY video_id, start", args)]
 
-    def overlapping(self, vid: str, start: float, end: float, tag: str) -> dict[str, Any] | None:
+    def overlapping(self, vid: str, start: float, end: float, tag: str,
+                    *, ignore_ids: set[str] | list[str] | None = None) -> dict[str, Any] | None:
         """A tag of the same kind over this range, rejected ones included (a dropped
-        tag must not come back on a rerun)."""
-        r = self.db.one("SELECT * FROM tags WHERE video_id = ? AND tag = ? AND start < ? AND end > ?"
-                        " LIMIT 1", (vid, tag, end, start))
-        return self._tag(r) if r else None
+        tag must not come back on a rerun). *ignore_ids* are skipped (a rerun that
+        has not yet replaced the previous AI proposals)."""
+        skip = set(ignore_ids) if ignore_ids else set()
+        for r in self.db.query("SELECT * FROM tags WHERE video_id = ? AND tag = ? AND start < ? AND end > ?",
+                               (vid, tag, end, start)):
+            if r["id"] not in skip:
+                return self._tag(r)
+        return None
 
     def drop_ai_proposals(self, vid: str) -> int:
         n = self.db.one("SELECT COUNT(*) AS n FROM tags WHERE video_id = ? AND status = 'proposed'"
@@ -492,6 +497,19 @@ class Store:
         self.db.execute("DELETE FROM tags WHERE video_id = ? AND status = 'proposed'"
                         " AND source LIKE 'ai:%'", (vid,))
         return int(n["n"]) if n else 0
+
+    def drop_tags(self, ids: list[str]) -> int:
+        """Delete these tag rows by id. Returns the number of rows deleted."""
+        if not ids:
+            return 0
+        deleted = 0
+        # SQLite caps the number of host parameters; a long list is split.
+        step = 400
+        for i in range(0, len(ids), step):
+            chunk = ids[i:i + step]
+            deleted += self.db.execute(
+                f"DELETE FROM tags WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+        return deleted
 
     def review_count(self) -> int:
         r = self.db.one("SELECT COUNT(*) AS n FROM tags t JOIN videos v ON v.id = t.video_id"
