@@ -87,6 +87,52 @@
    "lines": [[45, 48, "Troll! In the dungeon!"]],
    "read": [{"start": 40, "end": 120, "tags": ["halloween"], "why": "the feast with floating pumpkins", "confidence": 0.8}],
    "look": {"tags": ["halloween"], "seen": ["Jack-o-lanterns floating over the tables"], "confidence": 0.9}
+  },
+  {
+   "name": "SS: hospital wing, sweets from admirers",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": false,
+   "note": "2:20:47-2:23:58 in the film. Pre-0.3.6 proposal at 0.60: the look named 'wrapped presents' and 'Christmas feast' around Harry's bed; it is the end of the school year and nobody says Christmas.",
+   "scenes": [[0, 36], [36, 227], [227, 250]],
+   "lines": [[47, 49, "Good afternoon, Harry."], [52, 55, "- Tokens from your admirers? - Admirers?"], [70, 74, "...of opening your Chocolate Frogs."], [88, 91, "The Stone has been destroyed."], [196, 199, "Bertie Bott's Every Flavor Beans."]],
+   "read": [{"start": 36, "end": 227, "tags": ["christmas", "mentor"], "why": "Dumbledore visits Harry surrounded by presents and sweets", "confidence": 0.6}],
+   "text_pass": [{"start": 36, "end": 227, "why": "presents piled by the bed", "confidence": 0.6}],
+   "look": {"tags": ["christmas", "mentor"], "seen": ["wrapped presents", "Christmas feast", "a hospital bed"], "confidence": 0.6}
+  },
+  {
+   "name": "SS: common room before exams, snow outside",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": false,
+   "note": "1:41:32-1:42:08 in the film. Pre-0.3.6 proposal at 0.57 on 'snow' alone; the dialogue is about final exams.",
+   "scenes": [[0, 60], [60, 224]],
+   "lines": [[97, 99, "Hi, Hedwig."], [105, 108, "We've got final exams coming up soon."], [170, 172, "- Leg-Locker Curse. - Malfoy."]],
+   "read": [{"start": 60, "end": 224, "tags": ["christmas", "school"], "why": "students in the common room, snow outside", "confidence": 0.57}],
+   "look": {"tags": ["christmas", "school"], "seen": ["snow", "a common room fireplace"], "confidence": 0.57}
+  },
+  {
+   "name": "SS: Christmas morning, the Invisibility Cloak",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": true,
+   "found_by": "dialogue",
+   "note": "1:29:51-1:35:06 in the film: a real one.",
+   "scenes": [[0, 40], [40, 121], [121, 143], [143, 236]],
+   "lines": [[67, 70, "Not in the restricted section. Happy Christmas."], [94, 96, "- Happy Christmas, Harry. - Happy Christmas, Ron."], [105, 107, "- I've got presents? - Yeah."], [167, 170, "I know what that is. That's an invisibility cloak!"]],
+   "read": [{"start": 40, "end": 236, "tags": ["christmas"], "why": "Christmas morning presents and the cloak", "confidence": 0.85}],
+   "look": {"tags": ["christmas"], "seen": ["Christmas tree", "wrapped presents", "an invisibility cloak"], "confidence": 0.85}
+  },
+  {
+   "name": "SS: the Mirror of Erised over the holidays",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": true,
+   "note": "1:36:43-1:41:11 in the film: a real one (Ron asks who is staying for Christmas).",
+   "scenes": [[0, 319], [319, 483]],
+   "lines": [[30, 32, "Mum?"], [144, 147, "- Do you like yours, Ron? - Are you staying here for Christmas?"], [215, 219, "...have discovered the delights of the Mirror of Erised."], [294, 298, "...and forget to live."]],
+   "read": [{"start": 0, "end": 319, "tags": ["christmas", "mentor"], "why": "the mirror over the Christmas holidays", "confidence": 0.9}],
+   "look": {"tags": ["christmas", "mentor"], "seen": ["Christmas tree", "a tall ornate mirror"], "confidence": 0.9}
   }
  ]
 }
