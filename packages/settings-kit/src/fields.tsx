@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Field } from './Field.js';
 import { isSecretMask, type TestConnectionResult, type UrlTestResult } from './types.js';
 
@@ -12,6 +12,32 @@ export function accessibleName(label: ReactNode, ariaLabel?: string): string | u
   if (ariaLabel) return ariaLabel;
   if (typeof label === 'string' || typeof label === 'number') return String(label);
   return undefined;
+}
+
+/** First plain-text chunk in a label node (for example the human name before a config key). */
+export function firstLabelText(label: ReactNode): string | undefined {
+  if (label == null || typeof label === 'boolean') return undefined;
+  if (typeof label === 'string' || typeof label === 'number') {
+    const text = String(label).trim();
+    return text || undefined;
+  }
+  if (Array.isArray(label)) {
+    for (const child of label) {
+      const text = firstLabelText(child);
+      if (text) return text;
+    }
+    return undefined;
+  }
+  if (isValidElement(label)) {
+    return firstLabelText((label.props as { children?: ReactNode }).children);
+  }
+  return undefined;
+}
+
+/** Accessible name for a row: an explicit string label, else the first text, else `fallback`. */
+export function humanLabel(label: ReactNode, fallback: string): string {
+  if (typeof label === 'string' || typeof label === 'number') return String(label);
+  return firstLabelText(label) || fallback;
 }
 
 export function TextField({

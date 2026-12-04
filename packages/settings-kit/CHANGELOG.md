@@ -3,6 +3,39 @@
 All notable changes to `@marcarr/settings-kit`. The package is versioned
 separately from Marcarr’s Python releases.
 
+## 0.1.6 (unreleased)
+
+Backward compatible with 0.1.1–0.1.5. Not tagged yet.
+
+### Added
+
+- `--kit-warning` and `--kit-warning-contrast` theme the Restart required
+  badge, degraded pills, and warning dots. They fall back to the host's
+  `--warn` / `--warning` / `--color-warning` (and the matching contrast
+  tokens), then `#f0a04b` / `#fff`. Hosts can set the `--kit-*`
+  variables directly.
+- `AboutLink` accepts extra anchor attributes (`className`, `download`,
+  `aria-*`, and the rest of `AnchorHTMLAttributes`) and forwards them
+  onto the link. Defaults remain `target="_blank"` and `rel="noreferrer"`;
+  a host class is merged with `msk-btn msk-sm`.
+
+### Changed
+
+- `tokens.css` applies the kit's yellow palette only under
+  `.msk-theme-dark` / `.msk-theme-light` (and `.msk-root` with those
+  classes). Importing the file no longer writes surface, status, or
+  accent variables onto `.t-dark` / `.t-light`.
+- `--kit-danger-contrast` (default `#fff`) is documented next to the
+  other `--kit-*` variables in the README and `docs/SETTINGS-SPEC.md`.
+
+### Fixed
+
+- `MarcarrConnectionPanel` sets a per-row `aria-label` from the human
+  label (a string label, or the first text in a composite label, falling
+  back to URL / API key / Register key). When the visible label also
+  shows a config key (Doblarr's "Show config keys"), the accessible name
+  stays the human label.
+
 ## 0.1.5
 
 Backward compatible with 0.1.1–0.1.4. The `settings-kit-v0.1.5` tag is
