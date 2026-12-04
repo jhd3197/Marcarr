@@ -5,6 +5,11 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ## Unreleased
 
+- The tags step no longer deletes a title's existing AI proposals before it
+  can read the video. Previous proposals are replaced only after a successful
+  run, so an unreachable file (or a run that fails mid-way) leaves them in
+  place.
+
 - `@marcarr/settings-kit` 0.1.6 (unreleased, not tagged): connection-panel
   `aria-label`s ignore a shown config key; `AboutLink` forwards extra
   anchor attributes; `--kit-danger-contrast` is documented; themeable
