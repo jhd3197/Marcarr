@@ -5,6 +5,13 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ## Unreleased
 
+- `@marcarr/settings-kit` 0.1.6 (unreleased, not tagged): connection-panel
+  `aria-label`s ignore a shown config key; `AboutLink` forwards extra
+  anchor attributes; `--kit-danger-contrast` is documented; themeable
+  `--kit-warning` / `--kit-warning-contrast`; `tokens.css` yellow theme
+  is opt-in under `.msk-theme-dark` / `.msk-theme-light` only. See
+  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
+
 ## 0.3.6
 
 Settings-page confirm dialogs (#76), fewer false Christmas and Halloween

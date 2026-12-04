@@ -1,6 +1,6 @@
 {
   "name": "@marcarr/settings-kit",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Shared settings page shell, fields, and theme tokens for Marcarr, FansCut, and Doblarr.",
   "type": "module",
   "license": "MIT",
