@@ -491,6 +491,15 @@ class Store:
                 return self._tag(r)
         return None
 
+    def covering(self, vid: str, start: float, end: float, tag: str,
+                 *, ignore_ids: set[str] | list[str] | None = None) -> list[tuple[float, float]]:
+        """The ranges of the tags of this kind over start..end, rejected ones included
+        (like ``overlapping``, but every one of them, for what is still uncovered)."""
+        skip = set(ignore_ids) if ignore_ids else set()
+        return [(float(r["start"]), float(r["end"])) for r in self.db.query(
+            "SELECT id, start, end FROM tags WHERE video_id = ? AND tag = ? AND start < ? AND end > ?",
+            (vid, tag, end, start)) if r["id"] not in skip]
+
     def drop_ai_proposals(self, vid: str) -> int:
         n = self.db.one("SELECT COUNT(*) AS n FROM tags WHERE video_id = ? AND status = 'proposed'"
                         " AND source LIKE 'ai:%'", (vid,))

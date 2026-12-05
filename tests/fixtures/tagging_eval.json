@@ -133,6 +133,43 @@
    "lines": [[30, 32, "Mum?"], [144, 147, "- Do you like yours, Ron? - Are you staying here for Christmas?"], [215, 219, "...have discovered the delights of the Mirror of Erised."], [294, 298, "...and forget to live."]],
    "read": [{"start": 0, "end": 319, "tags": ["christmas", "mentor"], "why": "the mirror over the Christmas holidays", "confidence": 0.9}],
    "look": {"tags": ["christmas", "mentor"], "seen": ["Christmas tree", "a tall ornate mirror"], "confidence": 0.9}
+  },
+  {
+   "name": "SS: Hagrid at the hut on a stormy July night",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "snow",
+   "expect": false,
+   "note": "0:14:34-0:19:05 in the film, Harry's 11th birthday in July. 0.3.7.dev0 proposed snow here at 0.89 (look-add) on 'snow on the ground/window'; frames at 0:14:50, 0:16:00, 0:17:30 and 0:18:40 show a dark stormy room lit by lightning and the window, no snow. Times are from 0:14:00.",
+   "scenes": [[0, 36.5], [36.5, 104.7], [104.7, 305.7], [305.7, 341.9]],
+   "lines": [[32.3, 34, "Who's there?"], [46.5, 48, "Sorry about that."], [55.8, 59, "I demand that you leave at once. You are breaking and entering."], [71.3, 74, "I haven't seen you since you was a baby, Harry."], [89.0, 91, "Got something for you."], [109.1, 112, "It's not every day your young man turns 11, is it?"], [149.0, 151, "You're a wizard, Harry."], [196.2, 199, "\"Dear Mr. Potter, We are pleased to accept you..."]],
+   "read": [{"start": 34.67, "end": 305.65, "tags": ["first-meeting", "revelation"], "why": "Hagrid finds Harry in the hut and tells him he is a wizard", "confidence": 0.9}],
+   "look": {"tags": ["first-meeting", "revelation", "snow"], "seen": ["snow on the ground/window", "first meeting between two characters", "a letter close-up showing the Hogwarts acceptance"], "confidence": 0.88},
+   "also": {"revelation": true}
+  },
+  {
+   "name": "SS: Ron wakes Harry on Christmas morning, next to the presents tag",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": true,
+   "note": "1:29:50-1:30:46 in the film. Two 'Happy Christmas' lines in a scene the presents tag (1:30:46-1:32:08) only touches: the focused look used to skip the stretch whole because it overlapped that tag by a few seconds. Times are from 1:28:20.",
+   "scenes": [[0, 44.4], [44.4, 70.3], [70.3, 151.9], [151.9, 173.9], [173.9, 266.7]],
+   "lines": [[53.7, 55, "Knight to e5."], [74.6, 77, "That's wizard's chess. I see you've packed."], [97.3, 100, "Not in the restricted section. Happy Christmas."], [110.2, 113, "Harry, wake up! Come on, Harry, wake up!"], [124.4, 127, "- Happy Christmas, Harry. - Happy Christmas, Ron."], [135.6, 137, "- I've got presents? - Yeah."], [183.2, 185, "- What is it? - Some kind of cloak."], [197.1, 200, "I know what that is. That's an invisibility cloak!"]],
+   "read": [{"start": 126.3, "end": 208.0, "tags": ["christmas"], "why": "Harry and Ron open presents by the tree", "confidence": 0.85}],
+   "look": {"tags": ["christmas"], "seen": ["Christmas tree", "wrapped presents"], "confidence": 0.85},
+   "cover": [85, 115, 160]
+  },
+  {
+   "name": "SS: the Mirror of Erised around the Christmas feast tag",
+   "film": "Harry Potter and the Sorcerer's Stone (2001)",
+   "tag": "christmas",
+   "expect": true,
+   "note": "1:36:43-1:38:13 and 1:39:22-1:41:11 in the film: one long scene (1:36:14-1:41:32) whose only Christmas line, 'Are you staying here for Christmas?' at 1:38:37, sits inside the feast tag 1:38:13-1:39:22. The rest of the scene was never looked at for Christmas because that tag overlapped it. Times are from 1:36:00.",
+   "scenes": [[0, 13.8], [13.8, 332.1], [332.1, 496.8]],
+   "lines": [[43.3, 45, "Mum?"], [105.3, 108, "Come look, it's my parents!"], [137.2, 140, "- Do you like yours, Ron? - Are you staying here for Christmas?"], [169.0, 172, "There's something not right about that mirror."], [208.3, 211, "...have discovered the delights of the Mirror of Erised."], [311.2, 313, "...and forget to live."], [377.9, 380, "We've got final exams coming up soon."]],
+   "read": [{"start": 113.97, "end": 182.17, "tags": ["christmas"], "why": "the Christmas feast in the Great Hall", "confidence": 0.83}],
+   "look": {"tags": ["christmas"], "seen": ["Christmas tree", "a Christmas feast"], "confidence": 0.83},
+   "cover": [60, 250],
+   "not_cover": [380]
   }
  ]
 }

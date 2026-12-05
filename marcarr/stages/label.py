@@ -13,7 +13,9 @@
    stretches with no face, which are often wide shots of a place.
 
 Each stretch is fitted to the scenes that hold its dialogue, the look step
-can turn a stretch down, and a moment keeps at most ``MAX_KEEP`` tags.
+can turn a stretch down, and a moment keeps at most ``MAX_KEEP`` tags. A
+stretch that partly overlaps a tag of the same kind tags only what is left
+(``uncovered``).
 
 **Cues.** Most tags carry cues: things to look for (``see``: pumpkins,
 costumes) and words to listen for (``hear``: "trick or treat"). Both prompts
@@ -21,7 +23,9 @@ get them; a window whose subtitles say a ``hear`` word is marked for the text
 model, and the look step lists the cues it actually saw, kept as the
 proposal's evidence. A tag with ``see`` cues is strict: it is dropped unless
 the look step names one of them, the whole cue and not a word of it ("tree" is
-not "Christmas tree", ``cue_seen``). Mood tags have no cues.
+not "Christmas tree", ``cue_seen``). One the look step adds on its own needs a
+plain sighting: "snow on the ground/window" or "maybe snow" is a guess
+(``cue_named_plainly``). Mood tags have no cues.
 
 **Occasions** (Christmas, Halloween...) are the easiest to get wrong: snow is
 not Christmas and a bat is not Halloween. The look step never adds one that
@@ -71,6 +75,7 @@ MIN_LEN = 3.0
 OVERLAP = 0.5  # candidates sharing this much of the shorter one become one
 CUE_PAD = 45.0  # seconds around a line that says a cue word, for the focused look
 SCENE_MIN = 8.0  # scenes shorter than this aren't looked at by the focused pass
+FILL_MIN = 10.0  # an untagged part of a stretch this long is still worth a tag
 OCCASION = "occasion"  # the family the look step may keep but never add
 HIT_CONF = 0.4  # a stretch around a specific cue said aloud, or several of them
 HIT_CONF_WEAK = 0.2  # ...around one word that isn't the occasion's own name
@@ -154,7 +159,10 @@ only. Give the first and last tile the tags belong to, one plain sentence on
 what happens, and the characters you can see (use names from the cast list
 when you can tell). For the weather and time-of-day tags, always check the
 weather and light (snow, rain, fog, night); that check is for those tags only,
-snow or a dark night is never a sign of an occasion. Be strict: a place or
+snow or a dark night is never a sign of an occasion. Snow is white flakes
+falling or white lying on ground or roofs; light through a window, lightning,
+glare or white specks on a dark tile are not snow. When you can't tell which
+of two things you see, name neither. Be strict: a place or
 weather tag must be visible, and keep at most 6 tags, the most specific. Don't
 add what is only the backdrop: a broad place (school, castle) that is the
 setting of the whole film, candles or torches on the walls (that isn't fire),
@@ -444,7 +452,8 @@ def scenes_to_look(
 ) -> list[dict[str, Any]]:
     """The automatic scenes of at least SCENE_MIN seconds near a line that says one of
     a *wanted* tag's hear cues (within CUE_PAD), with the wanted tags they still lack
-    ("look_for"): a scene tagged christmas is still looked at for snow. A wanted tag
+    ("look_for"): a scene tagged christmas is still looked at for snow, and one
+    with christmas on only part of it (``uncovered``) for the rest. A wanted tag
     nobody names aloud gets no scene looks: scanning every scene of a film is how
     snowy battles became Christmas."""
     hits = hits or {}
@@ -453,10 +462,11 @@ def scenes_to_look(
         a, b = sc["start"], sc["end"]
         if b - a < SCENE_MIN:
             continue
-        have = {t for r in rows if r["start"] < b and r["end"] > a for t in r["tags"]}
         near = [t for t in wanted
                 if any(a - CUE_PAD <= when < b + CUE_PAD for when, _ in hits.get(t, []))]
-        missing = [t for t in near if t not in have]
+        # a tag on a few seconds of a long scene leaves the rest of it to look at
+        missing = [t for t in near
+                   if uncovered(a, b, [(r["start"], r["end"]) for r in rows if t in r["tags"]])]
         if missing:
             out.append(
                 {
@@ -509,12 +519,63 @@ def cue_named(tag: dict[str, Any], seen: list[str]) -> bool:
     return any(rx.search(w) for rx in cues for w in said)
 
 
-def cue_seen(tag: dict[str, Any], seen: list[str]) -> bool:
+_HEDGE_WORDS = frozenset({"maybe", "possibly", "perhaps", "probably", "might", "appears", "seems", "unclear"})
+
+
+def _alternatives(entry: str) -> list[str] | None:
+    """The things a seen entry says it saw, or None when it is a guess.
+
+    "snow on the ground/window" and "snow or light" hedge between readings: each
+    one is returned on its own. "maybe snow" and "snow?" are guesses."""
+    if "?" in entry or _HEDGE_WORDS & set(_norm(entry).split()):
+        return None
+    parts = [p.strip() for chunk in entry.split("/") for p in re.split(r"\s+or\s+", chunk)]
+    return [p for p in parts if p]
+
+
+def cue_named_plainly(tag: dict[str, Any], seen: list[str]) -> bool:
+    """Like ``cue_named``, but a hedged entry only counts when every reading it offers
+    names a cue on its own: "snow on the ground/window" doesn't name snow (a window
+    isn't snow), "snow falling / snow on roofs" does, "maybe snow" never does."""
+    for entry in seen:
+        if not entry or not entry.strip():
+            continue
+        alts = _alternatives(entry)
+        if alts and all(cue_named(tag, [a]) for a in alts):
+            return True
+    return False
+
+
+def cue_seen(tag: dict[str, Any], seen: list[str], *, added: bool = False) -> bool:
     """Whether a tag passes the see check: tags without see cues always do, others
-    only when the look step named one of them (``cue_named``)."""
+    only when the look step named one of them (``cue_named``). A tag the look step
+    *added* (nobody proposed it) needs a plain sighting (``cue_named_plainly``): a
+    stormy night in a hut became "snow on the ground/window" and so snow."""
     if not (tag.get("cues") or {}).get("see"):
         return True
-    return cue_named(tag, seen)
+    return cue_named_plainly(tag, seen) if added else cue_named(tag, seen)
+
+
+def uncovered(a: float, b: float, spans: list[tuple[float, float]],
+              min_len: float = FILL_MIN) -> list[tuple[float, float]]:
+    """The parts of a..b no span covers, the ones at least *min_len* long.
+
+    A stretch that only touches a tag already there still has its own scenes to
+    tag: a Christmas morning stretch overlapping the presents tag by a few seconds
+    used to be skipped whole."""
+    gaps = []
+    at = a
+    for x, y in sorted(spans):
+        if y <= at or x >= b:
+            continue
+        if x > at:
+            gaps.append((at, x))
+        at = max(at, y)
+        if at >= b:
+            break
+    if at < b:
+        gaps.append((at, b))
+    return [(x, y) for x, y in gaps if y - x >= min_len]
 
 
 def occasion_ok(
