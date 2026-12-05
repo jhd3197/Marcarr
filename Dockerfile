@@ -15,7 +15,7 @@ COPY ui ui
 COPY scripts/ scripts/
 RUN bash scripts/build-ui.sh
 
-FROM python:3.11-slim
+FROM python:3.15-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     MARCARR_CONFIG=/config/config.yaml MARCARR_DATA_DIR=/config/data
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
