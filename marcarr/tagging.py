@@ -121,7 +121,9 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
         check = label_mod.look(cfg.ai, sheet, title, c, allowed, cast, signals)
         proposed = set(c["tags"])
         keep = list(dict.fromkeys(check.tags))[: label_mod.MAX_KEEP]
-        keep = [x for x in keep if x not in by_id or label_mod.cue_seen(by_id[x], check.seen)]
+        # a tag the look adds on its own needs a plain sighting, not "snow on the ground/window"
+        keep = [x for x in keep if x not in by_id
+                or label_mod.cue_seen(by_id[x], check.seen, added=x not in proposed)]
         # the look may confirm an occasion, never add one: snow is not Christmas
         keep = [x for x in keep if x in proposed or x not in by_id
                 or by_id[x]["family"] != label_mod.OCCASION]
@@ -141,34 +143,38 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
         people = people_ids(cast, list(check.people))
         mentioned = [p for p in people_ids(cast, list(c["people"])) if p not in people]
         for tag in keep:
-            if store.overlapping(vid, a, b, tag, ignore_ids=old_id_set):
-                continue
-            # Each piece of evidence keeps the moment that shows it, so a reviewer can
-            # jump to the line that was heard or the frame where it was seen.
-            heard: dict[str, float] = {}
-            for when, w in hear.get(tag, []):
-                if a <= when < b:
-                    heard.setdefault(w, round(when, 2))
+            # Only the parts no tag of this kind holds yet (a rejected one included):
+            # a stretch that overlaps one by a few seconds still tags the rest.
+            spans = store.covering(vid, a, b, tag, ignore_ids=old_id_set)
+            gaps = label_mod.uncovered(a, b, spans) if spans else [(a, b)]
+            # what was said is judged over the stretch the look saw, not one part of it
             said = any(a - label_mod.CUE_PAD <= when < b + label_mod.CUE_PAD
                        for when, _ in hear.get(tag, []))
             if tag in by_id and not label_mod.occasion_ok(by_id[tag], list(check.seen), said, conf, floor):
                 stats["turned_down"] += 1
                 continue
-            found_by = (c.get("found_by") or "dialogue") if tag in proposed else "look-add"
-            # a matter of opinion, or the person's own tag: a person decides
-            decides = by_id[tag]["family"] in views.SUBJECTIVE or by_id[tag].get("custom")
-            sure = conf >= cfg.ai.auto_accept and not decides
-            status = "accepted" if sure else "proposed"
-            row = store.add_tag(vid, t["id"], tag, a, b, status=status, source=source,
-                                confidence=conf, people=people, mentioned=mentioned,
-                                evidence={"heard": [{"text": w, "at": at} for w, at in heard.items()],
-                                          "seen": [{"text": w, "at": seen_at}
-                                                   for w in dict.fromkeys(check.seen)]},
-                                summary=check.summary or c.get("why") or "", found_by=found_by)
-            new_ids.append(row["id"])
-            stats["proposed" if status == "proposed" else "kept"] += 1
-            if status == "proposed":
-                core.events.emit("tag.proposed", {"tag": views.Views(core).tag_view(row)})
+            for ga, gb in gaps:
+                # Each piece of evidence keeps the moment that shows it, so a reviewer can
+                # jump to the line that was heard or the frame where it was seen.
+                heard: dict[str, float] = {}
+                for when, w in hear.get(tag, []):
+                    if ga <= when < gb:
+                        heard.setdefault(w, round(when, 2))
+                found_by = (c.get("found_by") or "dialogue") if tag in proposed else "look-add"
+                # a matter of opinion, or the person's own tag: a person decides
+                decides = by_id[tag]["family"] in views.SUBJECTIVE or by_id[tag].get("custom")
+                sure = conf >= cfg.ai.auto_accept and not decides
+                status = "accepted" if sure else "proposed"
+                row = store.add_tag(vid, t["id"], tag, ga, gb, status=status, source=source,
+                                    confidence=conf, people=people, mentioned=mentioned,
+                                    evidence={"heard": [{"text": w, "at": at} for w, at in heard.items()],
+                                              "seen": [{"text": w, "at": round(max(ga, min(gb, seen_at)), 2)}
+                                                       for w in dict.fromkeys(check.seen)]},
+                                    summary=check.summary or c.get("why") or "", found_by=found_by)
+                new_ids.append(row["id"])
+                stats["proposed" if status == "proposed" else "kept"] += 1
+                if status == "proposed":
+                    core.events.emit("tag.proposed", {"tag": views.Views(core).tag_view(row)})
 
     try:
         progress(0.0, "reading the dialogue")
@@ -198,7 +204,9 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
             found += label_mod.around_hits(doc, hits.get(tag, []), tag)
             for c in label_mod.merge(found):
                 ctx.check()
-                if store.overlapping(vid, c["start"], c["end"], tag, ignore_ids=old_id_set):
+                # skip a stretch only when this tag already holds all of it that matters
+                held = store.covering(vid, c["start"], c["end"], tag, ignore_ids=old_id_set)
+                if held and not label_mod.uncovered(c["start"], c["end"], held):
                     continue
                 look_and_propose(c, [x])
         if picked:

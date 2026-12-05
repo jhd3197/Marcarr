@@ -5,6 +5,19 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ## Unreleased
 
+- Tags step: a weather or other tag the look step adds on its own (nobody
+  proposed it) now needs a plain sighting. A hedged entry such as "snow on
+  the ground/window", "maybe snow" or "snow?" no longer counts, so Hagrid's
+  stormy July night in the hut (Sorcerer's Stone, 0:14:34) is not snow;
+  plain "snow on the ground" or "snow falling / snowy roofs" still is. The
+  look prompt and the snow hint say light through a window or lightning is
+  not snow.
+- Tags step: a stretch that only partly overlaps a tag of the same kind
+  tags the rest of it (parts of 10 s or more) instead of being skipped
+  whole, and the focused scene look still checks a scene the tag covers
+  only part of. Sorcerer's Stone lost Christmas morning (1:29:50) and the
+  Mirror of Erised scenes this way.
+
 - The tags step no longer deletes a title's existing AI proposals before it
   can read the video. Previous proposals are replaced only after a successful
   run, so an unreachable file (or a run that fails mid-way) leaves them in

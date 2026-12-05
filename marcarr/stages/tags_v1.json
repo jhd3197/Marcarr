@@ -353,7 +353,7 @@
    "id": "snow",
    "name": "Snow",
    "family": "weather",
-   "hint": "snow falling or lying on the ground",
+   "hint": "snow falling or lying on the ground or roofs (light through a window, rain or lightning is not snow)",
    "cues": {
     "see": [
      "snow",

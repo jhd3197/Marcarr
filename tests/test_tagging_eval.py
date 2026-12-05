@@ -72,6 +72,12 @@ def test_tagging_eval(core, analysed, monkeypatch, case) -> None:
     assert (case["tag"] in got) is case["expect"], (case["name"], sorted(got))
     for tag, want in (case.get("also") or {}).items():
         assert (tag in got) is want, (case["name"], tag, sorted(got))
+    # where the tag must (and must not) be: a tag on part of a scene is not the scene
+    spans = [(t["start"], t["end"]) for t in tags if t["tag"] == case["tag"]]
+    for at in case.get("cover") or []:
+        assert any(a <= at < b for a, b in spans), (case["name"], at, sorted(spans))
+    for at in case.get("not_cover") or []:
+        assert not any(a <= at < b for a, b in spans), (case["name"], at, sorted(spans))
     if case["expect"]:
         row = got[case["tag"]]
         assert row["found_by"] in {"dialogue", "hear-hit", "search-closely-dialogue", "search-closely-scene"}
@@ -113,6 +119,34 @@ def test_occasion_floor() -> None:
     assert label.occasion_ok(xmas, tree, True, 0.55, 0.7)  # both: specific evidence
     assert label.occasion_ok(snow, ["snow"], False, 0.3, 0.7)  # only occasions have a floor
     assert label.occasion_ok(xmas, tree, False, 0.3, 0.0)  # 0 turns it off
+
+
+def test_a_look_add_needs_a_plain_sighting() -> None:
+    from marcarr.stages import label, vocab
+
+    snow = vocab.get("snow")
+    hut = ["snow on the ground/window", "a dark night sky/outside seen through the window"]
+    assert label.cue_seen(snow, hut)  # proposed: a cue named, as before
+    assert not label.cue_seen(snow, hut, added=True)  # added on its own: "window" isn't snow
+    assert not label.cue_seen(snow, ["maybe snow"], added=True)
+    assert not label.cue_seen(snow, ["snow?"], added=True)
+    assert not label.cue_seen(snow, ["snow or light through a window"], added=True)
+    # real snow still gets added: plain words, or every reading a cue
+    assert label.cue_seen(snow, ["snow on the ground", "a castle"], added=True)
+    assert label.cue_seen(snow, ["snow falling / snowy roofs"], added=True)
+    assert label.cue_seen(snow, ["light through a window", "snow falling"], added=True)
+    assert label.cue_seen(vocab.get("revelation"), [], added=True)  # no see cues: no check
+
+
+def test_uncovered() -> None:
+    from marcarr.stages import label
+
+    assert label.uncovered(0, 100, []) == [(0, 100)]
+    assert label.uncovered(0, 100, [(90, 200)]) == [(0, 90)]
+    assert label.uncovered(0, 100, [(20, 30), (25, 60)]) == [(0, 20), (60, 100)]
+    assert label.uncovered(0, 100, [(5, 95)]) == []  # slivers under FILL_MIN aren't worth a tag
+    assert label.uncovered(0, 100, [(-10, 200)]) == []
+    assert label.uncovered(0, 100, [(5, 95)], 3.0) == [(0, 5), (95, 100)]
 
 
 def test_found_by_is_kept_and_older_rows_read_empty(core, analysed) -> None:
