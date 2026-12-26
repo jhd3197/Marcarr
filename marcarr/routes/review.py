@@ -497,7 +497,7 @@ def people(title: str | None = None, q: str = "") -> dict[str, Any]:
         items = [v.person_view(allp[pid], counts[pid]) for pid in sorted(counts, key=lambda k: (-counts[k], order[k])) if pid in allp]
     if q:
         ql = q.lower()
-        items = [p for p in items if ql in (p["actor"] + " " + p["character"]).lower()]
+        items = [p for p in items if ql in f"{p['actor']} {p['character']}".lower()]
     return {"total": len(items), "items": items}
 
 
