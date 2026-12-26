@@ -254,6 +254,10 @@ install_app() {
           libjpeg-turbo-dev libpng-dev libwebp-dev tiff-dev openblas-dev python3-dev \
           linux-headers >/dev/null
       fi
+      # The bundled Python was built with clang and says so in its sysconfig.
+      # scikit-build 1.0+ takes the compiler from there, but Alpine's
+      # build-base only has gcc, so name it.
+      export CC="${CC:-gcc}" CXX="${CXX:-g++}"
       export CMAKE_ARGS="${CMAKE_ARGS:-} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF -DWITH_GTK=OFF -DWITH_QT=OFF -DWITH_CUDA=OFF -DWITH_OPENCL=OFF"
       pip_args+=(--prefer-binary)
       # Alpine's ninja is samurai, which can mis-order scikit-learn's Cython
