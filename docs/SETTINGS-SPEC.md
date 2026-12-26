@@ -63,11 +63,20 @@ accent can override just the kit:
 ```
 
 Or set `--accent` (and `--accent-h`, `--ink`) on a parent; the chain
-picks those up. Importing `tokens.css` no longer writes `--accent` onto
-`.t-dark` / `.t-light`, so a host that reuses those class names keeps its
-own accent. Add `.msk-theme-dark` or `.msk-theme-light` only when you want
-the kit file's yellow accent. Destructive confirms use `--kit-danger`
-(from `--bad` or `--danger`), not the accent.
+picks those up. Destructive confirms use `--kit-danger` (from `--bad`
+or `--danger`, then `#f0706a`) and `--kit-danger-contrast` (default
+`#fff`). The Restart required badge, degraded pills, and warning dots
+use `--kit-warning` (from `--warn`, then `--warning`, then
+`--color-warning`, then `#f0a04b`) and `--kit-warning-contrast` (from
+`--warn-contrast`, then `--warning-contrast`, then `--color-on-warning`,
+then `#fff`). The kit does not paint those with a raw `--warn` that
+would override the host.
+
+Importing `tokens.css` does not write any theme variables onto
+`.t-dark` / `.t-light`, so a host that reuses those class names keeps
+its own colours, including its warning and accent. Add
+`.msk-theme-dark` or `.msk-theme-light` only when you want the kit
+file's yellow palette.
 
 ## Fields
 
@@ -206,7 +215,10 @@ which already exists; an `access` section is optional there.
 `MarcarrConnectionPanel` covers URL, API key, optional register key, Test,
 status, and module rows. Pass custom hint text with `hint` (under the URL,
 or under every field whose per-field hint is unset), `urlHint`,
-`apiKeyHint`, and `registerKeyHint`. The Test hook (`onTest`) may return
+`apiKeyHint`, and `registerKeyHint`. Custom row labels (`urlLabel`,
+`apiKeyLabel`, `registerKeyLabel`) may include a config key for “Show
+config keys”; the panel still sets each input’s `aria-label` to the
+human label so the key is not part of the accessible name. The Test hook (`onTest`) may return
 `{ ok, text }` or `{ ok, message }` for the panel to render; changing the
 API key also clears a hook-driven result. Pass app-specific fields such as
 a register toggle, the app address, and a timeout as `children` or `extra`;
@@ -238,7 +250,9 @@ FansCut, and Doblarr. The rows, in this order, are:
    button.
 5. **Logs** — open / download buttons and/or a logs path.
 6. **Links / Support** — source, docs, and a short support / star prompt
-   (for example “Star on GitHub”). Do not invent a separate “Star the
+   (for example “Star on GitHub”). Each `AboutLink` may pass `onClick`
+   and any other anchor attributes (`className`, `download`, `aria-*`);
+   they are forwarded onto the link. Do not invent a separate “Star the
    repo” card or a different Support row.
 
 If the app can export or import a backup, a **Backup** (`backup`) section
@@ -252,12 +266,14 @@ control). Use `SelectField` (a dropdown) when there are four or more.
 ## Adoption (FansCut and Doblarr)
 
 1. Depend on a tagged kit:  
-   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.4/marcarr-settings-kit-0.1.4.tgz`  
-   (The last published tarball is `settings-kit-v0.1.4`, cut as part of the
-   Marcarr 0.3.4 release. 0.1.5 lives in this repo’s `packages/settings-kit`
+   `npm install https://github.com/jhd3197/marcarr/releases/download/settings-kit-v0.1.5/marcarr-settings-kit-0.1.5.tgz`  
+   (The last published tarball is `settings-kit-v0.1.5`, cut as part of the
+   Marcarr 0.3.6 release. 0.1.6 lives in this repo’s `packages/settings-kit`
    folder and is backward compatible, but is not tagged yet.)
 2. Import `tokens.css` (or confirm the host already uses the same variables)
-   and `settings.css`.
+   and `settings.css`. Add `.msk-theme-dark` or `.msk-theme-light` only
+   when you want the kit file’s yellow palette; otherwise keep your own
+   tokens and do not rely on `.t-dark` / `.t-light` from the kit file.
 3. Wrap the settings page in `SettingsShell`. Switch `?tab=` / hash
    navigation to `?section=`.
 4. Replace one-off field rows with the kit field components, including

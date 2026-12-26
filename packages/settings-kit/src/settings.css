@@ -1,14 +1,18 @@
 /* Settings chrome and fields. Relies on the theme tokens in tokens.css
    (or the same variables already set by the host app).
 
-   Accent colours come from --kit-accent and friends, so a host can theme the
-   kit without a second hard-coded palette. The fallback chain keeps Marcarr's
-   yellow as the last default:
-     --kit-accent:          --accent, then --color-accent, then #f5d547
-     --kit-accent-hover:    --accent-h, then --color-accent-700, then the accent
-     --kit-accent-contrast: --ink, then --color-on-accent, then #171b20
-     --kit-accent-soft:     a translucent tint of --kit-accent
-     --kit-danger:          --bad, then --danger, then #f0706a
+   Accent, danger, and warning colours come from --kit-* variables, so a host
+   can theme the kit without a second hard-coded palette. The fallback chain
+   keeps Marcarr's defaults as the last value:
+     --kit-accent:            --accent, then --color-accent, then #f5d547
+     --kit-accent-hover:      --accent-h, then --color-accent-700, then the accent
+     --kit-accent-contrast:   --ink, then --color-on-accent, then #171b20
+     --kit-accent-soft:       a translucent tint of --kit-accent
+     --kit-danger:            --bad, then --danger, then #f0706a
+     --kit-danger-contrast:   #fff (or a --kit-danger-contrast the host sets)
+     --kit-warning:           --warn, then --warning, then --color-warning, then #f0a04b
+     --kit-warning-contrast:  --warn-contrast, then --warning-contrast, then
+                              --color-on-warning, then #fff
    A host may set the --kit-* variables directly to override the chain.
    Defined on the page and on the dialog backdrop, because ConfirmDialog is
    often rendered beside SettingsShell rather than inside it. */
@@ -19,12 +23,14 @@
   --kit-accent-soft: color-mix(in srgb, var(--kit-accent) 28%, transparent);
   --kit-danger: var(--bad, var(--danger, #f0706a));
   --kit-danger-contrast: #fff;
+  --kit-warning: var(--warn, var(--warning, var(--color-warning, #f0a04b)));
+  --kit-warning-contrast: var(--warn-contrast, var(--warning-contrast, var(--color-on-warning, #fff)));
 }
 
 .msk-page{display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;flex:1 1 auto;background:var(--bg);color:var(--text)}
 .msk-header{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding-bottom:16px}
 .msk-header h1{margin:0;flex:1 1 200px;font:700 30px/1.1 'Outfit','DM Sans',system-ui,sans-serif;text-wrap:balance}
-.msk-badge{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;background:var(--warn);color:#fff;font:600 11.5px 'DM Sans',system-ui,sans-serif;letter-spacing:.02em}
+.msk-badge{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;background:var(--kit-warning);color:var(--kit-warning-contrast);font:600 11.5px 'DM Sans',system-ui,sans-serif;letter-spacing:.02em}
 .msk-body{display:flex;align-items:flex-start;gap:28px;min-width:0}
 .msk-nav{flex:0 0 200px;position:sticky;top:16px;display:flex;flex-direction:column;gap:2px}
 .msk-nav button{text-align:left;height:36px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--dim);font:500 13.5px 'DM Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap}
@@ -76,13 +82,13 @@
 .msk-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
 .msk-dot-ok{background:var(--ok)}
 .msk-dot-bad{background:var(--bad)}
-.msk-dot-warn{background:var(--warn)}
+.msk-dot-warn{background:var(--kit-warning)}
 .msk-dot-off{background:var(--faint)}
 .msk-status{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600}
 .msk-pill{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font:600 11px 'DM Sans',system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase}
 .msk-pill-effective,.msk-pill-on{background:var(--ok);color:var(--bg)}
 .msk-pill-blocked{background:var(--bad);color:#fff}
-.msk-pill-degraded{background:var(--warn);color:#fff}
+.msk-pill-degraded{background:var(--kit-warning);color:var(--kit-warning-contrast)}
 .msk-pill-off{background:var(--raised);color:var(--dim);border:1px solid var(--border)}
 .msk-pill-pending{background:var(--pending);color:var(--bg)}
 .msk-save{position:sticky;bottom:0;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0;margin-top:16px;background:var(--bg);border-top:1px solid var(--border);z-index:5}

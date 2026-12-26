@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -877,5 +880,80 @@ describe('kit 0.1.4 Doblarr findings', () => {
     expect(screen.getByText('Asks GitHub only when you press Check.')).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'Star on GitHub' }));
     expect(onStar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('kit 0.1.6 Doblarr findings', () => {
+  it('gives MarcarrConnectionPanel inputs the human label, not a shown config key', () => {
+    render(
+      <MarcarrConnectionPanel
+        url="http://127.0.0.1:7470"
+        apiKey="secret-value"
+        registerKey="register-value"
+        urlLabel={<>URL<code className="settings-key">marcarr.url</code></>}
+        apiKeyLabel={<>API key<code className="settings-key">marcarr.api_key</code></>}
+        registerKeyLabel={<>Register key<code className="settings-key">marcarr.register_key</code></>}
+        onChange={() => {}}
+      />,
+    );
+    const url = screen.getByRole('textbox', { name: 'URL' }) as HTMLInputElement;
+    expect(url.getAttribute('aria-label')).toBe('URL');
+    expect(url.labels?.[0]?.textContent).toContain('marcarr.url');
+    expect(screen.queryByRole('textbox', { name: 'marcarr.url' })).toBeNull();
+
+    const apiKey = screen.getByLabelText('API key') as HTMLInputElement;
+    expect(apiKey.getAttribute('aria-label')).toBe('API key');
+    expect(apiKey.getAttribute('id')).toBe('msk-marcarr-key');
+    expect(screen.queryByLabelText('marcarr.api_key')).toBeNull();
+
+    const registerKey = screen.getByLabelText('Register key') as HTMLInputElement;
+    expect(registerKey.getAttribute('aria-label')).toBe('Register key');
+    expect(screen.queryByLabelText('marcarr.register_key')).toBeNull();
+  });
+
+  it('passes extra AboutLink attributes through to the anchor', () => {
+    render(
+      <AboutPanel
+        version="0.3.7.dev0"
+        updatesHref="https://example.test/releases"
+        dataFolder="/var/marcarr"
+        links={[{
+          label: 'Release notes',
+          href: 'https://example.test/notes.pdf',
+          download: 'notes.pdf',
+          className: 'about-notes',
+          'aria-label': 'Download the release notes',
+          'data-track': 'about-notes',
+        }]}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Download the release notes' });
+    expect(link.getAttribute('href')).toBe('https://example.test/notes.pdf');
+    expect(link.getAttribute('download')).toBe('notes.pdf');
+    expect(link.getAttribute('data-track')).toBe('about-notes');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.className.split(/\s+/)).toEqual(expect.arrayContaining(['msk-btn', 'msk-sm', 'about-notes']));
+    expect(link.textContent).toBe('Release notes');
+  });
+
+  it('documents kit danger and warning tokens and keeps yellow theme rules opt-in', () => {
+    const dir = dirname(fileURLToPath(import.meta.url));
+    const settings = readFileSync(join(dir, 'settings.css'), 'utf8');
+    const tokens = readFileSync(join(dir, 'tokens.css'), 'utf8');
+
+    expect(settings).toContain('--kit-danger-contrast: #fff;');
+    expect(settings).toContain('--kit-warning: var(--warn, var(--warning, var(--color-warning, #f0a04b)));');
+    expect(settings).toContain('--kit-warning-contrast: var(--warn-contrast, var(--warning-contrast, var(--color-on-warning, #fff)));');
+    expect(settings).toContain('background:var(--kit-warning)');
+    expect(settings).toContain('color:var(--kit-warning-contrast)');
+    expect(settings).not.toContain('background:var(--warn)');
+
+    const selectors = tokens.split('\n').map((line) => line.trim()).filter((line) => line.endsWith('{'));
+    expect(selectors.some((line) => line.includes('.t-dark') || line.includes('.t-light'))).toBe(false);
+    expect(selectors.some((line) => line.includes('.msk-theme-dark'))).toBe(true);
+    expect(selectors.some((line) => line.includes('.msk-theme-light'))).toBe(true);
+    expect(tokens).toContain('.msk-theme-dark');
+    expect(tokens).toContain('.msk-theme-light');
   });
 });

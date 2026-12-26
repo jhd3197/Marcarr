@@ -379,13 +379,20 @@ def test_cues_mark_what_is_said_and_seen():
     assert "see: jack-o'-lanterns" in label.list_text([halloween])
     assert label.keyword_tags(["christmas", "boarding school"], occasions) == ["christmas"]
     scenes = {"scenes": [{"start": 0, "end": 5}, {"start": 5, "end": 40}, {"start": 40, "end": 90}]}
-    rows = [{"start": 50, "end": 60, "tags": ["halloween", "snow"]},
-            {"start": 10, "end": 20, "tags": ["christmas", "halloween"]}]
+    rows = [{"start": 40, "end": 88, "tags": ["halloween", "snow"]},
+            {"start": 5, "end": 38, "tags": ["christmas", "halloween"]}]
     said = {"halloween": [(30.0, "Halloween")], "snow": [(30.0, "snow")]}
     got = label.scenes_to_look(scenes, ["halloween", "snow"], rows, said)
     # a scene tagged halloween is still looked at for snow; a scene with both is done
     assert [(c["start"], c["end"], c["look_for"]) for c in got] == [(5, 40, ["snow"])]
     assert got[0]["tags"] == ["snow"] and got[0]["found_by"] == "search-closely-scene"
+    # a tag on part of a scene leaves the rest of it to look at (Sorcerer's Stone lost
+    # Christmas morning and the Mirror of Erised this way)
+    part = [{"start": 50, "end": 60, "tags": ["halloween", "snow"]},
+            {"start": 10, "end": 20, "tags": ["christmas", "halloween"]}]
+    got = label.scenes_to_look(scenes, ["halloween", "snow"], part, said)
+    assert [(c["start"], c["end"], c["look_for"]) for c in got] == [
+        (5, 40, ["halloween", "snow"]), (40, 90, ["halloween", "snow"])]
     # nobody says it: no scene is looked at, however long; said far away: not this scene
     assert label.scenes_to_look(scenes, ["halloween", "snow"], rows) == []
     assert label.scenes_to_look(scenes, ["snow"], rows, {"snow": [(500.0, "snow")]}) == []

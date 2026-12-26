@@ -1,7 +1,7 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { ConfirmDialog } from './dialogs.js';
 import { Field, SettingsCard, SettingsSection } from './Field.js';
-import { PathField, SecretField, UrlField, type UrlTestFn } from './fields.js';
+import { humanLabel, PathField, SecretField, UrlField, type UrlTestFn } from './fields.js';
 import type { ApiKeyRow, ModuleRow, ModuleRunStatus, ScopeOption, TestConnectionResult } from './types.js';
 
 const PILL: Record<ModuleRunStatus, string> = {
@@ -268,6 +268,7 @@ export function MarcarrConnectionPanel({
     <SettingsSection id="marcarr" title="Marcarr">
       <UrlField
         label={urlLabel}
+        aria-label={humanLabel(urlLabel, 'URL')}
         id="msk-marcarr-url"
         value={url}
         placeholder="http://127.0.0.1:7470"
@@ -282,6 +283,7 @@ export function MarcarrConnectionPanel({
       />
       <SecretField
         label={apiKeyLabel}
+        aria-label={humanLabel(apiKeyLabel, 'API key')}
         id="msk-marcarr-key"
         value={apiKey}
         reset={reset}
@@ -293,6 +295,7 @@ export function MarcarrConnectionPanel({
       {registerKey !== undefined ? (
         <SecretField
           label={registerKeyLabel}
+          aria-label={humanLabel(registerKeyLabel, 'Register key')}
           id="msk-marcarr-register"
           value={registerKey}
           reset={reset}
@@ -315,7 +318,7 @@ export type AboutLink = {
   href: string;
   /** Fires on click; the link still navigates unless the handler calls preventDefault. */
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
-};
+} & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'children'>;
 
 export type AboutPanelProps = {
   version: ReactNode;
@@ -425,9 +428,20 @@ export function AboutPanel({
       {logsRow}
       {showLinks ? (
         <Field label="Links">
-          {links.map((l) => (
-            <a key={`${l.label}:${l.href}`} href={l.href} target="_blank" rel="noreferrer" className="msk-btn msk-sm" onClick={l.onClick}>{l.label}</a>
-          ))}
+          {links.map((l) => {
+            const { label, href, onClick, className, ...rest } = l;
+            return (
+              <a
+                key={`${label}:${href}`}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className={['msk-btn', 'msk-sm', className].filter(Boolean).join(' ')}
+                onClick={onClick}
+                {...rest}
+              >{label}</a>
+            );
+          })}
           {support}
         </Field>
       ) : null}

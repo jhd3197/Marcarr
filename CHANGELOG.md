@@ -3,7 +3,46 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.7
+
+Camera cuts in dark scenes, and three fixes to the tags step. Films already
+analysed keep their old shots until the shots step runs again. No database
+migration. Upgrade with `pip install -U "marcarr[all]"` or pull the new image.
+
+- `__version__` is `0.3.7`. Needs Prompture 1.19.3 or later.
+
+- Shots step: camera cuts between dark shots are found, most of all in HDR
+  films. The riddle scene of The Hobbit (2:18:21 to 2:23:30) was stored as
+  one shot and has 87 cuts. Lightning, fast motion and rolling credits do
+  not count as cuts. Compare two versions of a film only when both were
+  analysed the same way.
+- Shots step: a run that is stopped or times out no longer leaves ffmpeg
+  reading the film when `ffmpeg` is a Chocolatey or Scoop launcher, and it
+  reports the real reason instead of `[WinError 267]` (Prompture 1.19.3).
+- Tags step: a weather or other tag the look step adds on its own (nobody
+  proposed it) now needs a plain sighting. A hedged entry such as "snow on
+  the ground/window", "maybe snow" or "snow?" no longer counts, so Hagrid's
+  stormy July night in the hut (Sorcerer's Stone, 0:14:34) is not snow;
+  plain "snow on the ground" or "snow falling / snowy roofs" still is. The
+  look prompt and the snow hint say light through a window or lightning is
+  not snow.
+- Tags step: a stretch that only partly overlaps a tag of the same kind
+  tags the rest of it (parts of 10 s or more) instead of being skipped
+  whole, and the focused scene look still checks a scene the tag covers
+  only part of. Sorcerer's Stone lost Christmas morning (1:29:50) and the
+  Mirror of Erised scenes this way.
+
+- The tags step no longer deletes a title's existing AI proposals before it
+  can read the video. Previous proposals are replaced only after a successful
+  run, so an unreachable file (or a run that fails mid-way) leaves them in
+  place.
+
+- `@marcarr/settings-kit` 0.1.6 (used by this release, not published separately yet): connection-panel
+  `aria-label`s ignore a shown config key; `AboutLink` forwards extra
+  anchor attributes; `--kit-danger-contrast` is documented; themeable
+  `--kit-warning` / `--kit-warning-contrast`; `tokens.css` yellow theme
+  is opt-in under `.msk-theme-dark` / `.msk-theme-light` only. See
+  [packages/settings-kit/CHANGELOG.md](packages/settings-kit/CHANGELOG.md).
 
 ## 0.3.6
 

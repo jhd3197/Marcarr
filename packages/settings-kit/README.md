@@ -33,7 +33,7 @@ const SECTIONS = [
 
 Wrap the page in `SettingsShell` (sidebar, header, sticky save bar, optional restart badge, optional `error` slot). Put each section's fields in `SettingsSection`. Import `tokens.css` if the host app does not already define the same CSS variables (Marcarr does, in `ui/src/styles/base.css`).
 
-### Accent
+### Theming
 
 Toggles, primary buttons (**Save changes**, **Leave**), focus rings, and
 unsaved-changes text use `--kit-accent`, `--kit-accent-hover`, and
@@ -41,21 +41,35 @@ unsaved-changes text use `--kit-accent`, `--kit-accent-hover`, and
 `--accent-h` / `--ink`, then `--color-accent` / `--color-accent-700` /
 `--color-on-accent`, then Marcarr yellow (`#f5d547`) and ink (`#171b20`).
 `--kit-accent-soft` is a tint for host chrome such as a star-the-repo
-card. Set the `--kit-*` variables to override the chain; Marcarr needs no
-change because it already sets `--accent`:
+card.
+
+Destructive confirms use `--kit-danger` (from `--bad`, then `--danger`,
+then `#f0706a`) and `--kit-danger-contrast` (default `#fff`). The Restart
+required badge, degraded status pills, and warning dots use
+`--kit-warning` (from `--warn`, then `--warning`, then
+`--color-warning`, then `#f0a04b`) and `--kit-warning-contrast` (from
+`--warn-contrast`, then `--warning-contrast`, then `--color-on-warning`,
+then `#fff`).
+
+Set the `--kit-*` variables to override the chain; Marcarr needs no
+change because it already sets `--accent` and `--warn`:
 
 ```css
 .msk-page, .msk-dialog-backdrop {
   --kit-accent: var(--color-accent);
   --kit-accent-hover: var(--color-accent-700);
   --kit-accent-contrast: var(--color-on-accent);
+  --kit-danger: var(--danger);
+  --kit-danger-contrast: var(--color-on-accent);
+  --kit-warning: var(--color-warning);
+  --kit-warning-contrast: var(--color-on-warning);
 }
 ```
 
-`tokens.css` does not set `--accent` on `.t-dark` / `.t-light`. Add
-`.msk-theme-dark` or `.msk-theme-light` only when you want the yellow
-accent from that file. Destructive confirms use `--kit-danger`, not the
-accent.
+`tokens.css` does not set any theme variables on `.t-dark` / `.t-light`.
+Add `.msk-theme-dark` or `.msk-theme-light` only when you want the
+kit's yellow palette from that file. Hosts that reuse `.t-dark` /
+`.t-light` for their own tokens keep those colours.
 
 Peer dependencies: `react` and `react-dom` >= 18. There is no hard dependency on react-router.
 
@@ -143,10 +157,11 @@ function SettingsPage({ dirty }: { dirty: boolean }) {
 2. After it merges, tag the merge commit: `git tag -a settings-kit-vX.Y.Z -m "Settings kit X.Y.Z" && git push origin settings-kit-vX.Y.Z`.
 3. `.github/workflows/settings-kit-release.yml` checks the tag matches `package.json`, runs typecheck, tests, build and an ESM import check, then attaches `marcarr-settings-kit-X.Y.Z.tgz` and its `.sha256` to the `settings-kit-vX.Y.Z` GitHub release (never marked Latest, never touches PyPI or GHCR).
 
-The last published tarball is `settings-kit-v0.1.5` (part of the Marcarr 0.3.6 release).
+The last published tarball is `settings-kit-v0.1.5` (part of the Marcarr 0.3.6 release). 0.1.6 is unreleased and not tagged yet.
 
 ## Changes
 
+- 0.1.6 (unreleased): `MarcarrConnectionPanel` sets a per-row `aria-label` so a shown config key is not part of the accessible name; `AboutLink` forwards extra anchor attributes; `--kit-danger-contrast` is documented; `--kit-warning` / `--kit-warning-contrast` follow the host warning tokens; `tokens.css` yellow theme rules are opt-in under `.msk-theme-dark` / `.msk-theme-light` only. Backward compatible with 0.1.1–0.1.5. Not tagged yet.
 - 0.1.5: themeable accent (`--kit-accent` and friends); optional `AboutPanel` Uptime row and `updatesHint`; `AboutLink` `onClick`; `MarcarrConnectionPanel` custom row labels; `ConfirmDialog` honours `danger`; `testing` no longer defaults to `false` on the connection panel; `TextAreaField` short-hint layout; `secretForTest` URL normalization. Backward compatible with 0.1.1–0.1.4. Tagged with Marcarr 0.3.6.
 - 0.1.4: `MarcarrConnectionPanel` per-field `disabled` / `readOnly` and custom hints; Test hook may return a result; `useUnsavedGuard` `wrapNavigate` and built-in `UnsavedChangesDialog`; `PathField` `onTest`; `SecretField` Cancel; `UrlField` `relatedKey`; `aria-label` on every field; empty JSON is valid unset; `AuthPanel` uses `ConfirmDialog`; `AboutPanel` is the shared About layout; `secretForTest` masked-key rule. Backward compatible with 0.1.1–0.1.3. Tagged with Marcarr 0.3.4.
 - 0.1.3: Clear on `SecretField`; `UrlField` `onTest` may return ok/message; `TextAreaField` (optional JSON mode); `SettingsShell` `error` slot; `AuthPanel` children/extra/hints; ReactNode labels; unsaved-changes guard; spacing, dirty-on-Change, page colours, and `useDraft` identity fixes. Backward compatible with 0.1.1 and 0.1.2.

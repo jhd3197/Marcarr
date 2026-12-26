@@ -6,9 +6,10 @@ Each tag lands as its own row (one tag over one range), proposed unless the
 model is at least ``ai.auto_accept`` sure. Mood and beat tags are a matter of
 opinion and always land as proposed, and so do the person's own tags ("My
 tags": the ones for the whole library and the ones for this film or this
-episode's show join the list). A rerun drops the AI proposals
-nobody looked at; tags a person kept or dropped stay, and a dropped tag is not
-proposed again over the same stretch.
+episode's show join the list). A finished rerun replaces the previous AI
+proposals; tags a person kept or dropped stay, and a dropped tag is not
+proposed again over the same stretch. If the run fails (the video cannot be
+read, or it stops mid-way) the previous proposals are left as they were.
 """
 
 from __future__ import annotations
@@ -102,7 +103,12 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
     by_id = {x["id"]: x for x in tags}
     model = cfg.ai.vision_model or cfg.ai.model
     source = f"ai:{model}"
-    dropped_before = store.drop_ai_proposals(vid)
+    # Replace previous AI proposals only after this run finishes. Dropping them
+    # first meant an unreadable file (or a mid-run failure) left the title with
+    # none, or only a partial set.
+    old_ids = [r["id"] for r in store.tags(video=vid, status="proposed", source="ai")]
+    old_id_set = set(old_ids)
+    new_ids: list[str] = []
     stats = {"candidates": 0, "proposed": 0, "kept": 0, "turned_down": 0, "looks": 0}
     hear = label_mod.cue_hits(doc, tags)
     signals = store.result(vid, "signals")
@@ -115,7 +121,9 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
         check = label_mod.look(cfg.ai, sheet, title, c, allowed, cast, signals)
         proposed = set(c["tags"])
         keep = list(dict.fromkeys(check.tags))[: label_mod.MAX_KEEP]
-        keep = [x for x in keep if x not in by_id or label_mod.cue_seen(by_id[x], check.seen)]
+        # a tag the look adds on its own needs a plain sighting, not "snow on the ground/window"
+        keep = [x for x in keep if x not in by_id
+                or label_mod.cue_seen(by_id[x], check.seen, added=x not in proposed)]
         # the look may confirm an occasion, never add one: snow is not Christmas
         keep = [x for x in keep if x in proposed or x not in by_id
                 or by_id[x]["family"] != label_mod.OCCASION]
@@ -135,74 +143,90 @@ def run_tagging(core: Core, vid: str, progress: Any, ctx: JobContext) -> str:
         people = people_ids(cast, list(check.people))
         mentioned = [p for p in people_ids(cast, list(c["people"])) if p not in people]
         for tag in keep:
-            if store.overlapping(vid, a, b, tag):
-                continue
-            # Each piece of evidence keeps the moment that shows it, so a reviewer can
-            # jump to the line that was heard or the frame where it was seen.
-            heard: dict[str, float] = {}
-            for when, w in hear.get(tag, []):
-                if a <= when < b:
-                    heard.setdefault(w, round(when, 2))
+            # Only the parts no tag of this kind holds yet (a rejected one included):
+            # a stretch that overlaps one by a few seconds still tags the rest.
+            spans = store.covering(vid, a, b, tag, ignore_ids=old_id_set)
+            gaps = label_mod.uncovered(a, b, spans) if spans else [(a, b)]
+            # what was said is judged over the stretch the look saw, not one part of it
             said = any(a - label_mod.CUE_PAD <= when < b + label_mod.CUE_PAD
                        for when, _ in hear.get(tag, []))
             if tag in by_id and not label_mod.occasion_ok(by_id[tag], list(check.seen), said, conf, floor):
                 stats["turned_down"] += 1
                 continue
-            found_by = (c.get("found_by") or "dialogue") if tag in proposed else "look-add"
-            # a matter of opinion, or the person's own tag: a person decides
-            decides = by_id[tag]["family"] in views.SUBJECTIVE or by_id[tag].get("custom")
-            sure = conf >= cfg.ai.auto_accept and not decides
-            status = "accepted" if sure else "proposed"
-            row = store.add_tag(vid, t["id"], tag, a, b, status=status, source=source,
-                                confidence=conf, people=people, mentioned=mentioned,
-                                evidence={"heard": [{"text": w, "at": at} for w, at in heard.items()],
-                                          "seen": [{"text": w, "at": seen_at}
-                                                   for w in dict.fromkeys(check.seen)]},
-                                summary=check.summary or c.get("why") or "", found_by=found_by)
-            stats["proposed" if status == "proposed" else "kept"] += 1
-            if status == "proposed":
-                core.events.emit("tag.proposed", {"tag": views.Views(core).tag_view(row)})
+            for ga, gb in gaps:
+                # Each piece of evidence keeps the moment that shows it, so a reviewer can
+                # jump to the line that was heard or the frame where it was seen.
+                heard: dict[str, float] = {}
+                for when, w in hear.get(tag, []):
+                    if ga <= when < gb:
+                        heard.setdefault(w, round(when, 2))
+                found_by = (c.get("found_by") or "dialogue") if tag in proposed else "look-add"
+                # a matter of opinion, or the person's own tag: a person decides
+                decides = by_id[tag]["family"] in views.SUBJECTIVE or by_id[tag].get("custom")
+                sure = conf >= cfg.ai.auto_accept and not decides
+                status = "accepted" if sure else "proposed"
+                row = store.add_tag(vid, t["id"], tag, ga, gb, status=status, source=source,
+                                    confidence=conf, people=people, mentioned=mentioned,
+                                    evidence={"heard": [{"text": w, "at": at} for w, at in heard.items()],
+                                              "seen": [{"text": w, "at": round(max(ga, min(gb, seen_at)), 2)}
+                                                       for w in dict.fromkeys(check.seen)]},
+                                    summary=check.summary or c.get("why") or "", found_by=found_by)
+                new_ids.append(row["id"])
+                stats["proposed" if status == "proposed" else "kept"] += 1
+                if status == "proposed":
+                    core.events.emit("tag.proposed", {"tag": views.Views(core).tag_view(row)})
 
-    progress(0.0, "reading the dialogue")
-    cands = label_mod.read(cfg.ai, doc, title, tags, cast, ctx.cancel,
-                           lambda p, msg: progress(0.3 * p, msg))
-    cands += label_mod.sweep(doc, cands, signals)
-    cands = label_mod.merge(cands)
-    stats["candidates"] = len(cands)
-    for i, c in enumerate(cands):
-        ctx.check()
-        progress(0.3 + 0.45 * i / max(1, len(cands)), f"looking {i + 1} of {len(cands)}")
-        look_and_propose(c, tags)
+    try:
+        progress(0.0, "reading the dialogue")
+        cands = label_mod.read(cfg.ai, doc, title, tags, cast, ctx.cancel,
+                               lambda p, msg: progress(0.3 * p, msg))
+        cands += label_mod.sweep(doc, cands, signals)
+        cands = label_mod.merge(cands)
+        stats["candidates"] = len(cands)
+        for i, c in enumerate(cands):
+            ctx.check()
+            progress(0.3 + 0.45 * i / max(1, len(cands)), f"looking {i + 1} of {len(cands)}")
+            look_and_propose(c, tags)
 
-    # Searching closely: tags picked in Settings, tags the film's TMDB keywords name,
-    # and occasions someone names aloud.
-    occasions = [x for x in tags if x["family"] == "occasion"]
-    hits = label_mod.cue_hits(doc, occasions)
-    named = label_mod.keyword_tags(title_keywords(core, t), tags)
-    picked = list(dict.fromkeys([*[x for x in cfg.tags.search_closely if x in by_id], *named]))
-    focus = list(dict.fromkeys([*picked, *hits]))
-    for n, tag in enumerate(focus):
-        ctx.check()
-        x = by_id[tag]
-        progress(0.75 + 0.15 * n / max(1, len(focus)), f"searching for {x['name']}")
-        found = tagger.text_pass(cfg.ai, doc, title, tag, label_mod.focus_text(x), cast)
-        found = [{**c, "tags": [tag], "found_by": "search-closely-dialogue", "focus": tag} for c in found]
-        found += label_mod.around_hits(doc, hits.get(tag, []), tag)
-        for c in label_mod.merge(found):
+        # Searching closely: tags picked in Settings, tags the film's TMDB keywords name,
+        # and occasions someone names aloud.
+        occasions = [x for x in tags if x["family"] == "occasion"]
+        hits = label_mod.cue_hits(doc, occasions)
+        named = label_mod.keyword_tags(title_keywords(core, t), tags)
+        picked = list(dict.fromkeys([*[x for x in cfg.tags.search_closely if x in by_id], *named]))
+        focus = list(dict.fromkeys([*picked, *hits]))
+        for n, tag in enumerate(focus):
             ctx.check()
-            if store.overlapping(vid, c["start"], c["end"], tag):
-                continue
-            look_and_propose(c, [x])
-    if picked:
-        rows = [{"start": r["start"], "end": r["end"], "tags": [r["tag"]]}
-                for r in store.tags(video=vid, status=["proposed", "accepted"])]
-        # only the scenes around lines that name the tag: never every scene of the film
-        scenes = label_mod.scenes_to_look(doc, picked, rows, label_mod.cue_hits(doc, [by_id[x] for x in picked]))
-        for i, c in enumerate(scenes):
-            ctx.check()
-            progress(0.9 + 0.1 * i / max(1, len(scenes)), f"looking closely {i + 1} of {len(scenes)}")
-            look_and_propose(c, [by_id[x] for x in c["look_for"]])
-    progress(1.0, "done")
+            x = by_id[tag]
+            progress(0.75 + 0.15 * n / max(1, len(focus)), f"searching for {x['name']}")
+            found = tagger.text_pass(cfg.ai, doc, title, tag, label_mod.focus_text(x), cast)
+            found = [{**c, "tags": [tag], "found_by": "search-closely-dialogue", "focus": tag} for c in found]
+            found += label_mod.around_hits(doc, hits.get(tag, []), tag)
+            for c in label_mod.merge(found):
+                ctx.check()
+                # skip a stretch only when this tag already holds all of it that matters
+                held = store.covering(vid, c["start"], c["end"], tag, ignore_ids=old_id_set)
+                if held and not label_mod.uncovered(c["start"], c["end"], held):
+                    continue
+                look_and_propose(c, [x])
+        if picked:
+            rows = [{"start": r["start"], "end": r["end"], "tags": [r["tag"]]}
+                    for r in store.tags(video=vid, status=["proposed", "accepted"])
+                    if r["id"] not in old_id_set]
+            # only the scenes around lines that name the tag: never every scene of the film
+            scenes = label_mod.scenes_to_look(doc, picked, rows, label_mod.cue_hits(doc, [by_id[x] for x in picked]))
+            for i, c in enumerate(scenes):
+                ctx.check()
+                progress(0.9 + 0.1 * i / max(1, len(scenes)), f"looking closely {i + 1} of {len(scenes)}")
+                look_and_propose(c, [by_id[x] for x in c["look_for"]])
+        progress(1.0, "done")
+    except Exception:
+        try:
+            store.drop_tags(new_ids)
+        except Exception:
+            log.exception("could not roll back tags from a failed run of %s", vid)
+        raise
+    dropped_before = store.drop_tags(old_ids)
     total = stats["proposed"] + stats["kept"]
     out = f"{total:,} tags ({stats['proposed']:,} to review)"
     if dropped_before:

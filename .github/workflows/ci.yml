@@ -46,7 +46,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: |
           python -m pip install pip-audit
-          pip-audit --skip-editable --progress-spinner off
+          # CVE-2026-137940: Pillow's ImageMath can be crashed by a crafted TIFF. No version
+          # is fixed yet, and nothing here uses ImageMath. Remove this once Pillow has a fix.
+          pip-audit --skip-editable --progress-spinner off --ignore-vuln CVE-2026-137940
 
   ui:
     name: web UI (typecheck, tests, build)

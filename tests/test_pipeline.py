@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from types import SimpleNamespace
+
+import pytest
 
 from marcarr import states as stmod
 from marcarr.pipeline import apply_edits, merge_flashes
@@ -31,6 +35,32 @@ def test_steps_on_a_real_video(core, analysed) -> None:
     assert len(shots) == 3  # three sources, two cuts
     lines = core.store.result(analysed, "subtitles")["lines"]
     assert [ln["text"] for ln in lines][0].startswith("Merry Christmas")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_cuts_between_dark_shots_are_found(core, tmp_path) -> None:
+    """Three dark pictures, two seconds each, with a lightning flash in the second."""
+    dark = "format=yuv420p,lutyuv=y='16+(val-16)/8':u='128+(val-128)/8':v='128+(val-128)/8'"
+    flash = "lutyuv=y='16+(val-16)*2':enable='between(t,1,1.1)'"
+    size = "size=320x180:rate=24:duration=2"
+    clip = tmp_path / "dark.mkv"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y",
+         "-f", "lavfi", "-i", f"testsrc2={size}",
+         "-f", "lavfi", "-i", f"smptebars={size}",
+         "-f", "lavfi", "-i", f"testsrc={size}",
+         "-filter_complex",
+         f"[0:v]{dark}[a];[1:v]{dark},{flash}[b];[2:v]{dark}[c];[a][b][c]concat=n=3:v=1:a=0[v]",
+         "-map", "[v]", "-c:v", "ffv1", str(clip)],
+        check=True, timeout=120)
+    core.store.upsert_title({"id": "movie:tmdb:2", "type": "movie", "name": "Dark Film",
+                             "sort_name": "dark film", "year": 2020, "tmdb_id": 2})
+    vid = core.library.add_file("movie:tmdb:2", str(clip))
+    core.pipeline.submit(vid, ["shots"])
+    core.worker.run_pending("heavy")
+    doc = core.store.result(vid, "shots")
+    assert [round(a, 1) for a, _b in doc["shots"]] == [0.0, 2.0, 4.0]
+    assert doc["faint_threshold"] == 0.03
 
 
 def test_rerunning_an_input_makes_dependents_stale(core, analysed) -> None:
@@ -286,6 +316,87 @@ def test_tmdb_keywords_join_the_close_search(core, analysed, monkeypatch) -> Non
     core.pipeline.submit(analysed, ["tags"])
     core.worker.run_pending("heavy")
     assert len(fetched) == 1
+
+
+
+def test_unreachable_video_keeps_existing_tag_proposals(core, analysed, monkeypatch, tmp_path) -> None:
+    """If the video file cannot be read, a retag must leave the previous AI
+    proposals in place. Dropping them at the start of the step used to wipe a
+    title when the file was on an unreachable NAS share."""
+    from marcarr import config as cfgmod
+    from marcarr.stages import label
+
+    core.save_config(cfgmod.merge_update(core.cfg, {"ai": {"enabled": True, "model": "fake/model"}}))
+    first = core.store.result(analysed, "scenes")["scenes"][0]
+
+    def read(cfg, doc, title, tags, cast, cancel=None, progress=None):
+        return [{"start": first["start"], "end": first["end"], "tags": ["christmas"], "people": [],
+                 "why": "they say Merry Christmas", "confidence": 0.6}]
+
+    def look(cfg, sheet, title, cand, tags, cast, signals=None):
+        return SimpleNamespace(match=True, tags=["christmas"], seen=["Christmas tree"],
+                               people=[], summary="", confidence=0.8, first_tile=1, last_tile=6)
+
+    monkeypatch.setattr(label, "read", read)
+    monkeypatch.setattr(label, "look", look)
+    monkeypatch.setattr("marcarr.stages.tagger.text_pass", lambda *a, **k: [])
+    core.pipeline.submit(analysed, ["tags"])
+    core.worker.run_pending("heavy")
+    assert core.store.step_rows(analysed)["tags"]["state"] == "done"
+    before = core.store.tags(video=analysed, status="proposed", source="ai")
+    assert before
+    ids = {t["id"] for t in before}
+
+    # The job checks Path.is_file() before the tags step runs. A missing path
+    # never reaches run_tagging. A file that exists but cannot be decoded does,
+    # which is the case that used to drop proposals first (a stale or empty
+    # NAS mount, a file ffmpeg cannot read).
+    broken = tmp_path / "nas" / "film.mp4"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"not a video")
+    core.store.db.execute("UPDATE videos SET path = ? WHERE id = ?", (str(broken), analysed))
+    core.pipeline.submit(analysed, ["tags"])
+    core.worker.run_pending("heavy")
+    rows = core.store.step_rows(analysed)
+    assert rows["tags"]["state"] == "failed", rows["tags"]["detail"]
+    after = core.store.tags(video=analysed, status="proposed", source="ai")
+    assert {t["id"] for t in after} == ids
+
+
+def test_successful_tags_rerun_replaces_proposals(core, analysed, monkeypatch) -> None:
+    """A finished rerun still replaces old AI proposals rather than stacking a
+    second copy of each one."""
+    from marcarr import config as cfgmod
+    from marcarr.stages import label
+
+    core.save_config(cfgmod.merge_update(core.cfg, {"ai": {"enabled": True, "model": "fake/model"}}))
+    first = core.store.result(analysed, "scenes")["scenes"][0]
+
+    def read(cfg, doc, title, tags, cast, cancel=None, progress=None):
+        return [{"start": first["start"], "end": first["end"], "tags": ["christmas"], "people": [],
+                 "why": "they say Merry Christmas", "confidence": 0.6}]
+
+    def look(cfg, sheet, title, cand, tags, cast, signals=None):
+        return SimpleNamespace(match=True, tags=["christmas"], seen=["Christmas tree"],
+                               people=[], summary="", confidence=0.8, first_tile=1, last_tile=6)
+
+    monkeypatch.setattr(label, "read", read)
+    monkeypatch.setattr(label, "look", look)
+    monkeypatch.setattr("marcarr.stages.tagger.text_pass", lambda *a, **k: [])
+    core.pipeline.submit(analysed, ["tags"])
+    core.worker.run_pending("heavy")
+    first_rows = core.store.tags(video=analysed, source="ai")
+    first_ids = {t["id"] for t in first_rows}
+    assert first_ids
+    core.pipeline.submit(analysed, ["tags"])
+    core.worker.run_pending("heavy")
+    assert core.store.step_rows(analysed)["tags"]["state"] == "done"
+    second = core.store.tags(video=analysed, source="ai")
+    assert second
+    assert {t["id"] for t in second}.isdisjoint(first_ids)
+    keys = [(t["tag"], t["start"], t["end"]) for t in second]
+    assert len(keys) == len(set(keys))
+    assert {t["tag"] for t in second} == {t["tag"] for t in first_rows}
 
 
 # -- custom tags in the tags step ------------------------------------------------------
