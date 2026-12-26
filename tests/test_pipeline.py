@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -41,10 +40,6 @@ def test_steps_on_a_real_video(core, analysed) -> None:
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 def test_cuts_between_dark_shots_are_found(core, tmp_path) -> None:
     """Three dark pictures, two seconds each, with a lightning flash in the second."""
-    from prompture.media.understand import detect_shots
-
-    if "faint_threshold" not in inspect.signature(detect_shots).parameters:
-        pytest.skip("the installed Prompture cannot find faint cuts yet")
     dark = "format=yuv420p,lutyuv=y='16+(val-16)/8':u='128+(val-128)/8':v='128+(val-128)/8'"
     flash = "lutyuv=y='16+(val-16)*2':enable='between(t,1,1.1)'"
     size = "size=320x180:rate=24:duration=2"
