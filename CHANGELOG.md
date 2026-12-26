@@ -3,6 +3,12 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+- Linux musl (Alpine) downloads build again. OpenCV is compiled from source
+  there, and scikit-build 1.0 looked for a compiler Alpine does not have.
+  0.3.7 went out on PyPI and GHCR only, because of this.
+
 ## 0.3.7
 
 Camera cuts in dark scenes, and three fixes to the tags step. Films already
