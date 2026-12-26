@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
+import shutil
+import subprocess
 from types import SimpleNamespace
+
+import pytest
 
 from marcarr import states as stmod
 from marcarr.pipeline import apply_edits, merge_flashes
@@ -31,6 +36,36 @@ def test_steps_on_a_real_video(core, analysed) -> None:
     assert len(shots) == 3  # three sources, two cuts
     lines = core.store.result(analysed, "subtitles")["lines"]
     assert [ln["text"] for ln in lines][0].startswith("Merry Christmas")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_cuts_between_dark_shots_are_found(core, tmp_path) -> None:
+    """Three dark pictures, two seconds each, with a lightning flash in the second."""
+    from prompture.media.understand import detect_shots
+
+    if "faint_threshold" not in inspect.signature(detect_shots).parameters:
+        pytest.skip("the installed Prompture cannot find faint cuts yet")
+    dark = "format=yuv420p,lutyuv=y='16+(val-16)/8':u='128+(val-128)/8':v='128+(val-128)/8'"
+    flash = "lutyuv=y='16+(val-16)*2':enable='between(t,1,1.1)'"
+    size = "size=320x180:rate=24:duration=2"
+    clip = tmp_path / "dark.mkv"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y",
+         "-f", "lavfi", "-i", f"testsrc2={size}",
+         "-f", "lavfi", "-i", f"smptebars={size}",
+         "-f", "lavfi", "-i", f"testsrc={size}",
+         "-filter_complex",
+         f"[0:v]{dark}[a];[1:v]{dark},{flash}[b];[2:v]{dark}[c];[a][b][c]concat=n=3:v=1:a=0[v]",
+         "-map", "[v]", "-c:v", "ffv1", str(clip)],
+        check=True, timeout=120)
+    core.store.upsert_title({"id": "movie:tmdb:2", "type": "movie", "name": "Dark Film",
+                             "sort_name": "dark film", "year": 2020, "tmdb_id": 2})
+    vid = core.library.add_file("movie:tmdb:2", str(clip))
+    core.pipeline.submit(vid, ["shots"])
+    core.worker.run_pending("heavy")
+    doc = core.store.result(vid, "shots")
+    assert [round(a, 1) for a, _b in doc["shots"]] == [0.0, 2.0, 4.0]
+    assert doc["faint_threshold"] == 0.03
 
 
 def test_rerunning_an_input_makes_dependents_stale(core, analysed) -> None:

@@ -5,6 +5,13 @@ before 1.0 a minor version (0.x.0) may break things.
 
 ## Unreleased
 
+- Shots step: camera cuts between dark shots are found, most of all in HDR
+  films. The riddle scene of The Hobbit (2:18:21 to 2:23:30) was stored as
+  one shot and has 87 cuts. Lightning, fast motion and rolling credits do
+  not count as cuts. Needs a Prompture with `faint_threshold` in
+  `detect_shots` (after 1.19.2); an older one works as before. Films already
+  analysed keep their old shots until the shots step runs again; compare two
+  versions of a film only when both were analysed the same way.
 - Tags step: a weather or other tag the look step adds on its own (nobody
   proposed it) now needs a plain sighting. A hedged entry such as "snow on
   the ground/window", "maybe snow" or "snow?" no longer counts, so Hagrid's

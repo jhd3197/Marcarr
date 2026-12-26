@@ -49,7 +49,7 @@ not supported here, off, or not run. A rerun only redoes stale stages.
 
 | Stage | Source to start from | Notes |
 |---|---|---|
-| `shots` | Prompture `detect_shots` | Threshold 0.2; merge flashes under 0.4 s (Doblarr `MIN_SHOT`) |
+| `shots` | Prompture `detect_shots` | Threshold 0.2, down to 0.03 for a cut that stands out from its neighbours (dark scenes); merge flashes under 0.4 s (Doblarr `MIN_SHOT`) |
 | `subs` | FansCut `subs.py` | Sidecar, embedded text track, or a same-length sibling file; image subs fall back to transcription |
 | `scenes` | Merge both `index.py` and `vision/scenes.py` | Keep Doblarr's manual add/remove and "uncertain" flag, FansCut's min/max scene length |
 | `signals` | FansCut `signals.py` | no-face, close-up, dark, silence, loud…; numbers only, never shown as tags |

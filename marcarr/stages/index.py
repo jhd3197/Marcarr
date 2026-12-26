@@ -8,6 +8,7 @@ anything longer than ``MAX_SCENE`` is cut at the quietest shot boundary.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,21 @@ MAX_SCENE = 240.0
 # ffmpeg scene score for a cut. 0.32 (Prompture's default) missed a quarter of
 # the cuts of a real film; 0.2 and 0.12 found the same set.
 CUT_THRESHOLD = 0.2
+# Cuts between dark shots score lower still, most of all in HDR: the riddle scene
+# of The Hobbit, cut every few seconds, came out as one five-minute shot. Scores
+# from here up count too when they stand out from the frames around them and the
+# picture changed, so lightning and fast motion stay out.
+CUT_FAINT = 0.03
+
+
+def shot_options(**options: Any) -> dict[str, Any]:
+    """Options for Prompture's detect_shots. One the installed Prompture does not
+    know yet (pieces, hardware decoding, faint cuts) is left out."""
+    from prompture.media.understand import detect_shots
+
+    known = inspect.signature(detect_shots).parameters
+    options = {"threshold": CUT_THRESHOLD, "faint_threshold": CUT_FAINT, **options}
+    return {k: v for k, v in options.items() if k in known}
 
 
 def _talking(lines: list[subs.Line], t: float, pad: float) -> bool:
@@ -100,10 +116,7 @@ def build(
                 f"Finding camera cuts ({int(pos // 60)} min read)",
             )
 
-    try:
-        shots = detect_shots(path, cancel=cancel, progress=seen, threshold=CUT_THRESHOLD)
-    except TypeError:  # Prompture before shot-detection progress
-        shots = detect_shots(path, cancel=cancel, threshold=CUT_THRESHOLD)
+    shots = detect_shots(path, **shot_options(cancel=cancel, progress=seen))
     pairs = [(s.start, s.end) for s in shots]
     note(0.95, "Grouping scenes")
     return {
