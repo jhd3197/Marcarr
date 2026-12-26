@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import subprocess
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 
+from .. import proc
 from ..auth import DATA_SCOPES, REGISTER
 from ..common.errors import MarcarrError, NotFoundError
 from ..common.security import RateLimited, client_ip, is_local, rate_limit, take
@@ -208,16 +208,16 @@ def clip_file(vid: str, a: float, b: float) -> Path:
 
     def make(p: Path) -> None:
         tmp = p.with_suffix(".tmp.mp4")
-        proc = subprocess.run(  # noqa: S603 - argv list
+        done = proc.run(
             [ffmpeg, "-v", "error", "-nostdin", "-y", "-ss", f"{a:.3f}", "-i", path, "-t",
              f"{b - a:.3f}", "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=-2:480",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
              "-c:a", "aac", "-ac", "2", "-b:a", "128k", "-sn", "-movflags", "+faststart",
-             str(tmp)], capture_output=True, timeout=900, check=False)
-        if proc.returncode:
+             str(tmp)], timeout=900)
+        if done.returncode:
             tmp.unlink(missing_ok=True)
             raise MarcarrError("could not cut the clip: "
-                               + (proc.stderr or b"").decode("utf-8", "replace")[-300:])
+                               + (done.stderr or b"").decode("utf-8", "replace")[-300:])
         tmp.replace(p)
 
     return once(out, make)

@@ -37,6 +37,7 @@ from typing import Any
 
 import numpy as np
 
+from .. import proc
 from . import index as idx
 
 VERSION = 1
@@ -95,21 +96,21 @@ def frames(
         "-vf", f"fps={fps},scale={width}:{height}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-",
     ]  # fmt: skip
     size = width * height * 3
-    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # noqa: S603
-    assert proc.stdout is not None
-    try:
-        i = 0
-        while True:
-            if cancel is not None and cancel.is_set():
-                return
-            buf = proc.stdout.read(size)
-            if len(buf) < size:
-                return
-            yield i / fps, np.frombuffer(buf, np.uint8).reshape(height, width, 3)
-            i += 1
-    finally:
-        proc.kill()
-        proc.wait()
+    with proc.start(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as running:
+        out = running.proc.stdout
+        assert out is not None
+        try:
+            i = 0
+            while True:
+                if cancel is not None and cancel.is_set():
+                    return
+                buf = out.read(size)
+                if len(buf) < size:
+                    return
+                yield i / fps, np.frombuffer(buf, np.uint8).reshape(height, width, 3)
+                i += 1
+        finally:
+            running.stop()
 
 
 def levels(path: str, *, ffmpeg: str = "ffmpeg", step: float = STEP) -> Any:
@@ -118,8 +119,8 @@ def levels(path: str, *, ffmpeg: str = "ffmpeg", step: float = STEP) -> Any:
         ffmpeg, "-v", "error", "-nostdin", "-i", path, "-map", "0:a:0", "-vn", "-sn",
         "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-",
     ]  # fmt: skip
-    proc = subprocess.run(argv, capture_output=True, timeout=1800, check=False)  # noqa: S603
-    pcm = np.frombuffer(proc.stdout, np.int16).astype(np.float32) / 32768.0
+    done = proc.run(argv, timeout=1800)
+    pcm = np.frombuffer(done.stdout, np.int16).astype(np.float32) / 32768.0
     n = int(RATE * step)
     if len(pcm) < n:
         return np.zeros(0, np.float32)
