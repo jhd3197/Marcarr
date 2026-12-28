@@ -27,6 +27,20 @@ file_sha256() {
   fi
 }
 
+# Stop when a download is not the file pinned in versions.env.
+check_sha256() {
+  local f=$1 want=$2 got
+  if command -v sha256sum >/dev/null 2>&1; then
+    got=$(sha256sum "$f" | awk '{print $1}')
+  else
+    got=$(shasum -a 256 "$f" | awk '{print $1}')
+  fi
+  if [ "$got" != "$want" ]; then
+    echo "sha256 mismatch: got $got, versions.env has $want" >&2
+    return 1
+  fi
+}
+
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 # The app being packaged is the caller's checkout (cwd / PROJECT_DIR), not
 # necessarily the repo this script was checked out from.
@@ -93,10 +107,13 @@ fetch_python() {
 }
 
 fetch_ffmpeg_btbn() {
-  local slug=$1 archive=$2
-  local url="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/${archive}"
-  echo "Downloading $archive"
-  curl -fsSL "$url" -o "$workdir/ffmpeg.txz"
+  local url=$1 sha256=$2
+  echo "Downloading ${url##*/}"
+  if ! curl -fsSL "$url" -o "$workdir/ffmpeg.txz"; then
+    echo "could not download $url (pinned in versions.env; BtbN deletes builds after two years)" >&2
+    return 1
+  fi
+  check_sha256 "$workdir/ffmpeg.txz" "$sha256"
   mkdir -p "$workdir/ffmpeg"
   tar -xJf "$workdir/ffmpeg.txz" -C "$workdir/ffmpeg"
   local ff
@@ -160,8 +177,8 @@ fetch_ffmpeg_alpine() {
 
 fetch_ffmpeg() {
   case "$PLATFORM" in
-    linux-x64) fetch_ffmpeg_btbn linux64 ffmpeg-master-latest-linux64-gpl.tar.xz ;;
-    linux-arm64) fetch_ffmpeg_btbn linuxarm64 ffmpeg-master-latest-linuxarm64-gpl.tar.xz ;;
+    linux-x64) fetch_ffmpeg_btbn "$FFMPEG_LINUX64_URL" "$FFMPEG_LINUX64_SHA256" ;;
+    linux-arm64) fetch_ffmpeg_btbn "$FFMPEG_LINUXARM64_URL" "$FFMPEG_LINUXARM64_SHA256" ;;
     linux-musl-*) fetch_ffmpeg_alpine ;;
     osx-arm64) fetch_ffmpeg_eugeneware darwin-arm64 ;;
     osx-x64) fetch_ffmpeg_eugeneware darwin-x64 ;;

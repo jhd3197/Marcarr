@@ -158,10 +158,10 @@ Pinned versions live in [`scripts/standalone/versions.env`](../scripts/standalon
 
 | Asset | Runner | Toolchain | ffmpeg | Notes |
 | --- | --- | --- | --- | --- |
-| `win-x64` zip | `windows-latest` | Official embeddable CPython 3.12 + pip | BtbN `win64-gpl` (static), same as today | Proven packager; smoke-tests `--version`, imports, ffmpeg, and a local serve |
+| `win-x64` zip | `windows-latest` | Official embeddable CPython 3.12 + pip | BtbN `win64-gpl` 8.1 (static, pinned) | Proven packager; smoke-tests `--version`, imports, a tiny video made with ffmpeg, and a local serve |
 | `win-x64` installer | same job | Inno Setup (`choco install innosetup`) | bundled in the tree | Wraps the portable folder; Start Menu / desktop shortcuts use `<App>.bat` from `app_name` |
-| `linux-x64` | `ubuntu-24.04` | PBS `x86_64-unknown-linux-gnu` | BtbN `linux64-gpl` (static) | `opencv-python-headless` manylinux wheel |
-| `linux-arm64` | `ubuntu-24.04-arm` | PBS `aarch64-unknown-linux-gnu` | BtbN `linuxarm64-gpl` (static) | Native arm64 runner, no QEMU |
+| `linux-x64` | `ubuntu-24.04` | PBS `x86_64-unknown-linux-gnu` | BtbN `linux64-gpl` 8.1 (static, pinned) | `opencv-python-headless` manylinux wheel |
+| `linux-arm64` | `ubuntu-24.04-arm` | PBS `aarch64-unknown-linux-gnu` | BtbN `linuxarm64-gpl` 8.1 (static, pinned) | Native arm64 runner, no QEMU |
 | `linux-musl-x64` | `ubuntu-24.04` + `alpine:3.21` container | PBS `x86_64-unknown-linux-musl` | Alpine `apk add ffmpeg` + `patchelf` rpath | **OpenCV has no musllinux wheels** (as of 5.1.0.95); this job compiles it from the sdist (~15–20 min) when the wheel's extras need it. Alpine's `ninja` is samurai, which can break a scikit-learn source build; the musl legs install upstream ninja from PyPI and cap compile jobs (`build_jobs`, default 1) via `MAKEFLAGS`, `CMAKE_BUILD_PARALLEL_LEVEL`, `NPY_NUM_BUILD_JOBS`, and a ninja wrapper. Linked Alpine libraries are copied into `lib/` by `scripts/standalone/bundle-native-libs.py` and put on `LD_LIBRARY_PATH`. Smoke-tested inside a fresh Alpine. |
 | `linux-musl-arm64` | `ubuntu-24.04-arm` + `alpine:3.21` | PBS `aarch64-unknown-linux-musl` | same as musl-x64 | Same OpenCV source build, on arm64. The slowest job; 120-minute timeout. |
 | `osx-arm64` tar + `.app` | `macos-15` | PBS `aarch64-apple-darwin` | eugeneware/ffmpeg-static `darwin-arm64` | `macos-15` so current `opencv-python-headless` wheels (`macosx_15_0`) install. `.app` is **unsigned** (no Apple Developer cert); Gatekeeper will warn. |
@@ -177,6 +177,49 @@ Not in the matrix (and not planned):
 
 After a dry run, record the artifact sizes on the workflow run; they vary with
 OpenCV and ffmpeg.
+
+### ffmpeg in the downloads
+
+Windows and glibc Linux get one fixed BtbN build of the ffmpeg 8.1 branch. Its
+address and sha256 are in `versions.env`, and the build stops when the download
+has another checksum. Through 0.3.9 these downloads took BtbN's newest build of
+the day, so ffmpeg 9 got in untested, without an option that apps used.
+
+To move to a newer ffmpeg, pick the last `autobuild-*` release of a month. BtbN
+keeps those for two years and deletes the other daily builds after 14 days, so
+the current pin works until about 2028-11-30. Copy the three addresses and their
+sha256 (from `checksums.sha256` in the same release) and do a dry run.
+
+Every smoke test joins two one-second clips with the bundled ffmpeg, through a
+filter graph read from a file, and counts the frames of the result
+([`ffmpeg-smoke.py`](../scripts/standalone/ffmpeg-smoke.py)). The option for
+that file depends on the version:
+
+| ffmpeg | `-filter_complex_script` | `-/filter_complex` |
+| --- | --- | --- |
+| 6 (macOS and musl downloads) | yes | no |
+| 7 and 8 (Windows and glibc Linux downloads) | yes | yes |
+| 9 | no | yes |
+
+The test passes when either one works, and the log says which. It cannot tell
+that an app uses the wrong one, so an app that builds videos needs a
+`smoke_script` too.
+
+### The app's own smoke script
+
+`smoke_script` names a Python file in your repo, relative to `project_dir`.
+Every smoke test (Windows, macOS, glibc and musl Linux) runs it with the
+packaged app's Python, before it starts the server. An exit code other than 0
+fails the build. The script gets:
+
+- your app as it was installed from the wheel (not your checkout), so
+  `import fanscut` works; other files of your repo are not importable
+- the bundled ffmpeg and ffprobe, first on `PATH`
+- `SMOKE_DIR`, an empty folder to write in
+- `$<PREFIX>_CONFIG` and the data folder variable, set to an unused folder
+
+Let it do the app's main job on something it makes itself, in a few seconds. The
+fixture's [`smoke.py`](../tests/fixtures/release-app/smoke.py) is a small example.
 
 ## GHCR and PyPI
 
@@ -348,6 +391,7 @@ jobs:
       # build_jobs: "1"                  # musl compile parallelism (default 1)
       # default_port: "7470"             # launcher / .app advertise this port
       # smoke_imports: ""                # extra modules for the smoke import check, e.g. cv2,numpy
+      # smoke_script: ""                 # Python file the smoke tests run with the packaged app, e.g. scripts/release_smoke.py
       # installer_app_id: ""             # Inno Setup AppId; empty is deterministic from app_name (Marcarr keeps its existing GUID)
       # ui_build_command: ""             # e.g. 'npm --prefix .. run build:ui'; default npm ci && npm run build in ui_package_dir
       # ui_package_dir: ""               # dir with package.json, relative to project_dir (default: ui_path)
@@ -388,6 +432,7 @@ point the thin caller at `./.github/workflows/release-reusable.yml`.
 | `build_jobs` | input | musl compile job count (default 1) |
 | `default_port` | input | port the packaged launcher and `.app` open (default 7470) |
 | `smoke_imports` | input | extra modules the smoke test imports (comma-separated) |
+| `smoke_script` | input | Python file, relative to `project_dir`, that every smoke test runs with the packaged app's Python and ffmpeg (see [The app's own smoke script](#the-apps-own-smoke-script)). The prepare job fails when the file does not exist. Empty: skipped. |
 | `ui_build_command` | input | shell command that builds the UI instead of `npm ci && npm run build`. Runs in `ui_package_dir` and must leave `<ui_path>/dist/index.html` (`$UI_DIST` points there). Lets an app with no `ui/package.json` drop its shim. |
 | `ui_package_dir` | input | directory holding the UI's `package.json`, relative to `project_dir` (default `ui_path`). Its lockfile is added to the npm cache paths. Joined paths are normalized (`.` segments stripped), so `ui_package_dir: "."` becomes `package-lock.json`, not `././package-lock.json` (which `setup-node` rejects). |
 | `expected_config` | input | default `true`: the smoke tests (bash and PowerShell, as `EXPECT_CONFIG`) fail unless the app creates its config file at `$<PREFIX>_CONFIG`. `false` skips the check. |

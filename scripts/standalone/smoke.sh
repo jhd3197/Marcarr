@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Smoke-test a standalone tree: --version, imports, ffmpeg, and a short-lived
+# Smoke-test a standalone tree: --version, imports, a tiny video made with the
+# bundled ffmpeg, the app's own smoke script (optional), and a short-lived
 # server that answers the health endpoint and (optionally) serves the UI.
 #
 # Required env: TREE (path to the unpacked asset folder), PACKAGE_NAME, PYTHON_MODULE
@@ -7,7 +8,9 @@
 #           SMOKE_IMPORTS (comma-separated extra modules), CHECK_UI (default 1),
 #           EXPECT_CONFIG (default 1; 0/false skips the config-file check),
 #           CONFIG_PREFIX (default: PACKAGE_NAME uppercased),
-#           DATA_DIR_ENV (data folder env var, default <PYTHON_MODULE upper>_DATA_DIR)
+#           DATA_DIR_ENV (data folder env var, default <PYTHON_MODULE upper>_DATA_DIR),
+#           SMOKE_SCRIPT (a Python file of the app, relative to PROJECT_DIR; run with
+#           the bundled Python, SMOKE_DIR is an empty folder for what it makes)
 # The server and CLI run with the extracted tree as the working directory.
 set -euo pipefail
 
@@ -30,6 +33,18 @@ if printf '%s' "$DATA_DIR_ENV" | grep -q '[^A-Za-z0-9_]'; then
   echo "DATA_DIR_ENV must be an environment variable name" >&2; exit 1
 fi
 TREE=$(CDPATH= cd -- "$TREE" && pwd)
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+app_script=""
+if [ -n "${SMOKE_SCRIPT:-}" ]; then
+  case "$SMOKE_SCRIPT" in
+    /*) app_script=$SMOKE_SCRIPT ;;
+    *) app_script=$(CDPATH= cd -- "${PROJECT_DIR:-.}" && pwd)/$SMOKE_SCRIPT ;;
+  esac
+  if [ ! -f "$app_script" ]; then
+    echo "the smoke script $app_script does not exist" >&2
+    exit 1
+  fi
+fi
 
 cmd="$TREE/$PACKAGE_NAME"
 py="$TREE/python/bin/python"
@@ -70,6 +85,15 @@ fi
 "$TREE/ffmpeg/ffmpeg" -version > "$tmpdir/ffmpeg.ver"
 "$TREE/ffmpeg/ffprobe" -version > "$tmpdir/ffprobe.ver"
 head -n1 "$tmpdir/ffmpeg.ver" "$tmpdir/ffprobe.ver"
+"$py" -I "$here/ffmpeg-smoke.py" "$TREE/ffmpeg"
+
+if [ -n "$app_script" ]; then
+  # Its own config and data folder: the server checks below need a first start.
+  mkdir "$tmpdir/app" "$tmpdir/app-files"
+  env "${CONFIG_PREFIX}_CONFIG=$tmpdir/app/config.yaml" "${DATA_DIR_ENV}=$tmpdir/app/data" \
+    SMOKE_DIR="$tmpdir/app-files" "$py" -I "$app_script"
+  echo "smoke script ok: $SMOKE_SCRIPT"
+fi
 
 log="$tmpdir/serve.log"
 "$cmd" serve --host 127.0.0.1 --port "$PORT" >"$log" 2>&1 &
