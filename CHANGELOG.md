@@ -3,10 +3,13 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
-## Unreleased
+## 0.3.10
 
-The Windows and Linux downloads get a fixed ffmpeg. The app itself is the same.
+The Windows and Linux downloads get a fixed ffmpeg. The app itself is the same
+as 0.3.9. No database migration. Upgrade with `pip install -U "marcarr[all]"`
+or pull the new image.
 
+- `__version__` is `0.3.10`.
 - The Windows, Linux x64 and Linux arm64 downloads contain ffmpeg 8.1, always
   the same build, checked by sha256. They used to take the newest build of the
   day, which had become ffmpeg 9. The macOS and musl downloads keep ffmpeg 6.
