@@ -3,6 +3,18 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+The Windows and Linux downloads get a fixed ffmpeg. The app itself is the same.
+
+- The Windows, Linux x64 and Linux arm64 downloads contain ffmpeg 8.1, always
+  the same build, checked by sha256. They used to take the newest build of the
+  day, which had become ffmpeg 9. The macOS and musl downloads keep ffmpeg 6.
+- The release tests make a small video with the ffmpeg in each download. They
+  only asked for its version before.
+- `release-reusable.yml` has a new input, `smoke_script`: a Python file that an
+  app adds to the tests of its own downloads. See `docs/RELEASING.md`.
+
 ## 0.3.9
 
 On Windows, stopping an analysis stops ffmpeg too. Nothing changes on Linux or

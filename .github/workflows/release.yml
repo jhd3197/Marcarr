@@ -116,4 +116,5 @@ jobs:
       expected_config: true
       default_port: "8099"
       smoke_imports: ""
+      smoke_script: smoke.py
       platforms: linux-x64,linux-musl-x64,win-x64,osx-arm64

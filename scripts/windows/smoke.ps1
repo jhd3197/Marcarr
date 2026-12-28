@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Check a built portable bundle: it runs, imports its dependencies, finds ffmpeg and serves the UI.
+  Check a built portable bundle: it runs, imports its dependencies, makes a tiny video with its
+  ffmpeg, passes the app's own smoke script (optional) and serves the UI.
 #>
 param(
     [Parameter(Mandatory)][string]$Root,
@@ -11,6 +12,9 @@ param(
     [string]$ConfigPrefix = "",
     [string]$PackageName = "",
     [string]$DataDirEnv = "",
+    # A Python file of the app, relative to $env:PROJECT_DIR. Run with the bundled Python;
+    # $env:SMOKE_DIR is an empty folder for what it makes.
+    [string]$SmokeScript = "",
     [switch]$SkipUi,
     [switch]$SkipConfig
 )
@@ -19,6 +23,14 @@ $Root = (Resolve-Path $Root).Path
 if (-not $PythonModule) { $PythonModule = if ($env:PYTHON_MODULE) { $env:PYTHON_MODULE } else { "marcarr" } }
 if (-not $HealthPath) { $HealthPath = if ($env:HEALTH_PATH) { $env:HEALTH_PATH } else { "/api/v1/health" } }
 if (-not $SmokeImports) { $SmokeImports = if ($env:SMOKE_IMPORTS) { $env:SMOKE_IMPORTS } else { "" } }
+if (-not $SmokeScript) { $SmokeScript = "$env:SMOKE_SCRIPT" }
+if ($SmokeScript) {
+    if (-not [IO.Path]::IsPathRooted($SmokeScript)) {
+        $SmokeScript = Join-Path $(if ($env:PROJECT_DIR) { $env:PROJECT_DIR } else { "." }) $SmokeScript
+    }
+    if (-not (Test-Path $SmokeScript -PathType Leaf)) { throw "the smoke script $SmokeScript does not exist" }
+    $SmokeScript = (Resolve-Path $SmokeScript).Path
+}
 if (-not $PackageName) { $PackageName = if ($env:PACKAGE_NAME) { $env:PACKAGE_NAME } else { $PythonModule } }
 if (-not $ConfigPrefix) {
     if ($env:CONFIG_PREFIX) { $ConfigPrefix = $env:CONFIG_PREFIX }
@@ -58,6 +70,23 @@ if ($LASTEXITCODE) { throw "an import failed" }
 if ($LASTEXITCODE) { throw "ffmpeg does not run" }
 & "$Root\ffmpeg\ffprobe.exe" -version | Select-Object -First 1
 if ($LASTEXITCODE) { throw "ffprobe does not run" }
+& $py -I (Join-Path $PSScriptRoot "..\standalone\ffmpeg-smoke.py") "$Root\ffmpeg"
+if ($LASTEXITCODE) { throw "ffmpeg cannot make a video" }
+
+if ($SmokeScript) {
+    # Its own config and data folder: the server checks below need a first start.
+    $appTmp = Join-Path $env:TEMP "$PythonModule-smoke-app"
+    Remove-Item -Recurse -Force $appTmp -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$appTmp\app", "$appTmp\files" | Out-Null
+    Set-Item -Path "Env:${ConfigPrefix}_CONFIG" -Value "$appTmp\app\config.yaml"
+    Set-Item -Path "Env:$DataDirEnv" -Value "$appTmp\app\data"
+    $env:SMOKE_DIR = "$appTmp\files"
+    & $py -I $SmokeScript
+    if ($LASTEXITCODE) { throw "the smoke script $SmokeScript failed" }
+    Write-Host "smoke script ok: $SmokeScript"
+    Set-Item -Path "Env:${ConfigPrefix}_CONFIG" -Value $configFile
+    Set-Item -Path "Env:$DataDirEnv" -Value $dataDir
+}
 
 $log = Join-Path $env:TEMP "$PythonModule-smoke.log"
 $proc = Start-Process $py -ArgumentList "-I", "-m", $PythonModule, "serve", "--host", "127.0.0.1", "--port", $Port -PassThru -WorkingDirectory $Root `

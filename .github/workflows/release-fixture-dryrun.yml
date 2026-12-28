@@ -62,6 +62,7 @@ jobs:
       expected_config: true
       default_port: "8099"
       smoke_imports: ""
+      smoke_script: smoke.py
       # Subset: one gnu, one musl (no OpenCV, should stay fast), Windows, macOS.
       platforms: linux-x64,linux-musl-x64,win-x64,osx-arm64
       # Omit pipeline_ref so it defaults to this reusable workflow's SHA.

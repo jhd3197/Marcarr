@@ -151,6 +151,10 @@ on:
         description: "Extra Python modules the smoke test imports (comma-separated)"
         type: string
         default: ""
+      smoke_script:
+        description: "Python file, relative to project_dir, that every smoke test runs with the packaged app's Python and ffmpeg. A non-zero exit fails the build."
+        type: string
+        default: ""
       installer_app_id:
         description: "Inno Setup AppId. Empty: Marcarr's existing GUID, or a deterministic one from app_name"
         type: string
@@ -303,6 +307,7 @@ jobs:
           DEV_DOCKER_ONLY: ${{ inputs.dev_docker_only }}
           SIMULATE_DEV_PUSH: ${{ inputs.simulate_dev_push }}
           PLATFORMS_IN: ${{ inputs.platforms }}
+          SMOKE_SCRIPT: ${{ inputs.smoke_script }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
@@ -315,6 +320,10 @@ jobs:
           project_dir="${project_dir#/}"
           [ -n "$project_dir" ] || project_dir=.
           test -d "$project_dir"
+          if [ -n "$SMOKE_SCRIPT" ] && [ ! -f "$project_dir/$SMOKE_SCRIPT" ]; then
+            echo "::error::smoke_script '$SMOKE_SCRIPT' does not exist in '$project_dir'."
+            exit 1
+          fi
           version_path="${VERSION_PATH_IN:-${PYTHON_MODULE}/__init__.py}"
           if [ ! -f "$version_path" ] && [ -f "$project_dir/$version_path" ]; then
             version_path="$project_dir/$version_path"
@@ -564,6 +573,7 @@ jobs:
       BUILD_JOBS: ${{ inputs.build_jobs }}
       DEFAULT_PORT: ${{ inputs.default_port }}
       SMOKE_IMPORTS: ${{ inputs.smoke_imports }}
+      SMOKE_SCRIPT: ${{ inputs.smoke_script }}
       EXPECT_CONFIG: ${{ inputs.expected_config && '1' || '0' }}
       DATA_DIR_ENV: ${{ inputs.data_dir_env }}
       CHECK_UI: ${{ needs.prepare.outputs.check_ui }}
@@ -627,7 +637,8 @@ jobs:
         run: |
           docker run --rm \
             -e TREE -e PACKAGE_NAME -e PYTHON_MODULE -e HEALTH_PATH \
-            -e SMOKE_IMPORTS -e CHECK_UI -e DEFAULT_PORT -e EXPECT_CONFIG -e DATA_DIR_ENV \
+            -e SMOKE_IMPORTS -e SMOKE_SCRIPT -e PROJECT_DIR \
+            -e CHECK_UI -e DEFAULT_PORT -e EXPECT_CONFIG -e DATA_DIR_ENV \
             -v "$GITHUB_WORKSPACE:/src" -w /src \
             alpine:3.21 \
             sh -lc 'apk add --no-cache bash curl ca-certificates >/dev/null && bash '"$TOOLS"'/scripts/standalone/smoke.sh'
@@ -661,6 +672,7 @@ jobs:
       HEALTH_PATH: ${{ inputs.health_path }}
       DEFAULT_PORT: ${{ inputs.default_port }}
       SMOKE_IMPORTS: ${{ inputs.smoke_imports }}
+      SMOKE_SCRIPT: ${{ inputs.smoke_script }}
       EXPECT_CONFIG: ${{ inputs.expected_config && '1' || '0' }}
       DATA_DIR_ENV: ${{ inputs.data_dir_env }}
       CHECK_UI: ${{ needs.prepare.outputs.check_ui }}

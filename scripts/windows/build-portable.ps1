@@ -84,8 +84,17 @@ if ($LASTEXITCODE) { throw "get-pip failed" }
 & $py -m pip install --no-warn-script-location --disable-pip-version-check "${wheelPath}${extrasSuffix}"
 if ($LASTEXITCODE) { throw "installing $PackageName failed" }
 
-# ffmpeg and ffprobe.
-Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "$tmp\ffmpeg.zip"
+# ffmpeg and ffprobe, pinned with the other toolchains in scripts\standalone\versions.env.
+$pins = @{}
+foreach ($line in Get-Content (Join-Path $here "..\standalone\versions.env")) {
+    if ($line -match '^([A-Z0-9_]+)=(.*)$') { $pins[$Matches[1]] = $Matches[2].Trim() }
+}
+try { Invoke-WebRequest $pins.FFMPEG_WIN64_URL -OutFile "$tmp\ffmpeg.zip" }
+catch { throw "could not download $($pins.FFMPEG_WIN64_URL) (pinned in versions.env; BtbN deletes builds after two years): $_" }
+$ffHash = (Get-FileHash "$tmp\ffmpeg.zip" -Algorithm SHA256).Hash.ToLower()
+if ($ffHash -ne $pins.FFMPEG_WIN64_SHA256) {
+    throw "sha256 mismatch for ffmpeg: got $ffHash, versions.env has $($pins.FFMPEG_WIN64_SHA256)"
+}
 Expand-Archive "$tmp\ffmpeg.zip" -DestinationPath "$tmp\ffmpeg"
 $ff = Get-ChildItem "$tmp\ffmpeg" -Directory | Select-Object -First 1
 New-Item -ItemType Directory -Force (Join-Path $root "ffmpeg") | Out-Null
