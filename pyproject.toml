@@ -36,10 +36,10 @@ dependencies = [
 analysis = [
     "numpy>=1.26",
     "pillow>=10.1",
-    "prompture[media,openai]>=1.19.3",
+    "prompture[media,openai]>=1.19.4",
 ]
 faces = ["opencv-python-headless>=4.8"]  # who is on screen: YuNet + SFace
-mcp = ["prompture[mcp]>=1.19.3", "httpx>=0.27"]  # `marcarr mcp`
+mcp = ["prompture[mcp]>=1.19.4", "httpx>=0.27"]  # `marcarr mcp`
 all = ["marcarr[analysis,faces,mcp]"]  # the full app: Docker image, Windows bundle
 dev = [
     "pytest>=8",
