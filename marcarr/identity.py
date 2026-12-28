@@ -18,6 +18,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from . import proc
+
 SAMPLE_BYTES = 1 << 20
 METHOD = "sampled-sha256/1"
 EDITION_WORDS = re.compile(
@@ -29,11 +31,11 @@ EDITION_WORDS = re.compile(
 def probe(path: str | Path, ffprobe: str = "ffprobe", timeout: float = 60) -> dict[str, Any]:
     """Duration, size of the picture and the stream layout from ffprobe ({} if unreadable)."""
     try:
-        out = subprocess.run(  # noqa: S603 - argv list
+        out = proc.run(
             [ffprobe, "-v", "error", "-print_format", "json", "-show_entries",
              "format=duration:stream=index,codec_type,codec_name,channels,width,height,"
              "avg_frame_rate:stream_tags=language,title", str(path)],
-            capture_output=True, timeout=timeout, check=False)
+            timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return {}
     if out.returncode:

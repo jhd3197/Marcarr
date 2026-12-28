@@ -3,6 +3,23 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## 0.3.9
+
+On Windows, stopping an analysis stops ffmpeg too. Nothing changes on Linux or
+macOS, and films already analysed do not need a new run. No database
+migration. Upgrade with `pip install -U "marcarr[all]"` or pull the new image.
+
+- `__version__` is `0.3.9`. Needs Prompture 1.19.4 or later.
+- On Windows, stopping an analysis or running into a time limit really ends
+  ffmpeg when the one on PATH is a Chocolatey or Scoop launcher. The subtitle
+  read went on through the whole film after a cancel, and a time limit
+  (subtitles, loudness, clips, file info) only came back once ffmpeg was done.
+  Marcarr's own ffmpeg calls also end with Marcarr now. 0.3.7 fixed this for
+  the shots step only.
+- The same goes for time limits on the ffmpeg calls that go through Prompture:
+  the audio for transcription, and the frames for the tags step and the web
+  UI (Prompture 1.19.4).
+
 ## 0.3.8
 
 The desktop downloads for the dark-scene fix in 0.3.7. The app itself is the

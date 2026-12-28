@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import proc
+
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 _TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})")
 _TAG = re.compile(r"<[^>]+>|\{[^}]*\}")
@@ -79,7 +81,7 @@ def sidecars(video: str, lang: str = "en") -> list[Path]:
 
 def text_streams(ffprobe: str, video: str, timeout: float = 60) -> list[dict[str, Any]]:
     """Text subtitle streams of a file: [{index, codec, language, title, forced}]."""
-    proc = subprocess.run(  # noqa: S603 - argv list
+    done = proc.run(
         [
             ffprobe,
             "-v",
@@ -92,14 +94,12 @@ def text_streams(ffprobe: str, video: str, timeout: float = 60) -> list[dict[str
             "json",
             video,
         ],
-        capture_output=True,
         timeout=timeout,
-        check=False,
     )
-    if proc.returncode:
+    if done.returncode:
         return []
     try:
-        doc = json.loads(proc.stdout or b"{}")
+        doc = json.loads(done.stdout or b"{}")
     except json.JSONDecodeError:
         return []
     out = []
@@ -147,20 +147,21 @@ def extract_stream(ffmpeg: str, video: str, sub_index: int, timeout: float = 360
     import threading
     import time
 
-    proc = subprocess.Popen(  # noqa: S603 - argv list
+    running = proc.start(
         [ffmpeg, "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:2", "-i", video,
          "-map", f"0:s:{sub_index}", "-vn", "-an", "-dn", "-f", "srt", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    ff = running.proc
     out: list[bytes] = []
     errs: list[bytes] = []
     seen = [0.0]
 
     def read_out() -> None:
-        if proc.stdout:
-            out.append(proc.stdout.read())
+        if ff.stdout:
+            out.append(ff.stdout.read())
 
     def read_err() -> None:
-        for raw in iter(proc.stderr.readline, b"") if proc.stderr else []:
+        for raw in iter(ff.stderr.readline, b"") if ff.stderr else []:
             if raw.startswith(b"out_time_us="):
                 try:
                     seen[0] = int(raw.split(b"=", 1)[1]) / 1_000_000
@@ -176,9 +177,9 @@ def extract_stream(ffmpeg: str, video: str, sub_index: int, timeout: float = 360
         r.start()
     started = time.monotonic()
     try:
-        while proc.poll() is None:
+        while ff.poll() is None:
             try:
-                proc.wait(timeout=1.0)
+                ff.wait(timeout=1.0)
             except subprocess.TimeoutExpired:
                 if progress is not None and total:
                     progress(min(seen[0] / total, 1.0))
@@ -187,12 +188,12 @@ def extract_stream(ffmpeg: str, video: str, sub_index: int, timeout: float = 360
                 if time.monotonic() - started > timeout:
                     raise RuntimeError(f"reading the subtitle track took over {timeout:g} s") from None
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        if ff.poll() is None:
+            running.stop()
+        running.close()
     for r in readers:
         r.join(timeout=5)
-    if proc.returncode:
+    if ff.returncode:
         raise RuntimeError(b"".join(errs).decode("utf-8", "replace")[-300:] or "ffmpeg failed")
     return b"".join(out).decode("utf-8", "replace")
 
@@ -202,15 +203,13 @@ SAME_CUT = 1.5  # seconds: a sibling file this close in length is the same cut
 
 
 def duration(ffprobe: str, video: str, timeout: float = 60) -> float | None:
-    proc = subprocess.run(  # noqa: S603 - argv list
+    done = proc.run(
         [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
-        capture_output=True,
         timeout=timeout,
-        check=False,
     )
     try:
         return (
-            float((proc.stdout or b"").decode().strip() or "nan") if not proc.returncode else None
+            float((done.stdout or b"").decode().strip() or "nan") if not done.returncode else None
         )
     except ValueError:
         return None
