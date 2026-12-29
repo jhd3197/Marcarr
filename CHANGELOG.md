@@ -3,6 +3,11 @@
 All notable changes to Marcarr. Versions follow [semantic versioning](https://semver.org/);
 before 1.0 a minor version (0.x.0) may break things.
 
+## Unreleased
+
+- The shared release workflow no longer fails by chance after it built the
+  package. The check that the web pages are inside stopped reading too early.
+
 ## 0.3.10
 
 The Windows and Linux downloads get a fixed ffmpeg. The app itself is the same
