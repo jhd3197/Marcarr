@@ -538,7 +538,8 @@ jobs:
           (cd "$project_dir" && python -m build)
           python -m twine check "$project_dir"/dist/*
           if [ -n "$UI_PATH" ]; then
-            python -m zipfile -l "$project_dir"/dist/*.whl | grep -q "${UI_DIR}/index.html"
+            # Not grep -q: it stops reading at the match, and the listing then fails on a closed pipe.
+            python -m zipfile -l "$project_dir"/dist/*.whl | grep "${UI_DIR}/index.html"
           fi
 
       - uses: actions/upload-artifact@v7
