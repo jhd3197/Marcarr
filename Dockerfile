@@ -5,7 +5,7 @@
 # /config holds config.yaml and Marcarr's data (database, caches, face models, log).
 # The container runs as uid/gid 1000, so a bind-mounted /config must be writable by it:
 #   mkdir -p config && chown -R 1000:1000 config
-FROM node:25-slim AS ui
+FROM node:26-slim AS ui
 WORKDIR /src
 # build-ui.sh runs the Python single-React checker (and path helper).
 RUN apt-get update && apt-get install -y --no-install-recommends python3 \
